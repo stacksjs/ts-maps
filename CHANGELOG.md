@@ -1,5 +1,23 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.10...v0.5.11)
+
+## ✨ Features
+
+- **services**: add pluggable delivery address verifiers and private OSRM guards ([47d16fe](https://github.com/stacksjs/ts-maps/commit/47d16fe)) _(by Chris)_
+
+## 📝 Documentation
+
+- pictures of the extruded choropleth example and demo for the galleries ([3fd7d01](https://github.com/stacksjs/ts-maps/commit/3fd7d01)) _(by Chris)_
+
+## 💚 Continuous Integration
+
+- name the Pantry publish token PANTRY_TOKEN ([cb0c451](https://github.com/stacksjs/ts-maps/commit/cb0c451)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.9...v0.5.10)
 
 ## 🚀 Features
