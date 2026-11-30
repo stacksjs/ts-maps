@@ -30,6 +30,29 @@ export { OpenTripPlannerDirections } from './providers/OpenTripPlanner'
 export type { OpenTripPlannerOptions } from './providers/OpenTripPlanner'
 export { RateLimiter, RateLimitError, retryAfterMs } from './rate-limit'
 export type { RateLimitOptions } from './rate-limit'
+export {
+  AddressVerifierChain,
+  ArcGisAddressProvider,
+  GeocoderAddressVerifier,
+  normalizeAddressText,
+  normalizeGermanStreet,
+  normalizeUsStreet,
+  OgcGebrefAddressProvider,
+  uniqueVerifiedAddress,
+  US_STREET_ABBREVIATIONS,
+  validAddressCoordinates,
+} from './providers/AddressVerifier'
+export type {
+  AddressConfidence,
+  AddressVerificationOptions,
+  AddressVerificationProvider,
+  AddressVerifierChainOptions,
+  ArcGisAddressProviderOptions,
+  GeocoderAddressVerifierOptions,
+  OgcGebrefAddressProviderOptions,
+  StructuredAddressInput,
+  VerifiedAddress,
+} from './providers/AddressVerifier'
 export { GeocoderChain, geocoderChain } from './providers/Chain'
 export type { GeocoderChainOptions } from './providers/Chain'
 export { GazetteerGeocoder } from './providers/Gazetteer'

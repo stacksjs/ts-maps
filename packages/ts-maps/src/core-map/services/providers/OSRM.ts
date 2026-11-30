@@ -19,6 +19,56 @@ import { streetProfile } from '../transit'
 
 export interface OSRMOptions {
   baseUrl?: string
+  /** Optional custom fetch implementation (for tests or budgeted server calls). */
+  fetch?: typeof fetch
+  /** Request timeout in milliseconds. */
+  timeoutMs?: number
+  /** Maximum response size in bytes before refusing. */
+  maxBytes?: number
+  /** When true, refuse non-loopback hosts (`127.0.0.1`, `::1`, `localhost`) for private routing. */
+  loopbackOnly?: boolean
+}
+
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return host === '127.0.0.1' || host === '::1' || host === 'localhost'
+  }
+  catch {
+    return false
+  }
+}
+
+async function fetchOsrmJson<T>(
+  url: string,
+  opts: { fetcher?: typeof fetch, timeoutMs?: number, maxBytes?: number, signal?: AbortSignal },
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = opts.timeoutMs && opts.timeoutMs > 0 ? setTimeout(() => controller.abort(), opts.timeoutMs) : undefined
+  const onAbort = (): void => controller.abort()
+  opts.signal?.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    const res = await (opts.fetcher ?? fetch)(url, { signal: controller.signal })
+    if (!res.ok)
+      throw new Error(`OSRM request failed: ${res.status} ${res.statusText}`)
+    if (opts.maxBytes && opts.maxBytes > 0) {
+      const lengthHeader = res.headers.get('content-length')
+      if (lengthHeader && Number(lengthHeader) > opts.maxBytes)
+        throw new Error(`OSRM response exceeded maxBytes (${opts.maxBytes})`)
+      const text = await res.text()
+      if (text.length > opts.maxBytes)
+        throw new Error(`OSRM response exceeded maxBytes (${opts.maxBytes})`)
+      return JSON.parse(text) as T
+    }
+    return (await res.json()) as T
+  }
+  finally {
+    if (timer !== undefined)
+      clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 interface OSRMGeometry {
@@ -138,9 +188,17 @@ function parseRoute(route: OSRMRoute): Route {
 export class OSRMDirections implements DirectionsProvider {
   name: string = 'osrm'
   private baseUrl: string
+  private fetcher?: typeof fetch
+  private timeoutMs?: number
+  private maxBytes?: number
 
   constructor(opts: OSRMOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? 'https://router.project-osrm.org').replace(/\/$/, '')
+    if (opts.loopbackOnly && !isLoopbackUrl(this.baseUrl))
+      throw new Error('OSRM loopbackOnly option requires a loopback baseUrl (127.0.0.1, ::1, or localhost)')
+    this.fetcher = opts.fetch
+    this.timeoutMs = opts.timeoutMs
+    this.maxBytes = opts.maxBytes
   }
 
   async getDirections(waypoints: LatLngLike[], opts?: DirectionsOptions): Promise<Route[]> {
@@ -154,12 +212,14 @@ export class OSRMDirections implements DirectionsProvider {
     params.set('steps', 'true')
     params.set('alternatives', opts?.alternatives ? 'true' : 'false')
     const url = `${this.baseUrl}/route/v1/${profile}/${coords}?${params.toString()}`
-    const res = await fetch(url, { signal: opts?.signal })
-    if (!res.ok)
-      throw new Error(`OSRM request failed: ${res.status} ${res.statusText}`)
-    const body = (await res.json()) as OSRMResponse
+    const body = await fetchOsrmJson<OSRMResponse>(url, {
+      fetcher: this.fetcher,
+      timeoutMs: this.timeoutMs,
+      maxBytes: this.maxBytes,
+      signal: opts?.signal,
+    })
     if (body.code !== 'Ok')
-      throw new Error(`OSRM error: ${body.code}${body.message ? ` — ${body.message}` : ''}`)
+      throw new Error(`OSRM error: ${body.code}${body.message ? ` - ${body.message}` : ''}`)
     return (body.routes ?? []).map(parseRoute)
   }
 }
@@ -172,7 +232,7 @@ interface OSRMTableResponse {
 }
 
 /**
- * OSRM `/table` matrix — keyless default travel-time / distance matrix.
+ * OSRM `/table` matrix - keyless default travel-time / distance matrix.
  *
  * Shares a baseUrl with `OSRMDirections`; point it at a self-hosted OSRM
  * instance for production traffic.
@@ -180,9 +240,17 @@ interface OSRMTableResponse {
 export class OSRMMatrix implements MatrixProvider {
   name: string = 'osrm'
   private baseUrl: string
+  private fetcher?: typeof fetch
+  private timeoutMs?: number
+  private maxBytes?: number
 
   constructor(opts: OSRMOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? 'https://router.project-osrm.org').replace(/\/$/, '')
+    if (opts.loopbackOnly && !isLoopbackUrl(this.baseUrl))
+      throw new Error('OSRM loopbackOnly option requires a loopback baseUrl (127.0.0.1, ::1, or localhost)')
+    this.fetcher = opts.fetch
+    this.timeoutMs = opts.timeoutMs
+    this.maxBytes = opts.maxBytes
   }
 
   async getMatrix(
@@ -203,12 +271,14 @@ export class OSRMMatrix implements MatrixProvider {
     params.set('destinations', destinationsParam)
     params.set('annotations', annotations)
     const url = `${this.baseUrl}/table/v1/${profile}/${coords}?${params.toString()}`
-    const res = await fetch(url, { signal: opts?.signal })
-    if (!res.ok)
-      throw new Error(`OSRM matrix request failed: ${res.status} ${res.statusText}`)
-    const body = (await res.json()) as OSRMTableResponse
+    const body = await fetchOsrmJson<OSRMTableResponse>(url, {
+      fetcher: this.fetcher,
+      timeoutMs: this.timeoutMs,
+      maxBytes: this.maxBytes,
+      signal: opts?.signal,
+    })
     if (body.code !== 'Ok')
-      throw new Error(`OSRM matrix error: ${body.code}${body.message ? ` — ${body.message}` : ''}`)
+      throw new Error(`OSRM matrix error: ${body.code}${body.message ? ` - ${body.message}` : ''}`)
     const result: MatrixResult = {}
     if (body.durations)
       result.durations = body.durations.map(row => row.map(v => v ?? Number.POSITIVE_INFINITY))
