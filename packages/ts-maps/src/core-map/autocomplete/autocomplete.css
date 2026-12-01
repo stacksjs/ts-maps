@@ -1,0 +1,68 @@
+/* ts-maps/autocomplete.css: the address autocomplete listbox, themed with the variables below. */
+
+:root {
+  --tsmap-ac-bg: #fff;
+  --tsmap-ac-fg: #1f2328;
+  --tsmap-ac-muted: #656d76;
+  --tsmap-ac-border: rgb(31 35 40 / 15%);
+  --tsmap-ac-active: rgb(9 105 218 / 10%);
+  --tsmap-ac-radius: 8px;
+  --tsmap-ac-shadow: 0 8px 24px rgb(31 35 40 / 12%);
+  --tsmap-ac-font: inherit;
+  --tsmap-ac-z: 1000;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tsmap-ac-bg: #1c2128;
+    --tsmap-ac-fg: #e6edf3;
+    --tsmap-ac-muted: #8d96a0;
+    --tsmap-ac-border: rgb(240 246 252 / 15%);
+    --tsmap-ac-active: rgb(56 139 253 / 20%);
+  }
+}
+
+.tsmap-ac-list,
+.tsmap-ac-status {
+  z-index: var(--tsmap-ac-z);
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--tsmap-ac-bg);
+  color: var(--tsmap-ac-fg);
+  border: 1px solid var(--tsmap-ac-border);
+  border-radius: var(--tsmap-ac-radius);
+  box-shadow: var(--tsmap-ac-shadow);
+  font: var(--tsmap-ac-font);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.tsmap-ac-list[hidden],
+.tsmap-ac-status[hidden] {
+  display: none;
+}
+
+.tsmap-ac-status {
+  padding: 8px 12px;
+  color: var(--tsmap-ac-muted);
+}
+
+.tsmap-ac-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.tsmap-ac-option:hover,
+.tsmap-ac-active {
+  background: var(--tsmap-ac-active);
+}
+
+.tsmap-ac-secondary {
+  color: var(--tsmap-ac-muted);
+  font-size: 0.875em;
+}

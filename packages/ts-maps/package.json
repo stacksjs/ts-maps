@@ -86,6 +86,12 @@
       "bun": "./src/worker/index.ts",
       "import": "./dist/worker/index.js"
     },
+    "./autocomplete": {
+      "types": "./dist/core-map/autocomplete/index.d.ts",
+      "bun": "./src/core-map/autocomplete/index.ts",
+      "import": "./dist/core-map/autocomplete/index.js"
+    },
+    "./autocomplete.css": "./src/core-map/autocomplete/autocomplete.css",
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "bun": "./src/testing/index.ts",

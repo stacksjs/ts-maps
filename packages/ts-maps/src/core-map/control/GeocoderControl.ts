@@ -1,10 +1,11 @@
+import type { AutocompleteSuggestion } from '../autocomplete/controller'
 import type { GeocoderProvider, GeocodingResult, GeocodingSuggestion } from '../services/types'
+import { AddressAutocompleteController } from '../autocomplete/controller'
 import * as DomEvent from '../dom/DomEvent'
 import * as DomUtil from '../dom/DomUtil'
 import { DivIcon } from '../layer/marker/DivIcon'
 import { Marker } from '../layer/marker/Marker'
 import { PhotonGeocoder } from '../services/providers/Photon'
-import { GeocoderSession, hasSuggest } from '../services/session'
 import { Control } from './Control'
 import { dropProviderCredit, showProviderCredit } from './credit'
 
@@ -29,6 +30,11 @@ import { dropProviderCredit, showProviderCredit } from './credit'
  * and for one full result when a suggestion is chosen, all under one session
  * token. The token is renewed after a selection, on clear, and after
  * `sessionTimeout` without typing. Others are asked to `search`, as before.
+ *
+ * The typing, debouncing, aborting and session handling are the
+ * `AddressAutocompleteController`'s, shared with the standalone
+ * `AddressAutocomplete`; this control adds the map: proximity to its centre,
+ * moving to the chosen place, a marker, and events on the map.
  */
 export interface GeocoderControlOptions {
   position?: string
@@ -76,23 +82,16 @@ export class GeocoderControl extends Control {
   declare _defaultProvider?: GeocoderProvider
   declare _list?: HTMLUListElement
   declare _toggle?: HTMLAnchorElement
-  declare _results: GeocodingResult[]
-  /** Suggestions listed, from a provider with `suggest`. */
-  declare _suggestions: GeocodingSuggestion[]
-  declare _session?: GeocoderSession
+  /** The typeahead behind the box. */
+  declare _controller?: AddressAutocompleteController
+  declare _stops: Array<() => void>
   /** The provider's data credit shown in the map's attribution. */
   declare _credit?: string
-  declare _selected: number
-  declare _timer?: ReturnType<typeof setTimeout>
-  declare _abort?: AbortController
   declare _marker?: Marker
   declare _expanded?: boolean
 
   onAdd(_map: any): HTMLElement {
     const options = this.options as GeocoderControlOptions
-    this._results = []
-    this._suggestions = []
-    this._selected = -1
 
     const container = DomUtil.create('div', `${CLASS} tsmap-bar`)
 
@@ -125,6 +124,8 @@ export class GeocoderControl extends Control {
 
     this._input = input
     this._list = list
+    this._container = container
+    this._startController()
 
     // Without these the map steals the drag, the wheel, and the double-click
     // from an input sitting on top of it.
@@ -140,29 +141,73 @@ export class GeocoderControl extends Control {
   onRemove(map: any): void {
     dropProviderCredit(map, this._credit)
     this._credit = undefined
-    this._cancelPending()
+    for (const stop of this._stops?.splice(0) ?? [])
+      stop()
+    this._controller?.destroy()
+    this._controller = undefined
     this._marker?.remove()
     this._marker = undefined
+  }
+
+  /** The controller for the box, wired to the list, the map and its events. */
+  _startController(): void {
+    const options = this.options as GeocoderControlOptions
+    const provider = this._provider()
+    const controller = new AddressAutocompleteController({
+      provider,
+      limit: options.limit ?? 5,
+      debounce: options.debounce ?? 300,
+      minLength: options.minLength ?? 3,
+      proximity: options.proximity === false ? undefined : () => this._map?.getCenter?.(),
+      language: options.language,
+      countries: options.countries,
+      bbox: options.bbox,
+      typeahead: options.searchAsYouType,
+      sessionTimeout: options.sessionTimeout,
+    })
+    this._controller = controller
+    this._stops = [
+      controller.subscribe((state) => {
+        if (state.loading)
+          this._container?.classList.add(`${CLASS}-busy`)
+        else
+          this._container?.classList.remove(`${CLASS}-busy`)
+        this._renderList()
+      }),
+      controller.on('results', ({ query, suggestions }) => {
+        this._credit = showProviderCredit(this._map, provider, this._credit)
+        if (suggestions.every(s => s.result)) {
+          this._map?.fire?.('geocoderesults', { query, results: suggestions.map(s => s.result!) })
+          return
+        }
+        // `results` keeps its shape for listeners written before
+        // suggestions: those that say where they are, as results.
+        const results = suggestions
+          .filter(s => s.center)
+          .map(s => ({ text: suggestionLabel(s), center: s.center!, placeType: s.placeType, properties: s.properties }))
+        this._map?.fire?.('geocoderesults', { query, results, suggestions })
+      }),
+      controller.on('select', ({ result }) => this._choose(result)),
+      controller.on('error', ({ query, error }) => this._map?.fire?.('geocodeerror', { query, error })),
+    ]
   }
 
   /** Fill the box and search, as though the text had been typed. */
   setQuery(query: string): this {
     if (this._input)
       this._input.value = query
-    this._search(query)
+    if (this._typeahead())
+      this._controller?.setQuery(query)
+    else if (query.trim().length >= ((this.options as GeocoderControlOptions).minLength ?? 3))
+      this._controller?.submit(query)
     return this
   }
 
   /** Empty the box, drop the results, and remove the result marker. */
   clear(): this {
-    this._cancelPending()
-    this._session?.end()
+    this._controller?.clear()
     if (this._input)
       this._input.value = ''
-    this._results = []
-    this._suggestions = []
-    this._selected = -1
-    this._renderList()
     this._marker?.remove()
     this._marker = undefined
     return this
@@ -190,120 +235,28 @@ export class GeocoderControl extends Control {
     return options.provider ?? (this._defaultProvider ??= new PhotonGeocoder())
   }
 
-  /** The session the suggestions and the retrieve that ends them share. */
-  _sessionFor(): GeocoderSession {
-    const options = this.options as GeocoderControlOptions
-    this._session ??= new GeocoderSession({ idleTimeout: options.sessionTimeout })
-    return this._session
-  }
-
-  /** How many rows are listed. */
-  _count(): number {
-    return this._suggestions.length || this._results.length
-  }
-
   _typeahead(): boolean {
     const options = this.options as GeocoderControlOptions
     return options.searchAsYouType ?? this._provider().autocomplete !== false
   }
 
+  /** The rows listed. */
+  get _suggestions(): AutocompleteSuggestion[] {
+    return this._controller?.state.suggestions ?? []
+  }
+
+  /** The full results listed, from a provider asked to `search`. */
+  get _results(): GeocodingResult[] {
+    return this._suggestions.filter(s => s.result).map(s => s.result!)
+  }
+
+  /** The highlighted row, or -1. */
+  get _selected(): number {
+    return this._controller?.state.highlighted ?? -1
+  }
+
   _onInput(): void {
-    if (this._typeahead()) {
-      this._search(this._input?.value ?? '')
-      return
-    }
-    // Searched on Enter: what's listed is for a query that's now changed.
-    this._cancelPending()
-    this._results = []
-    this._suggestions = []
-    this._selected = -1
-    this._renderList()
-  }
-
-  _search(query: string): void {
-    const options = this.options as GeocoderControlOptions
-    const trimmed = query.trim()
-
-    this._cancelPending()
-
-    if (trimmed.length < (options.minLength ?? 3)) {
-      this._results = []
-      this._suggestions = []
-      this._selected = -1
-      this._renderList()
-      return
-    }
-
-    const run = (): void => this._request(trimmed)
-    const wait = options.debounce ?? 300
-    if (wait > 0)
-      this._timer = setTimeout(run, wait)
-    else
-      run()
-  }
-
-  _request(query: string): void {
-    const options = this.options as GeocoderControlOptions
-    const provider = this._provider()
-    const controller = typeof AbortController === 'function' ? new AbortController() : undefined
-
-    this._abort = controller
-    this._container?.classList.add(`${CLASS}-busy`)
-
-    const opts = {
-      limit: options.limit ?? 5,
-      language: options.language,
-      countries: options.countries,
-      bbox: options.bbox,
-      proximity: options.proximity === false ? undefined : this._map?.getCenter?.(),
-      signal: controller?.signal,
-    }
-    const failed = (error: any): void => {
-      if (this._abort !== controller || error?.name === 'AbortError')
-        return
-      this._container?.classList.remove(`${CLASS}-busy`)
-      this._results = []
-      this._suggestions = []
-      this._renderList()
-      this._map?.fire?.('geocodeerror', { query, error })
-    }
-
-    if (hasSuggest(provider)) {
-      provider.suggest(query, { ...opts, sessionToken: this._sessionFor().token() })
-        .then((suggestions) => {
-          if (this._abort !== controller)
-            return
-          this._container?.classList.remove(`${CLASS}-busy`)
-          this._suggestions = suggestions ?? []
-          this._results = []
-          this._selected = -1
-          this._credit = showProviderCredit(this._map, provider, this._credit)
-          this._renderList()
-          // `results` keeps its shape for listeners written before
-          // suggestions: those that say where they are, as results.
-          const results = this._suggestions
-            .filter(s => s.center)
-            .map(s => ({ text: suggestionLabel(s), center: s.center!, placeType: s.placeType, properties: s.properties }))
-          this._map?.fire?.('geocoderesults', { query, results, suggestions: this._suggestions })
-        })
-        .catch(failed)
-      return
-    }
-
-    provider.search(query, opts)
-      .then((results) => {
-        // A response from a superseded request must not repopulate the list.
-        if (this._abort !== controller)
-          return
-        this._container?.classList.remove(`${CLASS}-busy`)
-        this._results = results ?? []
-        this._suggestions = []
-        this._selected = -1
-        this._credit = showProviderCredit(this._map, provider, this._credit)
-        this._renderList()
-        this._map?.fire?.('geocoderesults', { query, results: this._results })
-      })
-      .catch(failed)
+    this._controller?.setQuery(this._input?.value ?? '')
   }
 
   _renderList(): void {
@@ -312,7 +265,9 @@ export class GeocoderControl extends Control {
       return
 
     list.replaceChildren()
-    const hasResults = this._count() > 0
+    const rows = this._suggestions
+    const selected = this._selected
+    const hasResults = rows.length > 0
 
     if (hasResults)
       this._container?.classList.add(`${CLASS}-open`)
@@ -325,45 +280,44 @@ export class GeocoderControl extends Control {
       return
     }
 
-    const rows: Array<{ text: string, secondary?: string }> = this._suggestions.length
-      ? this._suggestions.map(s => ({ text: s.text, secondary: s.secondaryText }))
-      : this._results.map(r => ({ text: r.text }))
     rows.forEach((row, index) => {
       const item = DomUtil.create('li', `${CLASS}-item`, list) as HTMLLIElement
       item.textContent = row.text
-      if (row.secondary) {
+      if (row.secondaryText) {
         const secondary = DomUtil.create('span', `${CLASS}-item-secondary`, item)
-        secondary.textContent = row.secondary
+        secondary.textContent = row.secondaryText
       }
       item.id = `${CLASS}-item-${index}`
       item.setAttribute('role', 'option')
-      item.setAttribute('aria-selected', String(index === this._selected))
-      if (index === this._selected)
+      item.setAttribute('aria-selected', String(index === selected))
+      if (index === selected)
         item.classList.add(`${CLASS}-item-active`)
       DomEvent.on(item, 'click', DomEvent.stop)
       DomEvent.on(item, 'click', () => this.select(index), this)
     })
+    if (selected >= 0)
+      this._input?.setAttribute('aria-activedescendant', `${CLASS}-item-${selected}`)
   }
 
   _onKeyDown(event: KeyboardEvent): void {
     switch (event.key) {
       case 'ArrowDown':
         DomEvent.stop(event as any)
-        this._move(1)
+        this._controller?.move(1)
         break
       case 'ArrowUp':
         DomEvent.stop(event as any)
-        this._move(-1)
+        this._controller?.move(-1)
         break
       case 'Enter':
         DomEvent.stop(event as any)
         // Enter with nothing highlighted takes the top hit, which is what a
         // search box is expected to do. Searched on Enter, the first Enter
         // asks, and the next one takes a result.
-        if (this._count())
+        if (this._suggestions.length)
           this.select(this._selected >= 0 ? this._selected : 0)
         else if (!this._typeahead() && (this._input?.value ?? '').trim())
-          this._request((this._input?.value ?? '').trim())
+          this._controller?.submit(this._input?.value ?? '')
         break
       case 'Escape':
         DomEvent.stop(event as any)
@@ -372,64 +326,14 @@ export class GeocoderControl extends Control {
     }
   }
 
-  _move(delta: number): void {
-    const count = this._count()
-    if (!count)
-      return
-    this._selected = (this._selected + delta + count) % count
-    this._renderList()
-    this._input?.setAttribute('aria-activedescendant', `${CLASS}-item-${this._selected}`)
-  }
-
   /**
    * Choose a result by index, as though it had been clicked. A suggestion is
    * retrieved first, and the map moves when its full result arrives.
    */
   select(index: number): this {
-    const suggestion = this._suggestions[index]
-    if (suggestion) {
-      this._retrieve(suggestion)
-      return this
-    }
-    const result = this._results[index]
-    if (result)
-      this._choose(result)
+    if (this._map)
+      void this._controller?.select(index)
     return this
-  }
-
-  /** Fetch a chosen suggestion's full result, ending its session. */
-  _retrieve(suggestion: GeocodingSuggestion): void {
-    const provider = this._provider()
-    if (!hasSuggest(provider) || !this._map)
-      return
-    const options = this.options as GeocoderControlOptions
-    const query = (this._input?.value ?? '').trim()
-    const sessionToken = this._sessionFor().token()
-    // The session ends with this retrieve, whatever it answers.
-    this._session?.end()
-    this._cancelPending()
-    const controller = typeof AbortController === 'function' ? new AbortController() : undefined
-    this._abort = controller
-    this._container?.classList.add(`${CLASS}-busy`)
-    provider.retrieve(suggestion.id, { language: options.language, sessionToken, signal: controller?.signal })
-      .then((result) => {
-        if (this._abort !== controller)
-          return
-        this._container?.classList.remove(`${CLASS}-busy`)
-        this._abort = undefined
-        if (!result) {
-          this._map?.fire?.('geocodeerror', { query, error: new Error(`${provider.name} has no result for ${suggestion.text}`) })
-          return
-        }
-        this._choose(result)
-      })
-      .catch((error: any) => {
-        if (this._abort !== controller || error?.name === 'AbortError')
-          return
-        this._container?.classList.remove(`${CLASS}-busy`)
-        this._abort = undefined
-        this._map?.fire?.('geocodeerror', { query, error })
-      })
   }
 
   /** Move the map to a full result and report it. */
@@ -463,22 +367,8 @@ export class GeocoderControl extends Control {
     if (this._input)
       this._input.value = result.text
 
-    this._results = []
-    this._suggestions = []
-    this._selected = -1
     this._renderList()
-
     map.fire?.('geocodeselect', { result })
-  }
-
-  _cancelPending(): void {
-    if (this._timer !== undefined) {
-      clearTimeout(this._timer)
-      this._timer = undefined
-    }
-    this._abort?.abort()
-    this._abort = undefined
-    this._container?.classList.remove(`${CLASS}-busy`)
   }
 }
 

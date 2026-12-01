@@ -1,5 +1,5 @@
 import type { GeocoderProvider, GeocoderRetrieveOptions, GeocoderSuggestOptions, GeocodingResult, GeocodingSuggestion } from '../../src/core-map/services/types'
-import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { control, Map } from '../../src/core-map'
 import { SearchEngine } from '../../src/core-map/search'
 import { createSessionToken, GeocoderChain, GeocoderSession, hasSuggest } from '../../src/core-map/services'
@@ -157,31 +157,28 @@ describe('GeocoderControl with suggest/retrieve', () => {
   test('the token rotates on clear and after the idle timeout', async () => {
     const provider = new SuggestingProvider()
     const geocoder: any = control.geocoder({ provider, debounce: 0, sessionTimeout: 1000 }).addTo(makeMap())
+    // A fake clock for the session alone: mocking Date.now would reach the
+    // map's own animations too.
     let now = 10_000
-    const clock = spyOn(Date, 'now').mockImplementation(() => now)
-    try {
-      type(geocoder, 'abcd')
-      await flush()
-      const first = provider.suggests[0].opts?.sessionToken
-      geocoder.clear()
-      type(geocoder, 'abcd')
-      await flush()
-      const second = provider.suggests[1].opts?.sessionToken
-      expect(second).not.toBe(first)
+    geocoder._controller.session = new GeocoderSession({ idleTimeout: 1000, now: () => now })
+    type(geocoder, 'abcd')
+    await flush()
+    const first = provider.suggests[0].opts?.sessionToken
+    geocoder.clear()
+    type(geocoder, 'abcd')
+    await flush()
+    const second = provider.suggests[1].opts?.sessionToken
+    expect(second).not.toBe(first)
 
-      now += 500
-      type(geocoder, 'abcde')
-      await flush()
-      expect(provider.suggests[2].opts?.sessionToken).toBe(second)
+    now += 500
+    type(geocoder, 'abcde')
+    await flush()
+    expect(provider.suggests[2].opts?.sessionToken).toBe(second)
 
-      now += 1001
-      type(geocoder, 'abcdef')
-      await flush()
-      expect(provider.suggests[3].opts?.sessionToken).not.toBe(second)
-    }
-    finally {
-      clock.mockRestore()
-    }
+    now += 1001
+    type(geocoder, 'abcdef')
+    await flush()
+    expect(provider.suggests[3].opts?.sessionToken).not.toBe(second)
   })
 
   test('a retrieve with no result reports an error and moves nothing', async () => {

@@ -383,7 +383,7 @@ await geocoder.retrieve!(id, { sessionToken: session.token() })
 session.end()
 ```
 
-The geocoder control, the search control and `SearchEngine` use `suggest` while typing and `retrieve` on selection whenever the provider has them, and `search` otherwise; `geocodeselect` always carries a full `GeocodingResult`. `geocoderChain` has `suggest`/`retrieve` when any member does: members are asked in order, one with `suggest` for suggestions and one without for a `search` whose results stand in as suggestions, and `retrieve` goes to the member a suggestion came from. `hasSuggest(provider)` says whether a provider has the pair.
+The geocoder control, the search control and `SearchEngine` use `suggest` while typing and `retrieve` on selection whenever the provider has them, and `search` otherwise; `geocodeselect` always carries a full `GeocodingResult`. `geocoderChain` has `suggest`/`retrieve` when any member does: members are asked in order, one with `suggest` for suggestions and one without for a `search` whose results stand in as suggestions, and `retrieve` goes to the member a suggestion came from. `hasSuggest(provider)` says whether a provider has the pair. For an address field in a form, with no map, see [address autocomplete](./autocomplete.md).
 
 The interfaces are `GeocoderProvider` (`search`, `reverse`, and optionally `suggest`, `retrieve`), `DirectionsProvider` (`getDirections`), `IsochroneProvider` (`getIsochrones`), `MatrixProvider` (`getMatrix`) and `ElevationProvider` (`getElevations`), all exported as types from `ts-maps/services`.
 
