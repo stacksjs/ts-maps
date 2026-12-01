@@ -15,7 +15,7 @@ const geocoder = new services.NominatimGeocoder()
 
 | Capability | Default | Others |
 | ---------- | ------- | ------ |
-| Geocoding | `NominatimGeocoder` | `PhotonGeocoder`, `GazetteerGeocoder` (self-hosted), `MapboxGeocoder`, `MaptilerGeocoder`, `GoogleGeocoder` |
+| Geocoding | `NominatimGeocoder` | `PhotonGeocoder`, `GazetteerGeocoder` (self-hosted), `MapsHQGeocoder`, `MapboxGeocoder`, `MaptilerGeocoder`, `GoogleGeocoder` |
 | Directions | `OSRMDirections` | `ValhallaDirections`, `MapboxDirections`, `GoogleDirections`, `OpenTripPlannerDirections` (transit) |
 | Isochrones | `ValhallaIsochrone` | `MapboxIsochrone` |
 | Matrix | `OSRMMatrix` | `ValhallaMatrix`, `MapboxMatrix` |
@@ -29,6 +29,7 @@ const geocoder = new services.NominatimGeocoder()
 | Photon | nothing | `photon.komoot.io` |
 | Valhalla | nothing (optional `apiKey`) | `valhalla1.openstreetmap.de` |
 | Gazetteer | `baseUrl` of your server | none: you run it |
+| MapsHQ | `apiKey` | `api.mapshq.org` |
 | OpenTripPlanner | `url` of an instance | none built in |
 | Mapbox | `accessToken` | |
 | MapTiler | `apiKey` | |
@@ -50,6 +51,23 @@ const [here] = await geocoder.reverse({ lat: 51.5055, lng: -0.0754 })
 ```
 
 Both take `{ limit, language, proximity, bbox, countries, signal }`. `bbox` is `[west, south, east, north]` and `countries` a list of ISO codes. Not every provider can use every option: Nominatim and Google ignore `proximity`, Photon ignores `countries`. `placeType` is one of `country`, `region`, `district`, `postcode`, `place`, `address` or `poi`.
+
+### MapsHQ
+
+`MapsHQGeocoder` uses the hosted MapsHQ API, with session-billed typeahead: it implements `suggest` and `retrieve` as well as `search` and `reverse`, so the controls ask it for light suggestions while someone types and for one full result when they choose.
+
+```ts
+import { MapsHQGeocoder } from 'ts-maps/services'
+
+const geocoder = new MapsHQGeocoder({ apiKey: 'mapshq_pk_…' })
+control.geocoder({ provider: geocoder }).addTo(map)
+```
+
+Options are `apiKey`, `baseUrl` (default `https://api.mapshq.org`), `fetch`, `timeoutMs` (default 10000) and `headers`. The key is sent in the `X-MapsHQ-Key` header, never in the URL. `suggest` calls `GET /v1/suggest` with the session token as `session_token`, `retrieve` calls `GET /v1/retrieve/{id}`, and `search` and `reverse` call `GET /v1/search` and `GET /v1/reverse`, mapping `limit`, `language`, `proximity` (`lat`, `lng`), `bbox`, `countries` and `signal`. Results carry the address properties the search control and the address verifier read (`housenumber` and `house_number`, `street` and `road`, `postcode`, `city`, `state`, `country_code`) plus MapsHQ's `id`, `confidence` and `source`. The data credit of the latest answer is in `geocoder.attribution`, and the geocoder and search controls show it in the map's attribution.
+
+Failures are typed: `MapsHQAuthError` for 401 and 403 (`missing_key`, `invalid_key`, `origin_not_allowed`, `insufficient_scope`), `MapsHQRateLimitError` for a 429 `rate_limited` (a `RateLimitError` with `retryAfter`, so a chain skips MapsHQ meanwhile), `MapsHQQuotaError` for `quota_exceeded` (with `upgradeUrl`), and `MapsHQError` otherwise, each with `status`, `code` and the `requestId` to quote. A timeout is a `MapsHQError` with code `timeout`; aborting by your signal rejects with an `AbortError`.
+
+`/v1/search` and `/v1/reverse` follow the Gazetteer wire contract, so `new GazetteerGeocoder({ baseUrl: 'https://api.mapshq.org/v1', headers: { 'X-MapsHQ-Key': key } })` reaches them too, without sessions or typed errors.
 
 ### Rate limits and fallbacks
 

@@ -23,6 +23,7 @@ import { PhotonGeocoder } from '../services/providers/Photon'
 import { formatDistance, prefersImperial } from '../services/instructions'
 import { POI_CATEGORIES } from '../symbols/poiIcons'
 import { Control } from './Control'
+import { dropProviderCredit, showProviderCredit } from './credit'
 
 /**
  * Search, after Apple Maps.
@@ -207,6 +208,8 @@ export class SearchControl extends Control {
   declare _unsave?: () => void
   declare _detailsAbort?: AbortController
   declare _selectedId?: string
+  /** The online provider's data credit shown in the map's attribution. */
+  declare _credit?: string
   /** The clusters drawn now, so a zoom that changes none redraws nothing. */
   declare _pinLayout?: string
   declare _areaButton?: HTMLElement
@@ -283,6 +286,8 @@ export class SearchControl extends Control {
   }
 
   onRemove(map: any): void {
+    dropProviderCredit(map, this._credit)
+    this._credit = undefined
     // A control moved with setPosition is added again with a fresh field.
     this._view = 'idle'
     this._abort?.abort()
@@ -750,6 +755,7 @@ export class SearchControl extends Control {
     const abort = this._abort = new AbortController()
     try {
       const places = this.engine.addStreets(await fn(abort.signal))
+      this._credit = showProviderCredit(this._map, this.engine.provider, this._credit)
       return abort.signal.aborted ? [] : places
     }
     catch (err) {
@@ -779,6 +785,7 @@ export class SearchControl extends Control {
           signal: abort.signal,
           onLocal: local => !abort.signal.aborted && this._showSuggestions(query, this.engine.addStreets(local)),
         })
+        this._credit = showProviderCredit(this._map, this.engine.provider, this._credit)
         if (!abort.signal.aborted && this._input!.value === query)
           this._showSuggestions(query, this.engine.addStreets(places))
       }

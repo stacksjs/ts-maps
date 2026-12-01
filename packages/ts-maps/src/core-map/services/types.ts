@@ -76,6 +76,12 @@ export interface GeocoderProvider {
   suggest?: (query: string, opts?: GeocoderSuggestOptions) => Promise<GeocodingSuggestion[]>
   /** The full result for a suggestion's `id`, or null when it is gone. */
   retrieve?: (id: string, opts?: GeocoderRetrieveOptions) => Promise<GeocodingResult | null>
+  /**
+   * The data credit the provider's answers carry, where it has one. The
+   * geocoder and search controls show it in the map's attribution once the
+   * provider has answered.
+   */
+  attribution?: string
 }
 
 export type TransportProfile = 'driving' | 'walking' | 'cycling'

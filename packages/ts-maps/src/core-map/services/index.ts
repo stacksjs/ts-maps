@@ -61,6 +61,19 @@ export { GazetteerGeocoder } from './providers/Gazetteer'
 export type { GazetteerGeocoderOptions } from './providers/Gazetteer'
 export { GoogleDirections, GoogleGeocoder } from './providers/Google'
 export { MapboxDirections, MapboxGeocoder, MapboxIsochrone, MapboxMatrix } from './providers/Mapbox'
+export {
+  MAPSHQ_API_URL,
+  MAPSHQ_KEY_HEADER,
+  MapsHQAuthError,
+  MapsHQClient,
+  MapsHQError,
+  mapsHQError,
+  MapsHQGeocoder,
+  MapsHQQuotaError,
+  MapsHQRateLimitError,
+  normalizeMapsHQResult,
+} from './providers/MapsHQ'
+export type { MapsHQClientOptions, MapsHQGeocoderOptions } from './providers/MapsHQ'
 export { MaptilerGeocoder } from './providers/Maptiler'
 export { NominatimGeocoder } from './providers/Nominatim'
 export { OSRMDirections, OSRMMatrix } from './providers/OSRM'

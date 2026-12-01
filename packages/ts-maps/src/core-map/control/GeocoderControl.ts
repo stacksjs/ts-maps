@@ -6,6 +6,7 @@ import { Marker } from '../layer/marker/Marker'
 import { PhotonGeocoder } from '../services/providers/Photon'
 import { GeocoderSession, hasSuggest } from '../services/session'
 import { Control } from './Control'
+import { dropProviderCredit, showProviderCredit } from './credit'
 
 /**
  * A place search box, sitting on top of the geocoder providers in
@@ -79,6 +80,8 @@ export class GeocoderControl extends Control {
   /** Suggestions listed, from a provider with `suggest`. */
   declare _suggestions: GeocodingSuggestion[]
   declare _session?: GeocoderSession
+  /** The provider's data credit shown in the map's attribution. */
+  declare _credit?: string
   declare _selected: number
   declare _timer?: ReturnType<typeof setTimeout>
   declare _abort?: AbortController
@@ -134,7 +137,9 @@ export class GeocoderControl extends Control {
     return container
   }
 
-  onRemove(_map: any): void {
+  onRemove(map: any): void {
+    dropProviderCredit(map, this._credit)
+    this._credit = undefined
     this._cancelPending()
     this._marker?.remove()
     this._marker = undefined
@@ -272,6 +277,7 @@ export class GeocoderControl extends Control {
           this._suggestions = suggestions ?? []
           this._results = []
           this._selected = -1
+          this._credit = showProviderCredit(this._map, provider, this._credit)
           this._renderList()
           // `results` keeps its shape for listeners written before
           // suggestions: those that say where they are, as results.
@@ -293,6 +299,7 @@ export class GeocoderControl extends Control {
         this._results = results ?? []
         this._suggestions = []
         this._selected = -1
+        this._credit = showProviderCredit(this._map, provider, this._credit)
         this._renderList()
         this._map?.fire?.('geocoderesults', { query, results: this._results })
       })
