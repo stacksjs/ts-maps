@@ -11,6 +11,9 @@ const entrypoints = [
   './src/core-map/symbols/index.ts',
   './src/core-map/static/index.ts',
   './src/core-map/pmtiles/index.ts',
+  // Conformance suites: no renderer, no runner import (they use the test
+  // runner's globals or the functions given).
+  './src/testing/index.ts',
   // Cloudflare Workers: bundled for the browser target on purpose, since a
   // Worker has the Web platform and nothing of Node's or Bun's.
   './src/worker/index.ts',

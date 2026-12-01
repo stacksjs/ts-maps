@@ -86,6 +86,11 @@
       "bun": "./src/worker/index.ts",
       "import": "./dist/worker/index.js"
     },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "bun": "./src/testing/index.ts",
+      "import": "./dist/testing/index.js"
+    },
     "./offline-sw": {
       "types": "./dist/offline-sw/index.d.ts",
       "bun": "./src/offline-sw/index.ts",

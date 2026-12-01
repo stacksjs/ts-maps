@@ -348,3 +348,33 @@ session.end()
 The geocoder control, the search control and `SearchEngine` use `suggest` while typing and `retrieve` on selection whenever the provider has them, and `search` otherwise; `geocodeselect` always carries a full `GeocodingResult`. `geocoderChain` has `suggest`/`retrieve` when any member does: members are asked in order, one with `suggest` for suggestions and one without for a `search` whose results stand in as suggestions, and `retrieve` goes to the member a suggestion came from. `hasSuggest(provider)` says whether a provider has the pair.
 
 The interfaces are `GeocoderProvider` (`search`, `reverse`, and optionally `suggest`, `retrieve`), `DirectionsProvider` (`getDirections`), `IsochroneProvider` (`getIsochrones`), `MatrixProvider` (`getMatrix`) and `ElevationProvider` (`getElevations`), all exported as types from `ts-maps/services`.
+
+## Testing a provider
+
+`ts-maps/testing` exports conformance suites, so a provider of your own, or a server speaking the Gazetteer wire contract, can prove it behaves like the built-in ones. It pulls in no renderer and no test runner of its own: each suite registers with the `describe` and `it` you pass, else your runner's globals (Vitest with `globals`, Jest), else `bun:test` under Bun.
+
+```ts
+// my-geocoder.test.ts, run with `bun test`
+import { geocoderProviderContract, mockFetch } from 'ts-maps/testing'
+
+const backend = mockFetch(request => Response.json(answerFor(request.url)))
+
+geocoderProviderContract(() => new MyGeocoder({ fetch: backend }), {
+  query: 'Portland', // answered with at least two results
+  reverse: { lat: 45.52, lng: -122.68 },
+  noResultsQuery: 'Atlantis',
+  countries: { codes: ['GB'] },
+  proximity: { near: { lat: 50.55, lng: -2.44 } },
+  language: { language: 'de', forwarded: true },
+  failing: () => new MyGeocoder({ fetch: mockFetch(() => new Response('', { status: 500 })) }),
+  requests: () => backend.requests,
+})
+```
+
+The provider contract checks the result shape (a label, a valid `center`, `bbox` in `[west, south, east, north]` order holding the centre, a known `placeType`, `relevance` in 0..1), that `limit` is kept, an empty query and one with no match answer `[]`, `countries` and `proximity` are honoured, aborts reject with an `AbortError` before and during a request, and a failing backend rejects rather than answering. When the provider has `suggest`/`retrieve`, it also checks suggestion ids round-trip through `retrieve` to full results, and, given `requests`, that the session token reaches both calls. Leave a fixture out to skip the checks that need it.
+
+A failure is a `ContractError` whose message starts with the rule it broke, e.g. `[search.limit] search("Portland", { limit: 1 }) returned 3 results`, so any runner reports it.
+
+`geocoderServerContract(baseUrl, options)` drives `GET /search` and `GET /reverse` over HTTP and checks the `{ results }` envelope, `limit`, `countries`, an empty query, a `4xx` for a reverse without coordinates, `405` for writes, and CORS (`cors: { origin, preflightHeaders: ['X-MapsHQ-Key'] }` to require a preflight to allow a key header, `cors: false` to skip). `addressVerifierContract(make, { match, noMatch, failing })` checks an `AddressVerificationProvider`.
+
+`mockFetch(handler)` is a `fetch` double that records each request in `.requests` and honours abort signals. To run cases outside a test runner, `geocoderProviderCases`, `geocoderServerCases` and `addressVerifierCases` return them, and `runCases(cases)` reports which rules failed.
