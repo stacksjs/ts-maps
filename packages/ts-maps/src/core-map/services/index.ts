@@ -36,6 +36,7 @@ export {
   AddressVerifierChain,
   ArcGisAddressProvider,
   GeocoderAddressVerifier,
+  isAddressConfidence,
   normalizeAddressText,
   normalizeGermanStreet,
   normalizeUsStreet,
@@ -64,6 +65,7 @@ export { MapboxDirections, MapboxGeocoder, MapboxIsochrone, MapboxMatrix } from 
 export {
   MAPSHQ_API_URL,
   MAPSHQ_KEY_HEADER,
+  MapsHQAddressVerifier,
   MapsHQAuthError,
   MapsHQClient,
   MapsHQError,
@@ -73,7 +75,7 @@ export {
   MapsHQRateLimitError,
   normalizeMapsHQResult,
 } from './providers/MapsHQ'
-export type { MapsHQClientOptions, MapsHQGeocoderOptions } from './providers/MapsHQ'
+export type { MapsHQAddressVerifierOptions, MapsHQClientOptions, MapsHQGeocoderOptions } from './providers/MapsHQ'
 export { MaptilerGeocoder } from './providers/Maptiler'
 export { NominatimGeocoder } from './providers/Nominatim'
 export { OSRMDirections, OSRMMatrix } from './providers/OSRM'

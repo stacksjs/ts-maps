@@ -113,6 +113,26 @@ The handler answers `GET /geo/search` and `GET /geo/reverse`. Text after a comma
 
 For search the way Apple Maps does it (suggestions from the map itself as you type, Find Nearby, result pins and place cards), use the [search control](./controls.md#search). It merges a provider with what is on the map and in downloaded offline maps. Its engine, `SearchEngine`, is exported from `ts-maps` too, and uses Photon unless given another provider. The [search example](../examples/09-search.md) has it running.
 
+### Address verification
+
+An `AddressVerificationProvider` checks a structured address (`{ line, city, postalCode, region?, country? }`) and answers a `VerifiedAddress` (the standardised fields, `latitude`, `longitude`, `source` and a `confidence` of `rooftop`, `interpolated` or `street`) or `null`. `ArcGisAddressProvider` and `OgcGebrefAddressProvider` read authoritative regional registries, `GeocoderAddressVerifier` wraps any geocoder, and `AddressVerifierChain` asks them in order, falling through on errors.
+
+`GeocoderAddressVerifier` keeps a candidate's own confidence: a result whose `properties.confidence` is `rooftop`, `interpolated` or `street` verifies with it, and its `properties.source` becomes the `source`. A result without them is `interpolated` when it has a house number and `street` when not, with the verifier's name as the source; an unknown confidence value is ignored.
+
+`MapsHQAddressVerifier` calls MapsHQ's `POST /v1/verify`, sending the address fields and `bbox`, `countries` and `language`, and honouring `signal` and `timeoutMs`. It takes the same options as `MapsHQGeocoder` and answers `null` for no match. Auth, quota and rate-limit failures reject with the typed MapsHQ errors, so a chain falls through to the next verifier:
+
+```ts
+import { AddressVerifierChain, GeocoderAddressVerifier, MapsHQAddressVerifier, PhotonGeocoder } from 'ts-maps/services'
+
+const verifier = new AddressVerifierChain([
+  new MapsHQAddressVerifier({ apiKey: 'mapshq_sk_…' }),
+  new GeocoderAddressVerifier(new PhotonGeocoder()),
+])
+const address = await verifier.verify({ line: '1600 Pennsylvania Ave NW', city: 'Washington', postalCode: '20500', country: 'US' })
+if (address?.confidence === 'rooftop')
+  acceptDelivery(address)
+```
+
 ## Directions
 
 ```ts

@@ -23,7 +23,9 @@ import type {
   GeocodingSuggestion,
   LatLngLike,
 } from '../types'
+import type { AddressVerificationOptions, AddressVerificationProvider, StructuredAddressInput, VerifiedAddress } from './AddressVerifier'
 import { RateLimitError, retryAfterMs } from '../rate-limit'
+import { isAddressConfidence, validAddressCoordinates } from './AddressVerifier'
 
 export const MAPSHQ_API_URL = 'https://api.mapshq.org'
 
@@ -343,5 +345,51 @@ export class MapsHQGeocoder implements GeocoderProvider {
   private noteAttribution(body: Envelope): void {
     if (typeof body.attribution === 'string' && body.attribution)
       this.attribution = body.attribution
+  }
+}
+
+export type MapsHQAddressVerifierOptions = MapsHQClientOptions
+
+/**
+ * Structured address verification on MapsHQ: `POST /v1/verify` with the
+ * address fields, answering a `VerifiedAddress` (`rooftop` where MapsHQ has
+ * the building) or null. Auth, quota and rate-limit failures reject with the
+ * typed MapsHQ errors, so an `AddressVerifierChain` falls through to the next
+ * verifier.
+ */
+export class MapsHQAddressVerifier implements AddressVerificationProvider {
+  name: string = 'mapshq'
+  private client: MapsHQClient
+
+  constructor(opts: MapsHQAddressVerifierOptions) {
+    this.client = new MapsHQClient(opts)
+  }
+
+  async verify(input: StructuredAddressInput, opts?: AddressVerificationOptions): Promise<VerifiedAddress | null> {
+    if (!input.line.trim())
+      return null
+    const body: Record<string, unknown> = {
+      line: input.line.trim(),
+      city: input.city.trim(),
+      postalCode: input.postalCode.trim(),
+    }
+    if (input.region?.trim())
+      body.region = input.region.trim()
+    if (input.country?.trim())
+      body.country = input.country.trim()
+    if (opts?.bbox)
+      body.bbox = opts.bbox
+    if (opts?.countries?.length)
+      body.countries = opts.countries.map(c => c.toLowerCase())
+    if (opts?.language)
+      body.language = opts.language
+    const response = await this.client.request('verify', { method: 'POST', body, signal: opts?.signal, timeoutMs: opts?.timeoutMs, missingIsNull: true })
+    if (!response)
+      return null
+    const raw = await response.json() as VerifiedAddress | { result?: VerifiedAddress | null } | null
+    const address = raw && 'result' in raw ? raw.result : raw as VerifiedAddress | null
+    if (!address || !validAddressCoordinates(address) || !isAddressConfidence(address.confidence))
+      return null
+    return { ...address, source: address.source || this.name }
   }
 }

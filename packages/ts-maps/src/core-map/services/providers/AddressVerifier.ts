@@ -17,6 +17,13 @@ export interface StructuredAddressInput {
 
 export type AddressConfidence = 'rooftop' | 'interpolated' | 'street'
 
+const CONFIDENCES: ReadonlySet<string> = new Set<AddressConfidence>(['rooftop', 'interpolated', 'street'])
+
+/** Whether a value is one of the `AddressConfidence` levels. */
+export function isAddressConfidence(value: unknown): value is AddressConfidence {
+  return typeof value === 'string' && CONFIDENCES.has(value)
+}
+
 export interface VerifiedAddress {
   line: string
   city: string
@@ -390,6 +397,11 @@ function inBbox(point: LatLngLike, bbox?: [number, number, number, number]): boo
  * Adapts any `ts-maps` `GeocoderProvider` (Photon, Nominatim, Gazetteer,
  * GeocoderChain) into a structured delivery address verifier so new cities and
  * markets work globally without bespoke county registries.
+ *
+ * A candidate whose `properties.confidence` is `rooftop`, `interpolated` or
+ * `street` keeps that confidence, and its `properties.source` becomes the
+ * verified address's `source`. Otherwise a candidate with a house number is
+ * `interpolated` and one without is `street`, from this verifier.
  */
 export class GeocoderAddressVerifier implements AddressVerificationProvider {
   name: string
@@ -465,8 +477,8 @@ export class GeocoderAddressVerifier implements AddressVerificationProvider {
         postalCode: candidatePostal || input.postalCode.trim(),
         latitude: candidate.center.lat,
         longitude: candidate.center.lng,
-        source: this.name,
-        confidence: candidateHouse ? 'interpolated' : 'street',
+        source: typeof props.source === 'string' && props.source ? props.source : this.name,
+        confidence: isAddressConfidence(props.confidence) ? props.confidence : candidateHouse ? 'interpolated' : 'street',
         ...(typeof props.country_code === 'string' ? { country: props.country_code.toUpperCase() } : input.country ? { country: input.country.toUpperCase() } : {}),
         ...(typeof props.state === 'string' ? { region: props.state } : input.region ? { region: input.region } : {}),
       }
