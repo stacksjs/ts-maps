@@ -323,8 +323,16 @@ export class SearchControl extends Control {
     return places
   }
 
-  /** Show a place: fly to it, drop its pin, and open its card. */
+  /**
+   * Show a place: fly to it, drop its pin, and open its card. A suggestion
+   * from a suggest/retrieve provider is retrieved first, and shown when its
+   * full result arrives.
+   */
   select(place: SearchPlace): this {
+    if (place.suggestionId) {
+      void this._retrieve(place)
+      return this
+    }
     this._place = place
     this.history.add({ place })
     this._pin(place, true)
@@ -717,6 +725,24 @@ export class SearchControl extends Control {
   /** A distance in its language: "1.2 km", "1,2 km". */
   _distance(meters: number, units: DistanceUnits): string {
     return formatDistance(meters, units, this._locale())
+  }
+
+  /** Retrieve a chosen suggestion in full, then show it. */
+  async _retrieve(place: SearchPlace): Promise<void> {
+    this._abort?.abort()
+    const abort = this._abort = new AbortController()
+    try {
+      const full = await this.engine.retrieve(place, { signal: abort.signal })
+      if (abort.signal.aborted)
+        return
+      if (full && !full.suggestionId)
+        this.select(full)
+      else
+        this._announce(this._t('search.none'))
+    }
+    catch {
+      // Aborted by a newer query, or the service failed: the list stands.
+    }
   }
 
   async _run(fn: (signal: AbortSignal) => Promise<SearchPlace[]>): Promise<SearchPlace[]> {
@@ -1188,6 +1214,7 @@ export class SearchControl extends Control {
   }
 
   _clearResults(): void {
+    this.engine?.endSession()
     this._results = []
     this._resultsFor = undefined
     this._place = undefined

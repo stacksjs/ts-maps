@@ -312,4 +312,39 @@ class MyGeocoder implements GeocoderProvider {
 }
 ```
 
-The interfaces are `GeocoderProvider` (`search`, `reverse`), `DirectionsProvider` (`getDirections`), `IsochroneProvider` (`getIsochrones`), `MatrixProvider` (`getMatrix`) and `ElevationProvider` (`getElevations`), all exported as types from `ts-maps/services`.
+### Suggestions and sessions
+
+Typeahead can reuse `search`, but a hosted geocoder is cheaper and faster with a lighter pair: `suggest` returns short `GeocodingSuggestion`s (`{ id, text, secondaryText?, placeType?, center?, properties? }`) while someone types, and `retrieve(id)` returns the full `GeocodingResult` for the one they choose. Both are optional; a provider with them must have both.
+
+```ts
+import type { GeocoderRetrieveOptions, GeocoderSuggestOptions, GeocodingResult, GeocodingSuggestion } from 'ts-maps/services'
+
+class MyGeocoder implements GeocoderProvider {
+  // … search and reverse as above
+
+  async suggest(query: string, opts?: GeocoderSuggestOptions): Promise<GeocodingSuggestion[]> {
+    const response = await fetch(`/api/suggest?q=${encodeURIComponent(query)}&session=${opts?.sessionToken ?? ''}`, { signal: opts?.signal })
+    return response.json()
+  }
+
+  async retrieve(id: string, opts?: GeocoderRetrieveOptions): Promise<GeocodingResult | null> {
+    const response = await fetch(`/api/retrieve/${encodeURIComponent(id)}?session=${opts?.sessionToken ?? ''}`, { signal: opts?.signal })
+    return response.ok ? response.json() : null
+  }
+}
+```
+
+Both option types add `sessionToken` to the usual geocoder options. A session runs from the first keystroke until a suggestion is retrieved, the box is cleared, or typing stops for the idle timeout (two minutes by default); every `suggest` of a session and the `retrieve` that ends it carry the same token, which is how hosted geocoders bill and rank. `createSessionToken()` makes a random, opaque token, and `GeocoderSession` keeps one for you:
+
+```ts
+import { GeocoderSession } from 'ts-maps/services'
+
+const session = new GeocoderSession({ idleTimeout: 120_000 })
+await geocoder.suggest!('1600 penn', { sessionToken: session.token() })
+await geocoder.retrieve!(id, { sessionToken: session.token() })
+session.end()
+```
+
+The geocoder control, the search control and `SearchEngine` use `suggest` while typing and `retrieve` on selection whenever the provider has them, and `search` otherwise; `geocodeselect` always carries a full `GeocodingResult`. `geocoderChain` has `suggest`/`retrieve` when any member does: members are asked in order, one with `suggest` for suggestions and one without for a `search` whose results stand in as suggestions, and `retrieve` goes to the member a suggestion came from. `hasSuggest(provider)` says whether a provider has the pair.
+
+The interfaces are `GeocoderProvider` (`search`, `reverse`, and optionally `suggest`, `retrieve`), `DirectionsProvider` (`getDirections`), `IsochroneProvider` (`getIsochrones`), `MatrixProvider` (`getMatrix`) and `ElevationProvider` (`getElevations`), all exported as types from `ts-maps/services`.

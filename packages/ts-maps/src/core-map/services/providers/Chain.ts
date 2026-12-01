@@ -5,8 +5,12 @@
 // for what the free one could not answer. A provider that is rate-limited is
 // skipped without being asked until it may be asked again.
 
-import type { GeocoderOptions, GeocoderProvider, GeocodingResult, LatLngLike } from '../types'
+import type { GeocoderOptions, GeocoderProvider, GeocoderRetrieveOptions, GeocoderSuggestOptions, GeocodingResult, GeocodingSuggestion, LatLngLike } from '../types'
 import { RateLimitError } from '../rate-limit'
+import { hasSuggest } from '../session'
+
+/** How many suggestion ids the chain remembers the provider of. */
+const REMEMBERED = 500
 
 export interface GeocoderChainOptions {
   /**
@@ -18,6 +22,12 @@ export interface GeocoderChainOptions {
   fallThroughOnEmpty?: boolean
 }
 
+function withoutSession(opts: GeocoderSuggestOptions): GeocoderOptions {
+  const out: GeocoderSuggestOptions = { ...opts }
+  delete out.sessionToken
+  return out
+}
+
 function isAbort(err: unknown): boolean {
   return (err as Error)?.name === 'AbortError'
 }
@@ -27,6 +37,19 @@ export class GeocoderChain implements GeocoderProvider {
   providers: GeocoderProvider[]
   private fallThroughOnEmpty: boolean
   private skipUntil = new Map<GeocoderProvider, number>()
+  /** Which member each suggestion came from, and the result for those made from a `search`. */
+  private origins = new Map<string, { provider: GeocoderProvider, result?: GeocodingResult }>()
+  private seq = 0
+
+  /**
+   * Present when any member has `suggest`/`retrieve`. Members are asked in
+   * order: one with `suggest` is asked for suggestions, one without is asked
+   * to `search` and its results stand in as suggestions, so a fallback
+   * keyless provider still answers when the first is down.
+   */
+  suggest?: (query: string, opts?: GeocoderSuggestOptions) => Promise<GeocodingSuggestion[]>
+  /** The full result for a suggestion this chain made, from the member that made it. */
+  retrieve?: (id: string, opts?: GeocoderRetrieveOptions) => Promise<GeocodingResult | null>
 
   constructor(providers: GeocoderProvider[], options: GeocoderChainOptions = {}) {
     if (!providers.length)
@@ -34,6 +57,10 @@ export class GeocoderChain implements GeocoderProvider {
     this.providers = providers
     this.name = `chain(${providers.map(p => p.name).join(',')})`
     this.fallThroughOnEmpty = options.fallThroughOnEmpty ?? false
+    if (providers.some(p => hasSuggest(p))) {
+      this.suggest = (query, opts) => this.runSuggest(query, opts)
+      this.retrieve = (id, opts) => this.runRetrieve(id, opts)
+    }
   }
 
   search(query: string, opts?: GeocoderOptions): Promise<GeocodingResult[]> {
@@ -44,7 +71,51 @@ export class GeocoderChain implements GeocoderProvider {
     return this.run(p => p.reverse(center, opts))
   }
 
-  private async run(ask: (provider: GeocoderProvider) => Promise<GeocodingResult[]>): Promise<GeocodingResult[]> {
+  private async runSuggest(query: string, opts?: GeocoderSuggestOptions): Promise<GeocodingSuggestion[]> {
+    return this.run(async (provider) => {
+      if (hasSuggest(provider)) {
+        const suggestions = await provider.suggest(query, opts)
+        for (const s of suggestions)
+          this.remember(s.id, { provider })
+        return suggestions
+      }
+      // A member without suggest answers with full results; the chain hands
+      // them out as suggestions and keeps them for the retrieve.
+      const results = await provider.search(query, opts && withoutSession(opts))
+      return results.map((result) => {
+        const id = `chain:${++this.seq}`
+        this.remember(id, { provider, result })
+        const [text, ...rest] = result.text.split(',').map(part => part.trim())
+        return {
+          id,
+          text: text || result.text,
+          secondaryText: rest.join(', ') || undefined,
+          placeType: result.placeType,
+          center: result.center,
+          properties: result.properties,
+        }
+      })
+    })
+  }
+
+  private async runRetrieve(id: string, opts?: GeocoderRetrieveOptions): Promise<GeocodingResult | null> {
+    const origin = this.origins.get(id)
+    if (origin?.result)
+      return origin.result
+    const provider = origin?.provider ?? this.providers.find(p => hasSuggest(p))
+    if (!provider || !hasSuggest(provider))
+      return null
+    return provider.retrieve(id, opts)
+  }
+
+  private remember(id: string, origin: { provider: GeocoderProvider, result?: GeocodingResult }): void {
+    this.origins.delete(id)
+    this.origins.set(id, origin)
+    if (this.origins.size > REMEMBERED)
+      this.origins.delete(this.origins.keys().next().value!)
+  }
+
+  private async run<T>(ask: (provider: GeocoderProvider) => Promise<T[]>): Promise<T[]> {
     let failure: unknown
     let answered = false
     for (const provider of this.providers) {

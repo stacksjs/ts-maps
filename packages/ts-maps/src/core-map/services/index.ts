@@ -4,6 +4,8 @@
 // (Mapbox, Google, MapTiler) are opt-in.
 
 export * from './types'
+export { createSessionToken, GeocoderSession, hasSuggest } from './session'
+export type { GeocoderSessionOptions } from './session'
 
 export {
   appleMapsDirectionsUrl,

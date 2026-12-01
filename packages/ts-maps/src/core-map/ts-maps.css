@@ -1228,6 +1228,12 @@ a.tsmap-control-locate-denied::after {
   }
 }
 
+.tsmap-control-geocoder-item-secondary {
+  margin-left: 6px;
+  opacity: 0.7;
+  font-size: 0.9em;
+}
+
 .tsmap-control-geocoder-marker {
   background: var(--tsmap-accent);
   border: 2px solid #fff;

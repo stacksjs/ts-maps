@@ -13,17 +13,23 @@
  * Results are merged — the same café from the map and from Photon is one
  * result, with Photon's address — and ranked by how well the name matches,
  * how prominent the place is, and how near.
+ *
+ * A provider with `suggest`/`retrieve` is asked for light suggestions as the
+ * query is typed, under one session token, and only the suggestion chosen is
+ * retrieved in full (`retrieve`). A full search, for a results list with
+ * pins, still asks `search`.
  */
 
 import type { OfflineMaps } from '../offline/OfflineMaps'
 import type { TileSchema } from '../offline/schema'
 import type { SearchCategory } from './categories'
-import type { GeocoderProvider, GeocodingResult, LatLngLike } from '../services/types'
+import type { GeocoderProvider, GeocodingResult, GeocodingSuggestion, LatLngLike } from '../services/types'
 import { activeOfflineMaps, offlineMapsNow } from '../offline/OfflineMaps'
 import { unitToLat, unitToLng } from '../offline/plan'
 import { detectSchema } from '../offline/schema'
 import { matchScore } from '../offline/search'
 import { PhotonGeocoder } from '../services/providers/Photon'
+import { GeocoderSession, hasSuggest } from '../services/session'
 import { iconForKind, kindLabel } from './categories'
 
 export interface SearchPlace {
@@ -44,6 +50,13 @@ export interface SearchPlace {
   /** Lower is more prominent. */
   rank: number
   properties?: Record<string, unknown>
+  /**
+   * An online suggestion not yet retrieved: pass the place to
+   * `SearchEngine.retrieve` for its full result.
+   */
+  suggestionId?: string
+  /** The suggestion said nothing of where it is; `center` is a stand-in until it is retrieved. */
+  centerUnknown?: boolean
 }
 
 export interface SearchQueryOptions {
@@ -79,6 +92,11 @@ export interface SearchEngineOptions {
    * layer names — OpenMapTiles, Protomaps, Shortbread or Mapbox Streets.
    */
   schema?: TileSchema
+  /**
+   * Milliseconds without a suggestion after which a suggest/retrieve
+   * provider's session token is renewed. Default 120000.
+   */
+  sessionTimeout?: number
 }
 
 /** What a named feature is to search, whichever layer of whichever schema it came from. */
@@ -298,6 +316,33 @@ export function placeFromResult(result: GeocodingResult, index: number): SearchP
   }
 }
 
+/**
+ * A suggestion as a place. Its id is the suggestion's, so the same
+ * suggestion is the same row as the list refreshes; it is retrieved in full
+ * when chosen.
+ */
+export function placeFromSuggestion(suggestion: GeocodingSuggestion, near?: LatLngLike): SearchPlace {
+  const props = (suggestion.properties ?? {}) as Record<string, any>
+  const kind = typeof props.osm_value === 'string'
+    ? props.osm_value
+    : typeof props.type === 'string' ? props.type : (suggestion.placeType ?? 'place')
+  const place: SearchPlace = {
+    id: `suggestion:${suggestion.id}`,
+    name: suggestion.text,
+    center: suggestion.center ?? near ?? { lat: 0, lng: 0 },
+    kind: kind === 'house' ? 'address' : kind,
+    icon: iconForKind(kind, props.osm_key),
+    address: suggestion.secondaryText,
+    source: 'online',
+    rank: suggestion.placeType === 'country' ? 1 : suggestion.placeType === 'region' ? 2 : suggestion.placeType === 'place' ? 4 : 11,
+    properties: props,
+    suggestionId: suggestion.id,
+  }
+  if (!suggestion.center)
+    place.centerUnknown = true
+  return place
+}
+
 export class SearchEngine {
   map?: any
   provider: GeocoderProvider | null
@@ -306,6 +351,8 @@ export class SearchEngine {
   schema?: TileSchema
   /** Places from elsewhere, searched with the map's. See `addSource`. */
   sources: LocalPlaceSource[] = []
+  /** The typing session a suggest/retrieve provider is asked under. */
+  session: GeocoderSession
 
   constructor(options: SearchEngineOptions = {}) {
     this.map = options.map
@@ -313,6 +360,31 @@ export class SearchEngine {
     this.offline = options.offline
     this.language = options.language
     this.schema = options.schema
+    this.session = new GeocoderSession({ idleTimeout: options.sessionTimeout })
+  }
+
+  /**
+   * The full place for a suggestion, from the provider's `retrieve`, which
+   * ends the session. Any other place is returned as it is. Null when the
+   * provider no longer knows the suggestion.
+   */
+  async retrieve(place: SearchPlace, options: { signal?: AbortSignal } = {}): Promise<SearchPlace | null> {
+    const provider = this.provider
+    if (!place.suggestionId || !hasSuggest(provider))
+      return place
+    const sessionToken = this.session.token()
+    this.session.end()
+    const result = await provider.retrieve(place.suggestionId, { sessionToken, signal: options.signal, language: this.language })
+    if (!result)
+      return null
+    const near = this._near({})
+    const full = placeFromResult(result, 0)
+    return { ...full, distance: near ? distanceMeters(near, full.center) : undefined }
+  }
+
+  /** End the typing session, as clearing the box does: the next suggestion starts a new one. */
+  endSession(): void {
+    this.session.end()
   }
 
   /** Where "near" is when the caller does not say: the middle of the map. */
@@ -403,7 +475,7 @@ export class SearchEngine {
 
   /** How well a place answers the query here: the name, its prominence, and how near. */
   _score(place: SearchPlace, match: number, near: LatLngLike | undefined): SearchPlace & { score: number } {
-    const distance = near ? distanceMeters(near, place.center) : undefined
+    const distance = near && !place.centerUnknown ? distanceMeters(near, place.center) : undefined
     let score = match * 10 - place.rank * 0.3
     if (distance !== undefined)
       score -= Math.log10(1 + distance / 400) * 1.6
@@ -415,7 +487,11 @@ export class SearchEngine {
    * the online geocoder's answers merged in when they arrive. `onLocal`, if
    * given, hears the instant answers before the network's.
    */
-  async suggest(query: string, options: SearchQueryOptions & { onLocal?: (places: SearchPlace[]) => void } = {}): Promise<SearchPlace[]> {
+  suggest(query: string, options: SearchQueryOptions & { onLocal?: (places: SearchPlace[]) => void } = {}): Promise<SearchPlace[]> {
+    return this._query(query, options, true)
+  }
+
+  async _query(query: string, options: SearchQueryOptions & { onLocal?: (places: SearchPlace[]) => void }, typeahead: boolean): Promise<SearchPlace[]> {
     const limit = options.limit ?? 8
     const local = await this.local(query, options)
     const ranked = merge(local).slice(0, limit)
@@ -424,8 +500,17 @@ export class SearchEngine {
       return ranked
     const near = this._near(options)
     let online: SearchPlace[] = []
+    const provider = this.provider!
     try {
-      const results = await this.provider!.search(query, { limit: Math.max(5, limit), proximity: near, signal: options.signal, language: this.language })
+      if (typeahead && hasSuggest(provider)) {
+        const suggestions = await provider.suggest(query, { limit: Math.max(5, limit), proximity: near, signal: options.signal, language: this.language, sessionToken: this.session.token() })
+        online = suggestions.map((s) => {
+          const place = placeFromSuggestion(s, near)
+          return this._score(place, Math.max(matchScore(place.name, query), 0.5), near)
+        })
+        return merge([...local, ...online]).slice(0, limit)
+      }
+      const results = await provider.search(query, { limit: Math.max(5, limit), proximity: near, signal: options.signal, language: this.language })
       online = results.map((r, i) => {
         const place = placeFromResult(r, i)
         // The provider found it for a reason, even where the name alone
@@ -441,9 +526,13 @@ export class SearchEngine {
     return merge([...local, ...online]).slice(0, limit)
   }
 
-  /** Everything matching a query, for a results list with pins. */
+  /**
+   * Everything matching a query, for a results list with pins. Asks the
+   * provider's full `search` even where it has `suggest`, since pins need
+   * places that say where they are.
+   */
   search(query: string, options: SearchQueryOptions = {}): Promise<SearchPlace[]> {
-    return this.suggest(query, { ...options, limit: options.limit ?? 25 })
+    return this._query(query, { ...options, limit: options.limit ?? 25 }, false)
   }
 
   /**
@@ -543,7 +632,8 @@ export function merge<T extends SearchPlace & { score?: number }>(places: T[]): 
   for (const place of sorted) {
     const name = fold(place.name)
     const reach = place.kind === 'street' || PLACE_RANK[place.kind] ? 2000 : 200
-    const same = kept.find(k => fold(k.name) === name && distanceMeters(k.center, place.center) < reach)
+    // A suggestion that has not said where it is cannot be told to be the same as anything.
+    const same = place.centerUnknown ? undefined : kept.find(k => !k.centerUnknown && fold(k.name) === name && distanceMeters(k.center, place.center) < reach)
     if (same) {
       same.address ??= place.address
       same.bbox ??= place.bbox

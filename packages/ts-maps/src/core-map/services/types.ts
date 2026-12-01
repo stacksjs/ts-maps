@@ -26,6 +26,38 @@ export interface GeocoderOptions {
   signal?: AbortSignal
 }
 
+/**
+ * A lightweight typeahead answer: enough to show in a list, with an `id` that
+ * `retrieve` turns into a full `GeocodingResult` once one is chosen.
+ */
+export interface GeocodingSuggestion {
+  /** Opaque to the caller; passed back to `retrieve`. */
+  id: string
+  /** The main line: a name, or a street address. */
+  text: string
+  /** The second line: the town, region and country it is in. */
+  secondaryText?: string
+  placeType?: GeocodingResult['placeType']
+  /** Where it is, when the provider says without a retrieve. */
+  center?: LatLngLike
+  properties?: Record<string, unknown>
+}
+
+/**
+ * Options for `suggest`. `sessionToken` groups the suggestions of one typing
+ * session with the `retrieve` that ends it, which is how hosted geocoders
+ * bill and rank: one token from the first keystroke until a retrieve, a clear,
+ * or an idle timeout. See `GeocoderSession` and `createSessionToken`.
+ */
+export interface GeocoderSuggestOptions extends GeocoderOptions {
+  sessionToken?: string
+}
+
+/** Options for `retrieve`: the session token of the suggestions it ends. */
+export interface GeocoderRetrieveOptions extends GeocoderOptions {
+  sessionToken?: string
+}
+
 export interface GeocoderProvider {
   name: string
   /**
@@ -36,6 +68,14 @@ export interface GeocoderProvider {
   autocomplete?: boolean
   search: (query: string, opts?: GeocoderOptions) => Promise<GeocodingResult[]>
   reverse: (center: LatLngLike, opts?: GeocoderOptions) => Promise<GeocodingResult[]>
+  /**
+   * Optional typeahead: cheap suggestions while someone types. A provider
+   * with `suggest` must also have `retrieve`; the controls then call
+   * `suggest` on keystrokes and `retrieve` once, for the one chosen.
+   */
+  suggest?: (query: string, opts?: GeocoderSuggestOptions) => Promise<GeocodingSuggestion[]>
+  /** The full result for a suggestion's `id`, or null when it is gone. */
+  retrieve?: (id: string, opts?: GeocoderRetrieveOptions) => Promise<GeocodingResult | null>
 }
 
 export type TransportProfile = 'driving' | 'walking' | 'cycling'

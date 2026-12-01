@@ -264,6 +264,15 @@ const nearby = await engine.nearby(SEARCH_CATEGORIES[2], { near: { lat: 51.5072,
 
 `near` defaults to the middle of the map, and `signal` cancels a query.
 
+With a provider that has `suggest`/`retrieve` (see
+[Services](./services.md#suggestions-and-sessions)), `engine.suggest()` asks
+for light suggestions under one session token. Online suggestions carry a
+`suggestionId`, and may not yet say where they are (`centerUnknown`); pass
+the chosen one to `engine.retrieve(place)` for the full place, which ends
+the session. `engine.search()` still asks the provider's full `search`, since
+pins need positions. `engine.endSession()` ends a session early, as clearing
+the box does. The search control does all of this for you.
+
 ## The simpler box
 
 `control.geocoder()` is a plain search box over one provider, without Find

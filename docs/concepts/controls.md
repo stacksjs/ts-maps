@@ -218,6 +218,13 @@ provider is asked. `setQuery(text)`, `select(index)` and `clear()` drive it
 from code. The map fires `geocoderesults` (`{ query, results }`),
 `geocodeselect` (`{ result }`) and `geocodeerror` (`{ query, error }`).
 
+Given a provider with `suggest`/`retrieve`, the box lists suggestions while
+typing and retrieves the one chosen, all under one session token, renewed
+after a selection, on `clear()` and after `sessionTimeout` ms without typing
+(default 120000). `geocoderesults` then also carries `suggestions`, and
+`results` holds those that say where they are; `geocodeselect` still carries
+the full result.
+
 The geocoder's words are not translated; set `placeholder`, `errorText` and
 `noResultsText` yourself for another language.
 
