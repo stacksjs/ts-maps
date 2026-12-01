@@ -145,6 +145,8 @@ map.offline.enabled = false      // ignore downloads altogether
 
 `offlineFetch(url, init)` is that same lookup for your own requests: a downloaded copy when there is one, the network otherwise.
 
+A map's `transformRequest` hook applies to downloads too (or pass `transformRequest` to `OfflineMaps`), and both downloads and the tile cache are keyed on the URL before the hook. A key that rotates, or a URL signature that changes on every request, still finds what was stored: the bytes are stored under the plain URL and the hook only changes what goes to the network.
+
 Until something has been downloaded, the manager stays out of the way: the map checks whether a downloads database exists and, where none does, goes straight to the network without creating one. The control opens it, since it lists what is there.
 
 ## Search and directions offline

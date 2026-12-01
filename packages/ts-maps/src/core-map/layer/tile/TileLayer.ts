@@ -3,6 +3,8 @@ import Browser from '../../core/Browser'
 import * as Util from '../../core/Util'
 import * as DomEvent from '../../dom/DomEvent'
 import { activeOfflineMaps, offlineMapsNow } from '../../offline/OfflineMaps'
+import type { RequestParameters } from '../../map/transformRequest'
+import { needsFetch, requestInitFor, transformRequestFor } from '../../map/transformRequest'
 import { cachedFetch, getDefaultCache, TileCache } from '../../storage'
 import { GridLayer } from './GridLayer'
 
@@ -90,10 +92,29 @@ export class TileLayer extends GridLayer {
   }
 
   _resolveOnline(tile: HTMLImageElement, url: string): void {
+    // The map's `transformRequest` hook. An <img> cannot send headers, so a
+    // hook that adds them means fetching the tile and showing it as a blob.
+    const request = transformRequestFor(this._map?._transformRequest, url, 'Tile')
     if (this._offlineCache)
-      this._resolveThroughCache(tile, url)
+      this._resolveThroughCache(tile, url, request)
+    else if (needsFetch(request))
+      this._resolveWithRequest(tile, request!)
     else
-      tile.src = url
+      tile.src = request?.url ?? url
+  }
+
+  /** Fetch a tile with the hook's headers and credentials, and show its bytes. */
+  _resolveWithRequest(tile: HTMLImageElement, request: RequestParameters): void {
+    fetch(request.url, requestInitFor(request)).then(async (res) => {
+      if (!res.ok)
+        throw new Error(`HTTP ${res.status} fetching ${request.url}`)
+      const data = new Uint8Array(await res.arrayBuffer())
+      if (!this._showBytes(tile, data, res.headers.get('content-type') ?? 'image/png'))
+        tile.src = request.url
+    }).catch(() => {
+      // Through the browser's own pathway, so the tile errors as any other.
+      tile.src = request.url
+    })
   }
 
   _resolveOffline(tile: HTMLImageElement, url: string, done: (err: any, tile: HTMLElement) => void): void {
@@ -121,9 +142,10 @@ export class TileLayer extends GridLayer {
     return true
   }
 
-  _resolveThroughCache(tile: HTMLImageElement, url: string): void {
+  _resolveThroughCache(tile: HTMLImageElement, url: string, request?: RequestParameters): void {
     const cache = this._offlineCache ?? getDefaultCache()
-    cachedFetch(url, { cache }).then((res) => {
+    // Cached under `url`, the URL before the hook.
+    cachedFetch(url, { cache, request: request && { url: request.url, init: requestInitFor(request) } }).then((res) => {
       // No Blob / URL.createObjectURL — fall back to plain URL; `res.data`
       // still populated the cache, which is the point of the trip.
       if (!this._showBytes(tile, res.data, res.mime))

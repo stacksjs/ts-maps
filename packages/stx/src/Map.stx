@@ -44,6 +44,13 @@ export const theme = $props.theme
  * Default the browser's. Read when the map is built.
  */
 export const locale = $props.locale
+/**
+ * Headers to add to the map's requests by URL prefix, as plain data:
+ * `{ 'https://tiles.example.com/': { 'X-Key': key } }`. A `transformRequest`
+ * function cannot ride on server-rendered props; set one with
+ * `map.setTransformRequest(fn)` on the published map.
+ */
+export const requestHeaders = $props.requestHeaders
 /** A StyleSpec object, or a URL to one. */
 export const styleSpec = $props.styleSpec
 /**
@@ -87,6 +94,7 @@ export const mapPropsJson = JSON.stringify({
   projection,
   theme,
   locale,
+  requestHeaders,
   styleSpec,
   basemap,
   tiles,

@@ -439,6 +439,14 @@ export interface MapViewProps {
   locale?: string
 
   /**
+   * Headers to add to the map's requests for tiles, glyphs, sprites, TileJSON
+   * and the style, by URL prefix: `{ 'https://tiles.example.com/': { 'X-Key': key } }`.
+   * The serialisable form of `transformRequest`, which, being a function,
+   * cannot cross the WebView bridge. Live.
+   */
+  requestHeaders?: Record<string, Record<string, string>>
+
+  /**
    * Controls to place on the map, e.g.
    * `[{ type: 'navigation', position: 'topright' }]`.
    *
@@ -584,3 +592,4 @@ export type BridgeEnvelope =
   | { type: 'setCamera', id: string, payload: { center?: [number, number], zoom?: number, bearing?: number, pitch?: number } }
   | { type: 'setStyle', id: string, payload: { styleSpec: unknown } }
   | { type: 'setLocale', id: string, payload: { locale: string | null } }
+  | { type: 'setRequestHeaders', id: string, payload: { requestHeaders: Record<string, Record<string, string>> | null } }

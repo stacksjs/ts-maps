@@ -153,6 +153,7 @@ options happens inside the constructor, before a listener can be added. Use
 | `map.getCanvas()` | No single canvas: tiles are drawn per tile. `map.toCanvas()` composites them. |
 | `map.getCanvas().toDataURL()` | `map.toDataURL()`, with no `preserveDrawingBuffer` needed |
 | `map.remove()` | `map.remove()` |
+| `transformRequest: (url, resourceType) => ({ url, headers })` | The same option, with the same resource types; `map.setTransformRequest(fn)` swaps it later. See [authenticated tiles](../concepts/vector-tiles.md#authenticated-tiles). |
 
 ### Camera
 

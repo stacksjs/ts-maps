@@ -143,6 +143,31 @@ Templates take `{z}`, `{x}` and `{y}`, `{s}` for a subdomain from `subdomains`, 
 
 512px tiles, the vector default, sit on a grid one zoom above the 256px world. The layer asks the server for the zoom the tile was published at, so a 512px OpenMapTiles source needs no `zoomOffset`.
 
+## Authenticated tiles
+
+A tile host that wants a key, a bearer token or cookies gets them through `transformRequest`, the same hook Mapbox GL and MapLibre have. It is asked for every request the map makes for its resources, with the URL and what it is for: `'Tile'`, `'Glyphs'`, `'SpriteImage'`, `'SpriteJSON'`, `'Source'` (a TileJSON, a GeoJSON URL), `'Style'` or `'Image'`. Return `{ url, headers?, credentials? }` to change the request, or nothing to leave it alone:
+
+```ts
+const map = new Map('map', {
+  style: 'https://tiles.example.com/style.json',
+  transformRequest: (url, resourceType) => {
+    if (url.startsWith('https://tiles.example.com/'))
+      return { url, headers: { 'X-Key': key } }
+  },
+})
+
+// A token that expires: from the next request on, no style reload.
+map.setTransformRequest((url) => ({ url, headers: { Authorization: `Bearer ${fresh}` } }))
+```
+
+The hook may also rewrite the URL, to sign it or route it through a proxy. Raster and terrain tiles are drawn from an `<img>`, which cannot send headers, so when the hook adds headers or credentials those tiles are fetched and drawn from their bytes. PMTiles archives read through the hook too, each range request with its headers.
+
+Where a function cannot go, as plain data across the React Native bridge or in stx's server-rendered props, `requestHeaders` adds headers by URL prefix, so a key never reaches another host: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. `setRequestHeaders` changes them. With both, the hook's headers win over the prefix's.
+
+Every binding takes `transformRequest` and `requestHeaders` on its map component (React Native and stx take `requestHeaders`), and follows changes. `resolveTileJSON` takes `transformRequest` too.
+
+Caches are keyed on the URL before the hook: a rotated key or a fresh signature still finds the tiles already cached or downloaded. See [offline maps](./offline.md#how-the-map-uses-them).
+
 ## Decoding
 
 - **Off the main thread.** Tiles are decoded on a shared pool of Web Workers, sized to the machine (up to four, leaving a core for drawing), and shared by every vector layer on the page. Where workers are unavailable, decoding happens inline.

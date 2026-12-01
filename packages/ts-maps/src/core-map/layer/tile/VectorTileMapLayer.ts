@@ -48,6 +48,7 @@ import { activeOfflineMaps } from '../../offline/OfflineMaps'
 import type { PMTilesTileJSON } from '../../pmtiles/protocol'
 import { isPMTilesUrl, pmtilesSourceUrl, pmtilesTileJSON, pmtilesTileUrl, readPMTilesTile } from '../../pmtiles/protocol'
 import { cachedFetch, getDefaultCache, TileCache } from '../../storage'
+import { requestInitFor, transformRequestFor } from '../../map/transformRequest'
 import { earcut, flatten } from '../../geometry/earcut'
 import { ortho } from '../../renderer/webgl/mat4'
 import { WebGLUnsupportedError } from '../../renderer/webgl/GLContext'
@@ -538,7 +539,7 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     try {
-      const tilejson = await pmtilesTileJSON(key)
+      const tilejson = await pmtilesTileJSON(key, { fetch: this._map?._archiveFetch?.() })
       // Kept for later offline use, like every tile this layer caches.
       void this._offlineCache?.put(key, new TextEncoder().encode(JSON.stringify(tilejson)), 'application/json').catch(() => {})
       return tilejson
@@ -2329,20 +2330,27 @@ export class VectorTileMapLayer extends GridLayer {
         throw new Error(`Only using offline maps, and ${url} is not downloaded`)
     }
 
+    // The map's `transformRequest` hook: headers, credentials or another URL
+    // for the network, while caches stay keyed on `url`.
+    const request = transformRequestFor(this._map?._transformRequest, url, 'Tile')
+
     // Cache-backed path. Serves from IndexedDB (or memory fallback), falls
     // back to cached bytes when the network is down.
     if (this._offlineCache) {
       const res = await cachedFetch(url, {
         cache: this._offlineCache,
         signal: entry.abort.signal,
+        request: request && { url: request.url, init: requestInitFor(request) },
       })
       return res.data
     }
 
     // Read straight from the archive: one range request. A tile the archive
     // does not have is an empty tile, as a server's 204 is — blank, no error.
+    // The archive's range requests go through the hook too, as it is at the
+    // time of each one.
     if (isPMTilesUrl(url))
-      return (await readPMTilesTile(url, { signal: entry.abort.signal })) ?? new Uint8Array(0)
+      return (await readPMTilesTile(url, { signal: entry.abort.signal, fetch: this._map?._archiveFetch?.() })) ?? new Uint8Array(0)
 
     const fetchInit: RequestInit = { signal: entry.abort.signal }
     if (this.options!.crossOrigin === true)
@@ -2350,7 +2358,7 @@ export class VectorTileMapLayer extends GridLayer {
     else if (typeof this.options!.crossOrigin === 'string')
       fetchInit.credentials = 'include'
 
-    const response = await fetch(url, fetchInit)
+    const response = await fetch(request?.url ?? url, requestInitFor(request, fetchInit))
     if (!response.ok)
       throw new Error(`HTTP ${response.status} fetching ${url}`)
     return new Uint8Array(await response.arrayBuffer())

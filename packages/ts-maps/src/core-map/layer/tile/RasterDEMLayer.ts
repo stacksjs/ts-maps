@@ -1,4 +1,5 @@
 import * as DomEvent from '../../dom/DomEvent'
+import { needsFetch, requestInitFor, transformRequestFor } from '../../map/transformRequest'
 import { TileLayer } from './TileLayer'
 import type { Point } from '../../geometry/Point'
 import type { DEMEncoding } from '../../geo/elevation'
@@ -135,7 +136,21 @@ export class RasterDEMLayer extends TileLayer {
     })
     DomEvent.on(img, 'error', (e: any) => done(e, canvas))
 
-    img.src = this.getTileUrl(coords)
+    const url = this.getTileUrl(coords)
+    const request = transformRequestFor(this._map?._transformRequest, url, 'Tile')
+    if (needsFetch(request)) {
+      // An <img> cannot send headers: fetch, then decode from a blob.
+      fetch(request!.url, requestInitFor(request)).then(async (res) => {
+        if (!res.ok)
+          throw new Error(`HTTP ${res.status} fetching ${request!.url}`)
+        const blobUrl = URL.createObjectURL(await res.blob())
+        DomEvent.on(img, 'load error', () => URL.revokeObjectURL(blobUrl))
+        img.src = blobUrl
+      }).catch((err: unknown) => done(err, canvas))
+    }
+    else {
+      img.src = request?.url ?? url
+    }
     return canvas
   }
 

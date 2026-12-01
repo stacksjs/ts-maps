@@ -19,6 +19,9 @@
  * ```
  */
 
+import type { RequestTransformFunction } from '../map/transformRequest'
+import { requestInitFor, transformRequestFor } from '../map/transformRequest'
+
 export interface ResolveTileJSONOptions {
   /** Per source, in milliseconds. A hanging source falls through to the next. Default 6000. */
   timeoutMs?: number
@@ -33,6 +36,12 @@ export interface ResolveTileJSONOptions {
   fetch?: typeof fetch
   /** Where the answer is cached. Defaults to `sessionStorage`; `null` for none. */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+  /**
+   * The map's `transformRequest` hook, asked for each TileJSON as a
+   * `Source`: a key header for a host that wants one. Relative tile URLs
+   * stay relative to the TileJSON's URL before the hook.
+   */
+  transformRequest?: RequestTransformFunction
 }
 
 export interface ResolvedTileJSON {
@@ -82,14 +91,15 @@ function readBody(url: string, body: Record<string, unknown>): ResolvedTileJSON 
   return found
 }
 
-async function readTileJSON(url: string, fetcher: typeof fetch, timeoutMs: number): Promise<ResolvedTileJSON | null> {
+async function readTileJSON(url: string, fetcher: typeof fetch, timeoutMs: number, transform?: RequestTransformFunction): Promise<ResolvedTileJSON | null> {
   const controller = typeof AbortController === 'undefined' ? null : new AbortController()
   const timer = setTimeout(() => controller?.abort(), timeoutMs)
   try {
     // Revalidated rather than served from the HTTP cache as is: a rebuild
     // changes which build the TileJSON names, and last week's copy would
     // keep asking for last week's tiles.
-    const response = await fetcher(url, { signal: controller?.signal, cache: 'no-cache' })
+    const request = transformRequestFor(transform, url, 'Source')
+    const response = await fetcher(request?.url ?? url, requestInitFor(request, { signal: controller?.signal, cache: 'no-cache' }))
     if (!response.ok)
       return null
     const body = await response.json() as unknown
@@ -132,7 +142,7 @@ export async function resolveTileJSON(sources: string | readonly string[], optio
   }
 
   for (const source of list) {
-    const found = await readTileJSON(source, fetcher, options.timeoutMs ?? 6000)
+    const found = await readTileJSON(source, fetcher, options.timeoutMs ?? 6000, options.transformRequest)
     if (!found)
       continue
     if (key && storage) {

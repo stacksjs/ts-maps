@@ -16,7 +16,9 @@
 import type { DirectionsOptions, LatLngLike, Route } from '../services/types'
 import type { OfflineIndex, OfflinePlace, OfflinePlan, OfflineRegionRecord, OfflineStore, StoredTile } from './OfflineStore'
 import type { OfflineArea, PlannedArea } from './plan'
+import type { RequestTransformFunction, ResourceType } from '../map/transformRequest'
 import { Evented } from '../core/Events'
+import { requestInitFor, transformRequestFor } from '../map/transformRequest'
 import { pmtilesFetch, withPMTiles } from '../pmtiles/protocol'
 import { streetProfile } from '../services/transit'
 import { saveOfflineRegion } from '../storage/offlineRegion'
@@ -38,6 +40,13 @@ export interface OfflineMapsOptions {
   maxTiles?: number
   /** Swapped out in tests. */
   fetch?: (url: string, init?: RequestInit) => Promise<Response>
+  /**
+   * Change download requests, as the map's `transformRequest` does: a key
+   * header, a signed URL. Default the hook of the map downloads are taken
+   * from. What is downloaded is stored under the URL before the hook, so a
+   * rotated key still finds it.
+   */
+  transformRequest?: RequestTransformFunction
   /**
    * Keep downloaded maps up to date, as Apple's "Automatic Updates": once
    * ready and online, maps older than `maxAge` are fetched again, one at a
@@ -170,6 +179,8 @@ export class OfflineMaps extends Evented {
   _onlyOffline: boolean = false
 
   _fetch: (url: string, init?: RequestInit) => Promise<Response>
+  /** See `OfflineMapsOptions.transformRequest`. */
+  transformRequest?: RequestTransformFunction
   _regions: Map<string, OfflineRegionRecord> = new Map()
   _ready: Promise<void> | null = null
   _loaded: boolean = false
@@ -207,6 +218,13 @@ export class OfflineMaps extends Evented {
     // `pmtiles://` tiles are read from their archive (through this same fetch)
     // and stored under their own URL, which is what the map looks up offline.
     this._fetch = withPMTiles(options.fetch)
+    this.transformRequest = options.transformRequest
+  }
+
+  /** Fetch `url` for a download, through the `transformRequest` hook. */
+  _download(url: string, init?: RequestInit, resourceType: ResourceType = 'Tile'): Promise<Response> {
+    const request = transformRequestFor(this.transformRequest ?? this.map?._transformRequest, url, resourceType)
+    return request ? this._fetch(request.url, requestInitFor(request, init)) : this._fetch(url, init)
   }
 
   /**
@@ -685,7 +703,7 @@ export class OfflineMaps extends Evented {
           this._learn(stored.data.byteLength, 1)
           return
         }
-        const response = await this._fetch(url)
+        const response = await this._download(url)
         if (response.ok)
           this._learn((await response.arrayBuffer()).byteLength, 1)
       }
@@ -1000,7 +1018,7 @@ export class OfflineMaps extends Evented {
         try {
           // Awaited first: `region.bytes += await …` would read the total
           // before the wait and lose what other workers added meanwhile.
-          const bytes = await this._fetchInto(url, region.id, refresh, job.abort.signal)
+          const bytes = await this._fetchInto(url, region.id, refresh, job.abort.signal, downloadResourceType(url, this.map))
           region.bytes += bytes
           region.downloaded++
           if (terrain.has(url)) {
@@ -1092,7 +1110,7 @@ export class OfflineMaps extends Evented {
   }
 
   /** Store one URL for a region, fetching it unless it is already held. Returns its size. */
-  async _fetchInto(url: string, id: string, refresh: boolean, signal: AbortSignal): Promise<number> {
+  async _fetchInto(url: string, id: string, refresh: boolean, signal: AbortSignal, resourceType: ResourceType = 'Tile'): Promise<number> {
     const refs = await this.store.getRefs(url)
     const holders = refs?.regions ?? []
     if (refs && !refresh) {
@@ -1106,7 +1124,7 @@ export class OfflineMaps extends Evented {
       if (signal.aborted)
         throw abortError()
       try {
-        response = await this._fetch(url, { signal })
+        response = await this._download(url, { signal }, resourceType)
         // A server error or rate limit is worth another try; a 4xx is not.
         if (response.status < 500 && response.status !== 429)
           break
@@ -1171,7 +1189,7 @@ export class OfflineMaps extends Evented {
       if (job.stop)
         return false
       try {
-        region.bytes += await this._fetchInto(url, region.id, refresh, job.abort.signal)
+        region.bytes += await this._fetchInto(url, region.id, refresh, job.abort.signal, 'Glyphs')
         region.downloaded++
       }
       catch {
@@ -1271,15 +1289,40 @@ export function offlineMapsNow(): OfflineMaps | 'pending' | undefined {
 }
 
 /**
+ * What a URL of a download is, for the `transformRequest` hook: the map's
+ * style document, a sprite sheet or index, a glyph range, else a tile.
+ */
+export function downloadResourceType(url: string, map: any): ResourceType {
+  if (typeof map?._styleUrl === 'string' && url === map._styleUrl)
+    return 'Style'
+  const spec = map?._style?.spec
+  const path = url.split('?')[0]!
+  const sprite = spec?.sprite
+  const sheets: string[] = typeof sprite === 'string' ? [sprite] : Array.isArray(sprite) ? sprite.map((s: { url?: string }) => s?.url).filter((u: unknown): u is string => typeof u === 'string') : []
+  for (const base of sheets) {
+    if (path.startsWith(base.split('?')[0]!))
+      return path.endsWith('.png') ? 'SpriteImage' : 'SpriteJSON'
+  }
+  const glyphs = typeof spec?.glyphs === 'string' ? spec.glyphs.split('{')[0] : undefined
+  if (glyphs && url.startsWith(glyphs))
+    return 'Glyphs'
+  return 'Tile'
+}
+
+/**
  * `fetch`, reading downloaded maps first. Used for every piece of map data —
  * tiles, the style, sprites, glyphs — so a downloaded area draws the same
  * with no connection. With `onlyOffline`, whatever is not downloaded fails
  * without going to the network.
+ *
+ * `requestUrl`, where given, is what goes to the network, while downloaded
+ * maps are looked up by `url`: the URL before a `transformRequest` hook
+ * signed it or added a key, so a rotated key still finds what is held.
  */
-export async function offlineFetch(url: string, init?: RequestInit): Promise<Response> {
+export async function offlineFetch(url: string, init?: RequestInit, requestUrl: string = url): Promise<Response> {
   // Known to have nothing downloaded: straight to the network.
   if (offlineMapsNow() === undefined && !shared?.onlyOffline)
-    return pmtilesFetch(url, init)
+    return pmtilesFetch(requestUrl, init)
   const maps = await activeOfflineMaps()
   if (maps?.enabled) {
     const hit = await maps.lookup(url).catch(() => undefined)
@@ -1293,5 +1336,5 @@ export async function offlineFetch(url: string, init?: RequestInit): Promise<Res
     if (maps.onlyOffline)
       return new Response(null, { status: 504, statusText: 'Only using offline maps' })
   }
-  return pmtilesFetch(url, init)
+  return pmtilesFetch(requestUrl, init)
 }

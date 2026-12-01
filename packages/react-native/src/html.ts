@@ -14,6 +14,8 @@ export interface BuildHtmlOptions {
     styleSpec?: unknown
     /** The language the built-in controls speak. */
     locale?: string
+    /** Headers to add to resource requests, by URL prefix. */
+    requestHeaders?: Record<string, Record<string, string>>
     controls?: ControlSpec[]
     markers?: MarkerSpec[]
     territories?: TerritorySpec[]
@@ -126,6 +128,7 @@ const RUNTIME_SCRIPT = [
   '  if (initial.styleSpec) opts.style = initial.styleSpec;',
   '  let locale = initial.locale == null ? undefined : initial.locale;',
   '  if (locale) opts.locale = locale;',
+  '  if (initial.requestHeaders) opts.requestHeaders = initial.requestHeaders;',
   '  let map;',
   '  try { map = new Ctor(document.getElementById("map"), opts); }',
   '  catch (e) { fail((e && e.message) || e); return; }',
@@ -580,6 +583,9 @@ const RUNTIME_SCRIPT = [
   '    }',
   '    else if (env.type === "setLocale") {',
   '      applyLocale(env.payload && env.payload.locale);',
+  '    }',
+  '    else if (env.type === "setRequestHeaders") {',
+  '      if (typeof map.setRequestHeaders === "function") map.setRequestHeaders((env.payload && env.payload.requestHeaders) || undefined);',
   '    }',
   '    else if (env.type === "setMarkers") {',
   '      applyMarkers(env.payload && env.payload.markers);',

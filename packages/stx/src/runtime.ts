@@ -1,6 +1,6 @@
-import type { IndoorMapOptions, LandmarkOptions, LookAroundOptions, Map as MapInstance, MapTypeControlOptions, MapTypeOption, MapTypesOptions, StreetImageryProvider } from 'ts-maps'
+import type { IndoorMapOptions, LandmarkOptions, LookAroundOptions, Map as MapInstance, MapTypeControlOptions, MapTypeOption, MapTypesOptions, RequestTransformFunction, StreetImageryProvider } from 'ts-maps'
 import type { PageTheme, ResolveTileJsonOptions, RouteLatLng, RouteMarker, RouteOptions } from './route'
-import { CircleMarker, control, divIcon, IndoorMap, Landmark, LookAround, MapillaryImagery, marker as makeMarker, MapTypeControl, mapTypes, OfflineMapsControl, PanoramaxImagery, Polyline, popup as makePopup, RunTrailLayer, SearchControl, styles, TerritoryLayer, tileLayer, TomTomIncidents, TrafficLayer, trafficSources, Trees, TURN_BY_TURN_EVENTS, TurnByTurn } from 'ts-maps'
+import { CircleMarker, control, divIcon, IndoorMap, Landmark, LookAround, MapillaryImagery, marker as makeMarker, MapTypeControl, mapTypes, OfflineMapsControl, PanoramaxImagery, Polyline, popup as makePopup, requestInitFor, RunTrailLayer, SearchControl, styles, TerritoryLayer, tileLayer, TomTomIncidents, TrafficLayer, trafficSources, transformRequestFor, Trees, TURN_BY_TURN_EVENTS, TurnByTurn } from 'ts-maps'
 import { basemapStyle, drawRoute, pageTheme, refitOnResize, resolveTileJson, watchPageTheme } from './route'
 
 /**
@@ -109,6 +109,13 @@ export interface MapProps {
   theme?: 'light' | 'dark' | 'auto'
   /** The language the built-in controls speak, unless one has its own. Default the browser's. */
   locale?: string
+  /**
+   * Headers to add to the map's requests by URL prefix: `{ 'https://tiles.example.com/': { 'X-Key': key } }`.
+   * The serialisable form of the core's `transformRequest`, since a function
+   * cannot ride on server-rendered props; for a hook, call
+   * `map.setTransformRequest(fn)` on the published map.
+   */
+  requestHeaders?: Record<string, Record<string, string>>
   styleSpec?: unknown
   /** `'auto'` follows the page: a `dark` class on `<html>`, else the system setting. */
   basemap?: 'dark' | 'light' | 'auto'
@@ -148,6 +155,7 @@ export function mapOptionsFrom(props: MapProps): Record<string, unknown> {
     projection: props.projection,
     theme: props.theme ?? (props.basemap === 'auto' ? pageTheme() : 'light'),
     locale: props.locale,
+    requestHeaders: props.requestHeaders,
     zoomControl: props.zoomControl ?? true,
     attributionControl: props.attributionControl ?? true,
     cooperativeGestures: props.cooperativeGestures,
@@ -212,7 +220,13 @@ export function attachBasemap(map: MapInstance, props: MapProps, env: Pick<Resol
   }
 
   if (fromTileJson) {
-    void resolveTileJson(props.tilejson as string | string[], { fetch: env.fetch, storage: env.storage }).then((found) => {
+    // The TileJSON is asked with the map's request headers, as its tiles are.
+    const network = env.fetch ?? globalThis.fetch
+    const fetchThrough = ((url: string, init?: RequestInit) => {
+      const request = transformRequestFor((map as unknown as { _transformRequest?: RequestTransformFunction })._transformRequest, url, 'Source')
+      return network(request?.url ?? url, requestInitFor(request, init))
+    }) as typeof fetch
+    void resolveTileJson(props.tilejson as string | string[], { fetch: fetchThrough, storage: env.storage }).then((found) => {
       // The map may have been removed while the lookup was in flight.
       if (!alive)
         return

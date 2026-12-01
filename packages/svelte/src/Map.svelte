@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, setContext } from 'svelte'
-  import { Map as MapInstance } from 'ts-maps'
+  import { Map as MapInstance, type RequestHeaders, type RequestTransformFunction } from 'ts-maps'
   import { MAP_CONTEXT_KEY, type MapContextValue } from './context'
   import { syncEvents, unbindEvents } from './eventProps'
   import { type Applied, followBearing, followCamera, followPitch, followStyle } from './follow'
@@ -30,6 +30,14 @@
    * at once.
    */
   export let locale: string | undefined = undefined
+  /**
+   * Change the map's requests for tiles, glyphs, sprites, TileJSON and the
+   * style: return `{ url, headers?, credentials? }`, or nothing to leave one
+   * alone. A new function is used from the next request on.
+   */
+  export let transformRequest: RequestTransformFunction | undefined = undefined
+  /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
+  export let requestHeaders: RequestHeaders | undefined = undefined
   /** CSS for the container div, after its default `width:100%;height:100%`. */
   export let containerStyle: string | undefined = undefined
   /** A class for the container div, next to `ts-map`. */
@@ -105,6 +113,8 @@
     if (pitchWithRotate !== undefined) options.pitchWithRotate = pitchWithRotate
     if (style !== undefined) options.style = style
     if (locale !== undefined) options.locale = locale
+    if (transformRequest !== undefined) options.transformRequest = transformRequest
+    if (requestHeaders !== undefined) options.requestHeaders = requestHeaders
     Object.assign(applied, { center, zoom, bearing, pitch, style })
     const instance = new MapInstance(container, options)
     // Bound before anything else can run: a style given to the constructor
@@ -162,6 +172,8 @@
   $: if (map) followPitch(map, pitch, applied)
   $: if (map) followStyle(map, style, applied)
   $: if (map) map.options.locale = locale
+  $: if (map) map.setTransformRequest(transformRequest)
+  $: if (map) map.setRequestHeaders(requestHeaders)
 
   onDestroy(() => {
     if (map) unbindEvents(map, bound)

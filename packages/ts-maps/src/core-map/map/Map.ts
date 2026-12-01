@@ -19,9 +19,11 @@ import { Style } from './Style'
 import type { LayerSpecification, RasterLayerSpecification, SourceSpecification, Style as StyleSpec } from '../style-spec/types'
 import { diffStyles } from '../style-spec/diff'
 import type { OfflineMaps } from '../offline/OfflineMaps'
+import type { RequestHeaders, RequestTransformFunction, ResourceType } from './transformRequest'
 import type { Control } from '../control/Control'
 import { activeOfflineMaps, offlineFetch, offlineMaps } from '../offline/OfflineMaps'
 import { resolveStyleSources, tileJSONSources } from '../styles/tilejson'
+import { composeTransform, needsFetch, requestInitFor, transformingFetch, transformRequestFor } from './transformRequest'
 import { TerrainSource } from '../geo/TerrainSource'
 import type { WebGLTileRenderer } from '../renderer/webgl/WebGLTileRenderer'
 import { TerrainView } from './TerrainView'
@@ -35,6 +37,20 @@ import { TerrainView } from './TerrainView'
 const STYLE_LAYER_MAX_ZOOM = 24
 
 export interface MapOptions {
+  /**
+   * Change the requests the map makes for its resources: tiles, glyphs,
+   * sprites, TileJSON and the style. Return `{ url, headers?, credentials? }`
+   * to add a key header, send cookies or rewrite the URL; return nothing to
+   * leave a request alone. Caches and downloaded maps are keyed on the URL
+   * before the hook. `setTransformRequest` changes it later.
+   */
+  transformRequest?: RequestTransformFunction
+  /**
+   * Headers to add to resource requests by URL prefix, as plain data:
+   * `{ 'https://tiles.mapshq.org/': { 'X-MapsHQ-Key': key } }`. Applied under
+   * what `transformRequest` returns. `setRequestHeaders` changes them later.
+   */
+  requestHeaders?: RequestHeaders
   crs?: any
   center?: any
   zoom?: number
@@ -272,6 +288,10 @@ export class Map extends Evented {
   declare _styleCarry?: Array<{ kind: 'source', id: string, spec: SourceSpecification } | { kind: 'layer', layer: LayerSpecification, before?: string }>
   declare _spriteToken?: number
   declare _glyphSource?: any
+  /** The hook every resource request goes through. See `setTransformRequest`. */
+  declare _transformRequest?: RequestTransformFunction
+  // eslint-disable-next-line no-unused-vars
+  declare _archiveFetcher?: (url: string, init: RequestInit) => Promise<Response>
   declare _theme?: 'light' | 'dark' | 'auto'
   declare _themeQuery?: MediaQueryList
   declare _themeQueryListener?: (event: MediaQueryListEvent) => void
@@ -383,6 +403,7 @@ export class Map extends Evented {
     this._layers = {}
     this._zoomBoundLayers = {}
     this._sizeChanged = true
+    this._transformRequest = composeTransform(options.transformRequest, options.requestHeaders)
     this._bearing = typeof options.bearing === 'number'
     ? ((options.bearing % 360) + 360) % 360
     : 0
@@ -2542,7 +2563,7 @@ export class Map extends Evented {
     // away for a load that might fail.
     if (typeof style === 'string') {
       const token = (this._styleLoadToken = (this._styleLoadToken ?? 0) + 1)
-      offlineFetch(style)
+      this._resourceFetch('Style')(style)
         .then((response) => {
           if (!response.ok)
             throw new Error(`HTTP ${response.status} fetching style ${style}`)
@@ -2568,7 +2589,7 @@ export class Map extends Evented {
     // they are, as for a style URL.
     if (tileJSONSources(style).length) {
       const token = (this._styleLoadToken = (this._styleLoadToken ?? 0) + 1)
-      resolveStyleSources(style, url => offlineFetch(url))
+      resolveStyleSources(style, this._resourceFetch('Source'))
         .then((resolved) => {
           if (token !== this._styleLoadToken)
             return
@@ -2791,7 +2812,56 @@ export class Map extends Evented {
     }
 
     const { GlyphSource } = require('../symbols/loadGlyphs')
-    this._glyphSource = new GlyphSource(glyphs, { fetch: offlineFetch })
+    this._glyphSource = new GlyphSource(glyphs, { fetch: this._resourceFetch('Glyphs') })
+  }
+
+  /**
+   * Replace the `transformRequest` hook. It applies to every request made
+   * from now on, tiles included, without reloading the style: a token that
+   * expires is swapped here. `null` removes it.
+   */
+  setTransformRequest(transform: RequestTransformFunction | null | undefined): this {
+    if ((transform ?? undefined) === this.options.transformRequest)
+      return this
+    this.options.transformRequest = transform ?? undefined
+    this._transformRequest = composeTransform(this.options.transformRequest, this.options.requestHeaders)
+    return this
+  }
+
+  /** Replace `requestHeaders`, from the next request on. `null` removes them. */
+  setRequestHeaders(requestHeaders: RequestHeaders | null | undefined): this {
+    // Bindings call this with every render's object: the same headers by value change nothing.
+    if (JSON.stringify(requestHeaders ?? undefined) === JSON.stringify(this.options.requestHeaders))
+      return this
+    this.options.requestHeaders = requestHeaders ?? undefined
+    this._transformRequest = composeTransform(this.options.transformRequest, this.options.requestHeaders)
+    this._archiveFetcher = undefined
+    return this
+  }
+
+  /**
+   * A fetch for one kind of resource: through the `transformRequest` hook as
+   * it is when each request is made, and reading downloaded maps first by
+   * the URL before the hook.
+   */
+  _resourceFetch(resourceType: ResourceType): (url: string, init?: RequestInit) => Promise<Response> {
+    return transformingFetch(() => this._transformRequest, resourceType, offlineFetch)
+  }
+
+  /**
+   * The fetch PMTiles archives are read with, while a `transformRequest`
+   * hook is set: each range request goes through the hook as `Tile`.
+   * Undefined without a hook, so archives are shared as before. One function
+   * per map, so its archive readers are opened once.
+   */
+  _archiveFetch(): ((url: string, init: RequestInit) => Promise<Response>) | undefined {
+    if (!this._transformRequest)
+      return undefined
+    this._archiveFetcher ??= (url, init) => {
+      const request = transformRequestFor(this._transformRequest, url, 'Tile')
+      return fetch(request?.url ?? url, requestInitFor(request, init))
+    }
+    return this._archiveFetcher
   }
 
   /**
@@ -2869,8 +2939,8 @@ export class Map extends Evented {
     for (const sheet of sheets) {
       loadSprite(sheet.url, {
         pixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
-        fetch: offlineFetch,
-        loadImage: loadSpriteImage,
+        fetch: this._resourceFetch('SpriteJSON'),
+        loadImage: (url: string) => loadSpriteImage(url, transformRequestFor(this._transformRequest, url, 'SpriteImage')),
       })
         .then((loaded: any) => {
           // A style swapped while this was in flight owns the atlas now.
@@ -2946,7 +3016,7 @@ export class Map extends Evented {
   * with whatever layers have been added for it in the meantime.
   */
   _resolveSourceTileJSON(sourceId: string, source: SourceSpecification): void {
-    resolveStyleSources({ sources: { [sourceId]: source } }, url => offlineFetch(url))
+    resolveStyleSources({ sources: { [sourceId]: source } }, this._resourceFetch('Source'))
       .then((resolved) => {
         // Removed, replaced or swept away by a new style while it was read:
         // what arrived is for a source that is no longer there.
@@ -3232,7 +3302,7 @@ export class Map extends Evented {
     }
 
     if (typeof data === 'string') {
-      fetch(data)
+      this._resourceFetch('Source')(data)
         .then(response => response.json())
         .then(apply)
         .catch(error => this.fire('error', { error, sourceId }))
@@ -4539,7 +4609,7 @@ export class Map extends Evented {
         const f = 2 ** (coord.z - z)
         const x = Math.floor(coord.x / f)
         const y = Math.floor(coord.y / f)
-        const pixels = await fetchDemTile(urlFor(z, x, y), demSize, f > 1 ? { f, sx: coord.x - x * f, sy: coord.y - y * f } : undefined)
+        const pixels = await fetchDemTile(urlFor(z, x, y), demSize, f > 1 ? { f, sx: coord.x - x * f, sy: coord.y - y * f } : undefined, this._resourceFetch('Tile'))
         if (pixels)
           return pixels
       }
@@ -4670,11 +4740,12 @@ export function createMap(id: string | HTMLElement, options?: MapOptions): Map {
 // `addTerrainTile()` population.
 // ---------------------------------------------------------------------------
 
-async function fetchDemTile(url: string, demSize: number, crop?: { f: number, sx: number, sy: number }): Promise<Uint8Array | null> {
+// eslint-disable-next-line no-unused-vars
+async function fetchDemTile(url: string, demSize: number, crop?: { f: number, sx: number, sy: number }, fetcher: (url: string) => Promise<Response> = offlineFetch): Promise<Uint8Array | null> {
   if (typeof fetch !== 'function' || typeof Image !== 'function' || typeof document?.createElement !== 'function')
     return null
   try {
-    const res = await offlineFetch(url)
+    const res = await fetcher(url)
     if (!res.ok)
       return null
     const blob = await res.blob()
@@ -4714,10 +4785,19 @@ async function fetchDemTile(url: string, demSize: number, crop?: { f: number, sx
  * A sprite sheet's image, from a downloaded map where there is one. Loaded as
  * an `Image` either way, anonymous so the atlas canvas is not tainted.
  */
-async function loadSpriteImage(url: string): Promise<HTMLImageElement> {
+async function loadSpriteImage(url: string, request?: { url: string, headers?: Record<string, string>, credentials?: RequestCredentials }): Promise<HTMLImageElement> {
   const maps = await activeOfflineMaps()
   const hit = await maps?.lookup(url).catch(() => undefined)
-  const blobUrl = hit?.data.byteLength ? URL.createObjectURL(new Blob([hit.data as BlobPart], { type: hit.mime })) : undefined
+  let blobUrl = hit?.data.byteLength ? URL.createObjectURL(new Blob([hit.data as BlobPart], { type: hit.mime })) : undefined
+  // An <img> cannot send headers: a hook that adds some means fetching the
+  // sheet and showing it from a blob.
+  if (!blobUrl && needsFetch(request)) {
+    const response = await fetch(request!.url, requestInitFor(request))
+    if (!response.ok)
+      throw new Error(`HTTP ${response.status} fetching sprite image ${url}`)
+    blobUrl = URL.createObjectURL(await response.blob())
+  }
+  const src = blobUrl ?? request?.url ?? url
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.crossOrigin = 'anonymous'
@@ -4731,6 +4811,6 @@ async function loadSpriteImage(url: string): Promise<HTMLImageElement> {
         URL.revokeObjectURL(blobUrl)
       reject(new Error(`failed to load sprite image ${url}`))
     }
-    image.src = blobUrl ?? url
+    image.src = src
   })
 }

@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { MapEventProps } from './eventProps'
 import { useEffect, useRef, useState } from 'react'
+import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import { Map as MapInstance } from 'ts-maps'
 import { EVENT_PROPS } from './eventProps'
 import { MapContext } from './MapContext'
@@ -28,6 +29,14 @@ export interface MapProps extends MapEventProps {
    * at once.
    */
   locale?: string
+  /**
+   * Change the map's requests for tiles, glyphs, sprites, TileJSON and the
+   * style: return `{ url, headers?, credentials? }`, or nothing to leave one
+   * alone. A new function is used from the next request on.
+   */
+  transformRequest?: RequestTransformFunction
+  /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. Followed by value. */
+  requestHeaders?: RequestHeaders
   /** CSS styles applied to the container div. */
   containerStyle?: CSSProperties
   /** CSS class applied to the container div. */
@@ -59,6 +68,8 @@ export function Map(props: MapProps): ReactElement {
     pitchWithRotate,
     style,
     locale,
+    transformRequest,
+    requestHeaders,
     containerStyle,
     className,
     onLoad,
@@ -105,6 +116,10 @@ export function Map(props: MapProps): ReactElement {
     }
     if (locale !== undefined)
       options.locale = locale
+    if (transformRequest !== undefined)
+      options.transformRequest = transformRequest
+    if (requestHeaders !== undefined)
+      options.requestHeaders = requestHeaders
 
     const instance = new MapInstance(containerRef.current, options)
     mapRef.current = instance
@@ -187,6 +202,18 @@ export function Map(props: MapProps): ReactElement {
     if (map)
       map.options.locale = locale
   }, [map, locale])
+
+  useEffect(() => {
+    if (map && map.options.transformRequest !== transformRequest)
+      map.setTransformRequest(transformRequest)
+  }, [map, transformRequest])
+
+  const headersKey = requestHeaders === undefined ? undefined : JSON.stringify(requestHeaders)
+  useEffect(() => {
+    if (map && JSON.stringify(map.options.requestHeaders) !== headersKey)
+      map.setRequestHeaders(requestHeaders)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, headersKey])
 
   return (
     <MapContext.Provider value={{ map }}>

@@ -14,6 +14,12 @@ export interface CachedFetchOptions {
   noStore?: boolean
   /** Bypass the cache lookup; still falls back on network failure. */
   forceNetwork?: boolean
+  /**
+   * What to ask the network, where it differs from `url`: the URL and
+   * headers a `transformRequest` hook gave. The cache is still keyed on
+   * `url`, so a rotated key or signature finds the tiles already held.
+   */
+  request?: { url: string, init?: RequestInit }
 }
 
 export interface CachedFetchResult {
@@ -32,7 +38,7 @@ export async function cachedFetch(
   url: string,
   options: CachedFetchOptions,
 ): Promise<CachedFetchResult> {
-  const { cache, signal, noStore, forceNetwork } = options
+  const { cache, signal, noStore, forceNetwork, request } = options
 
   if (signal?.aborted)
     throw abortError()
@@ -47,7 +53,7 @@ export async function cachedFetch(
   try {
     // `pmtiles://` tile URLs are read from their archive and cached under that
     // same URL, so a tile saved here is found again by the map with no network.
-    const res = await pmtilesFetch(url, { signal })
+    const res = await pmtilesFetch(request?.url ?? url, { ...request?.init, signal })
     const buf = new Uint8Array(await res.arrayBuffer())
     const mime = res.headers.get('content-type') ?? 'application/octet-stream'
     if (!noStore)

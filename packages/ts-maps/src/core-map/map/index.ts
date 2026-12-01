@@ -1,5 +1,7 @@
 export { createMap, Map, TsMap } from './Map'
 export type { MapOptions } from './Map'
+export { composeTransform, headersFor, requestInitFor, transformRequestFor } from './transformRequest'
+export type { RequestHeaders, RequestParameters, RequestTransformFunction, ResourceType } from './transformRequest'
 export { BoxZoomHandler } from './handler/BoxZoomHandler'
 export { CooperativeGesturesHandler } from './handler/CooperativeGesturesHandler'
 export type { CooperativeGesturesOptions } from './handler/CooperativeGesturesHandler'

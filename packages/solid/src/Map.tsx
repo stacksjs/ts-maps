@@ -2,6 +2,7 @@ import type { JSX, ParentProps } from 'solid-js'
 import type { MapEventProps } from './eventProps'
 import type { Applied } from './follow'
 import { createEffect, createSignal, on, onCleanup, onMount } from 'solid-js'
+import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import { Map as MapInstance } from 'ts-maps'
 import { MapContext } from './context'
 import { syncEvents, unbindEvents } from './eventProps'
@@ -33,6 +34,14 @@ export interface MapProps extends MapEventProps {
    * at once.
    */
   locale?: string
+  /**
+   * Change the map's requests for tiles, glyphs, sprites, TileJSON and the
+   * style: return `{ url, headers?, credentials? }`, or nothing to leave one
+   * alone. A new function is used from the next request on.
+   */
+  transformRequest?: RequestTransformFunction
+  /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
+  requestHeaders?: RequestHeaders
   /** CSS for the container div. */
   containerStyle?: JSX.CSSProperties | string
   /** A class for the container div. */
@@ -85,6 +94,8 @@ export function Map(props: ParentProps<MapProps>): JSX.Element {
     if (props.pitchWithRotate !== undefined) options.pitchWithRotate = props.pitchWithRotate
     if (props.style !== undefined) options.style = props.style
     if (props.locale !== undefined) options.locale = props.locale
+    if (props.transformRequest !== undefined) options.transformRequest = props.transformRequest
+    if (props.requestHeaders !== undefined) options.requestHeaders = props.requestHeaders
     Object.assign(applied, {
       center: options.center,
       zoom: options.zoom,
@@ -142,6 +153,20 @@ export function Map(props: ParentProps<MapProps>): JSX.Element {
     const locale = props.locale
     if (instance)
       instance.options.locale = locale
+  })
+
+  createEffect(() => {
+    const instance = map()
+    const transform = props.transformRequest
+    if (instance)
+      instance.setTransformRequest(transform)
+  })
+
+  createEffect(() => {
+    const instance = map()
+    const headers = props.requestHeaders
+    if (instance)
+      instance.setRequestHeaders(headers)
   })
 
   onCleanup(() => {

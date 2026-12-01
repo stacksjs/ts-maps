@@ -53,6 +53,8 @@ until you call `setView`.
 | `projection` | `'mercator'` | `'globe'` draws the world as a sphere when zoomed out. See [the globe](./3d.md#the-globe). |
 | `theme` | `'light'` | The chrome's colours: `'light'`, `'dark'` or `'auto'`. See [theming the chrome](./styles-and-theming.md#theming-the-chrome). |
 | `locale` | the browser's | The language the built-in controls speak. See [Localization](./localization.md). |
+| `transformRequest` | — | `(url, resourceType) => { url, headers?, credentials? } \| void`: change the requests for tiles, glyphs, sprites, TileJSON and the style. See [authenticated tiles](./vector-tiles.md#authenticated-tiles). |
+| `requestHeaders` | — | Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. |
 | `zoomControl` | `true` | Add the `+`/`−` buttons. |
 | `attributionControl` | `true` | Add the credits line. |
 | `zoomSnap` | `0` | Round zoom to a multiple of this. `1` gives whole levels only. |

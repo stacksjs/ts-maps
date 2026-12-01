@@ -38,6 +38,7 @@ export function MapView(props: MapViewProps): ReactElement {
     runtime,
     styleSpec,
     locale,
+    requestHeaders,
     controls,
     markers,
     territories,
@@ -71,7 +72,7 @@ export function MapView(props: MapViewProps): ReactElement {
   const readyRef = useRef(false)
 
   const html = useMemo(
-    () => buildHtml({ runtime, initial: { center, zoom, bearing, pitch, maxPitch, minPitch, dragRotate, pitchWithRotate, styleSpec, locale, controls, markers, territories, self, runTrail, turnByTurn, offlineMaps, search, mapType, indoor, lookAround, landmarks, trees, nativeStore: !!offlineStore } }),
+    () => buildHtml({ runtime, initial: { center, zoom, bearing, pitch, maxPitch, minPitch, dragRotate, pitchWithRotate, styleSpec, locale, requestHeaders, controls, markers, territories, self, runTrail, turnByTurn, offlineMaps, search, mapType, indoor, lookAround, landmarks, trees, nativeStore: !!offlineStore } }),
     // We intentionally only rebuild the HTML on runtime identity changes —
     // camera + style updates flow over the bridge after load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -133,6 +134,15 @@ export function MapView(props: MapViewProps): ReactElement {
       return
     post({ type: 'setLocale', id: nextId(), payload: { locale: locale ?? null } })
   }, [locale, post])
+
+  // By value: a parent passing a new object each render sends nothing new.
+  const requestHeadersKey = requestHeaders === undefined ? '' : JSON.stringify(requestHeaders)
+  useEffect(() => {
+    if (!readyRef.current)
+      return
+    post({ type: 'setRequestHeaders', id: nextId(), payload: { requestHeaders: requestHeaders ?? null } })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestHeadersKey, post])
 
   // Markers, unlike controls, are live: the initial set is baked into the
   // document, and every change after that goes over the bridge. Reloading the

@@ -1,3 +1,4 @@
+import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import type { PropType, Ref } from 'vue'
 import { Map as MapInstance } from 'ts-maps'
 import { defineComponent, h, onBeforeUnmount, onMounted, provide, shallowRef, watch } from 'vue'
@@ -106,6 +107,14 @@ export const Map = defineComponent({
      * it at once.
      */
     locale: { type: String, default: undefined },
+    /**
+     * Change the map's requests for tiles, glyphs, sprites, TileJSON and the
+     * style: return `{ url, headers?, credentials? }`, or nothing to leave
+     * one alone. A new function is used from the next request on.
+     */
+    transformRequest: { type: Function as PropType<RequestTransformFunction>, default: undefined },
+    /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
+    requestHeaders: { type: Object as PropType<RequestHeaders>, default: undefined },
     containerStyle: { type: Object as PropType<Record<string, string | number>>, default: undefined },
     containerClass: { type: [String, Array, Object] as PropType<unknown>, default: undefined },
   },
@@ -141,6 +150,10 @@ export const Map = defineComponent({
         options.style = props.style
       if (props.locale !== undefined)
         options.locale = props.locale
+      if (props.transformRequest !== undefined)
+        options.transformRequest = props.transformRequest
+      if (props.requestHeaders !== undefined)
+        options.requestHeaders = props.requestHeaders
 
       const instance = new MapInstance(containerRef.value, options)
       mapRef.value = instance
@@ -213,6 +226,17 @@ export const Map = defineComponent({
         if (mapRef.value)
           mapRef.value.options.locale = locale
       },
+    )
+
+    watch(
+      () => props.transformRequest,
+      transform => mapRef.value?.setTransformRequest(transform),
+    )
+
+    watch(
+      () => props.requestHeaders,
+      headers => mapRef.value?.setRequestHeaders(headers),
+      { deep: true },
     )
 
     onBeforeUnmount(() => {
