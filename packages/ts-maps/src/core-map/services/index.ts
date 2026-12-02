@@ -66,9 +66,12 @@ export { GoogleDirections, GoogleGeocoder } from './providers/Google'
 export { MapboxDirections, MapboxGeocoder, MapboxIsochrone, MapboxMatrix } from './providers/Mapbox'
 export {
   MAPSHQ_API_URL,
+  MAPSHQ_BATCH_MAX_ROWS,
   MAPSHQ_KEY_HEADER,
   MapsHQAddressVerifier,
   MapsHQAuthError,
+  MapsHQBatchFailedError,
+  MapsHQBatchGeocoder,
   MapsHQClient,
   MapsHQError,
   mapsHQError,
@@ -77,7 +80,19 @@ export {
   MapsHQRateLimitError,
   normalizeMapsHQResult,
 } from './providers/MapsHQ'
-export type { MapsHQAddressVerifierOptions, MapsHQClientOptions, MapsHQGeocoderOptions } from './providers/MapsHQ'
+export type {
+  MapsHQAddressVerifierOptions,
+  MapsHQBatchGeocoderOptions,
+  MapsHQBatchJobStatus,
+  MapsHQBatchResult,
+  MapsHQBatchRow,
+  MapsHQBatchState,
+  MapsHQBatchStatus,
+  MapsHQBatchSubmitOptions,
+  MapsHQBatchWaitOptions,
+  MapsHQClientOptions,
+  MapsHQGeocoderOptions,
+} from './providers/MapsHQ'
 export { MaptilerGeocoder } from './providers/Maptiler'
 export { NominatimGeocoder } from './providers/Nominatim'
 export { OSRMDirections, OSRMMatrix } from './providers/OSRM'

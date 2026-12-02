@@ -123,6 +123,38 @@ session.end()
 
 Use `search` for one-off lookups, such as geocoding a stored address, and `suggest`/`retrieve` for anything a person types into.
 
+## Batch geocoding
+
+To geocode a file of addresses, a customer table or an import, submit them as one batch job instead of looping over `search`. MapsHQ works through the job on its own queue, so typeahead stays fast, and you collect the results when it is done. Batch jobs need a secret key, so this runs on your server:
+
+```ts
+import { MapsHQBatchGeocoder } from 'ts-maps/services'
+
+const batch = new MapsHQBatchGeocoder({ apiKey: process.env.MAPSHQ_SECRET_KEY! })
+
+const { id } = await batch.submit([
+  '1600 Pennsylvania Ave NW, Washington, DC',
+  { line: '10 Downing Street', city: 'London', postalCode: 'SW1A 2AA', country: 'GB' },
+], { countries: ['US', 'GB'] })
+
+await batch.wait(id, { onProgress: s => console.log(`${s.processed}/${s.total}`) })
+
+for await (const row of batch.results(id)) {
+  if (row.status === 'failed')
+    console.warn(row.index, row.error)
+  else
+    console.log(row.index, row.result?.center ?? 'no match')
+}
+```
+
+- `submit(rows, { countries, language, webhookUrl, signal })` takes free-form strings or the structured fields address verification takes, and answers `{ id }`. Keep the id to come back to the job later, from another process if you like.
+- `status(id)` answers `{ state, total, processed, jobs }`, `state` being `queued`, `running`, `completed` or `failed`.
+- `wait(id, { intervalMs, maxIntervalMs, onProgress, signal })` polls until the job completes, backing off from one second to thirty, and rejects with `MapsHQBatchFailedError` if it fails.
+- `results(id, { signal })` streams the result file as it downloads, one row at a time and in input order. A row is `{ index, input, status, result, error? }`: `matched` with a `GeocodingResult`, `unmatched` with `null`, or `failed` with the reason in `error`. A failed row does not stop the others.
+- `cancel(id)` stops and deletes the job.
+
+A job holds up to 100,000 rows (`MAPSHQ_BATCH_MAX_ROWS`). A larger input is split into several jobs for you; the id then names them all, and `status`, `wait`, `results` and `cancel` treat them as one, with `index` counting across the whole input. If MapsHQ refuses one part, the parts already accepted are cancelled before the error reaches you. With `webhookUrl`, MapsHQ calls it as each job finishes. Aborting the signal stops polling or the download at once. Each row counts as one request. The result file is downloaded straight from the link MapsHQ gives; the key is never sent to it.
+
 ## Errors and fallbacks
 
 Failures are typed: `MapsHQAuthError` (a missing, wrong or origin-restricted key), `MapsHQRateLimitError` (a `RateLimitError`, with `retryAfter`), `MapsHQQuotaError` (with `upgradeUrl`) and `MapsHQError`, each with the `requestId` to quote. To keep search working when MapsHQ is unreachable or busy, chain a second geocoder after it. A rate-limited MapsHQ is skipped until it may be asked again:

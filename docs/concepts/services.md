@@ -69,6 +69,8 @@ Options are `apiKey`, `baseUrl` (default `https://api.mapshq.org`), `fetch`, `ti
 
 Failures are typed: `MapsHQAuthError` for 401 and 403 (`missing_key`, `invalid_key`, `origin_not_allowed`, `insufficient_scope`), `MapsHQRateLimitError` for a 429 `rate_limited` (a `RateLimitError` with `retryAfter`, so a chain skips MapsHQ meanwhile), `MapsHQQuotaError` for `quota_exceeded` (with `upgradeUrl`), and `MapsHQError` otherwise, each with `status`, `code` and the `requestId` to quote. A timeout is a `MapsHQError` with code `timeout`; aborting by your signal rejects with an `AbortError`.
 
+`MapsHQBatchGeocoder` geocodes many addresses as an asynchronous job, with a secret key: `submit(rows)`, `status(id)`, `wait(id)`, `results(id)` (an async iterable, in input order) and `cancel(id)`, splitting inputs over 100,000 rows into several jobs. See [batch geocoding](../guide/mapshq.md#batch-geocoding).
+
 `/v1/search` and `/v1/reverse` follow the Gazetteer wire contract, so `new GazetteerGeocoder({ baseUrl: 'https://api.mapshq.org/v1', headers: { 'X-MapsHQ-Key': key } })` reaches them too, without sessions or typed errors.
 
 ### Rate limits and fallbacks

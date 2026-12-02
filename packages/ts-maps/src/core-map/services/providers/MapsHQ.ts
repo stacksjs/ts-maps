@@ -165,7 +165,27 @@ export class MapsHQClient {
   }
 
   /** Send a request to `path` (under `/v1`). Resolves with the response when it is OK, or null on 404 and 410 when `missingIsNull`. */
-  async request(path: string, init: { method?: string, params?: URLSearchParams, body?: unknown, signal?: AbortSignal, timeoutMs?: number, missingIsNull?: boolean } = {}): Promise<Response | null> {
+  async request(path: string, init: { method?: string, params?: URLSearchParams, body?: unknown, signal?: AbortSignal, timeoutMs?: number, missingIsNull?: boolean, accept?: string } = {}): Promise<Response | null> {
+    return this.send(`${this.baseUrl}/v1/${path}`, path, init)
+  }
+
+  /**
+   * Fetch an absolute URL MapsHQ handed out, such as a batch `result_url`.
+   * The key header goes only to MapsHQ's own origin: a result link usually
+   * points at storage, which must never see a secret key. The timeout covers
+   * the response headers, not the body, so a large file can stream.
+   */
+  async fetchUrl(url: string, init: { signal?: AbortSignal, timeoutMs?: number, accept?: string } = {}): Promise<Response> {
+    const sameOrigin = new URL(url, this.baseUrl).origin === new URL(this.baseUrl).origin
+    return (await this.send(new URL(url, this.baseUrl).toString(), 'download', { ...init, withKey: sameOrigin, streamBody: true }))!
+  }
+
+  /**
+   * `label` names the request in a timeout error. With `streamBody`, the
+   * caller's signal stays wired to the request after the headers arrive, so
+   * aborting it also stops a body that is still being read.
+   */
+  private async send(target: string, label: string, init: { method?: string, params?: URLSearchParams, body?: unknown, signal?: AbortSignal, timeoutMs?: number, missingIsNull?: boolean, accept?: string, withKey?: boolean, streamBody?: boolean }): Promise<Response | null> {
     const signal = init.signal
     if (signal?.aborted)
       throw signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError')
@@ -181,8 +201,10 @@ export class MapsHQClient {
         }, timeoutMs)
       : undefined
     const qs = init.params?.toString()
-    const url = `${this.baseUrl}/v1/${path}${qs ? `?${qs}` : ''}`
-    const headers: Record<string, string> = { Accept: 'application/json', ...this.headers, [MAPSHQ_KEY_HEADER]: this.apiKey }
+    const url = qs ? `${target}?${qs}` : target
+    const headers: Record<string, string> = { Accept: init.accept ?? 'application/json', ...this.headers }
+    if (init.withKey !== false)
+      headers[MAPSHQ_KEY_HEADER] = this.apiKey
     if (init.body !== undefined)
       headers['Content-Type'] = 'application/json'
     try {
@@ -200,13 +222,14 @@ export class MapsHQClient {
     }
     catch (err) {
       if (timedOut && !signal?.aborted)
-        throw new MapsHQError(`MapsHQ ${path} timed out after ${timeoutMs} ms`, { status: 0, code: 'timeout' })
+        throw new MapsHQError(`MapsHQ ${label} timed out after ${timeoutMs} ms`, { status: 0, code: 'timeout' })
       throw err
     }
     finally {
       if (timer !== undefined)
         clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
+      if (!init.streamBody)
+        signal?.removeEventListener('abort', onAbort)
     }
   }
 }
@@ -391,5 +414,380 @@ export class MapsHQAddressVerifier implements AddressVerificationProvider {
     if (!address || !validAddressCoordinates(address) || !isAddressConfidence(address.confidence))
       return null
     return { ...address, source: address.source || this.name }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Batch geocoding
+//
+// MapsHQ ADR 0004 and its OpenAPI skeleton plan:
+//   POST   /v1/batch          { rows, countries?, language?, webhook_url? } -> 202 BatchJob
+//   GET    /v1/batch/{id}     -> BatchJob { id, status, rows, processed, result_url }
+//   GET    /v1/batch/{id}/results  (M142) the result file, when `result_url` is absent
+//   DELETE /v1/batch/{id}     (M142) cancel and delete
+//
+// `status` is `queued`, `running`, `completed` or `failed`; at most 100,000
+// rows go in one job. The result file is newline-delimited JSON, one line per
+// row: `{ row, status: 'matched' | 'unmatched' | 'failed', result, reason?,
+// input? }`, `row` the 0-based position in the job's rows.
+//
+// Inputs over the row limit are split into several jobs. The id `submit`
+// answers then joins the job ids with commas, in input order, so it stays one
+// opaque string a caller can store and hand back later; the row offset of
+// each job is its predecessors' `rows`, read from the jobs themselves.
+// ---------------------------------------------------------------------------
+
+/** The most rows MapsHQ accepts in one batch job. */
+export const MAPSHQ_BATCH_MAX_ROWS = 100_000
+
+/** A batch row: a free-form address or the structured fields `/v1/verify` takes. */
+export type MapsHQBatchRow = string | StructuredAddressInput
+
+export type MapsHQBatchState = 'queued' | 'running' | 'completed' | 'failed'
+
+export interface MapsHQBatchGeocoderOptions extends MapsHQClientOptions {
+  /** Rows per job before the input is split. Default and maximum `MAPSHQ_BATCH_MAX_ROWS`. */
+  maxRowsPerJob?: number
+}
+
+export interface MapsHQBatchSubmitOptions {
+  /** ISO 3166-1 alpha-2 codes results are limited to. */
+  countries?: string[]
+  /** BCP 47 language for result labels. */
+  language?: string
+  /** Called by MapsHQ when a job finishes. A split input calls it once per job. */
+  webhookUrl?: string
+  signal?: AbortSignal
+}
+
+/** One server job of a submission. */
+export interface MapsHQBatchJobStatus {
+  id: string
+  state: MapsHQBatchState
+  /** Rows in this job. */
+  total: number
+  /** Rows processed so far. */
+  processed: number
+  /** Where the result file can be downloaded once the job completed. */
+  resultUrl: string | null
+}
+
+export interface MapsHQBatchStatus {
+  /** The id `submit` answered. */
+  id: string
+  /** `failed` if any job failed, `completed` when all did, `queued` while none started, `running` otherwise. */
+  state: MapsHQBatchState
+  total: number
+  processed: number
+  /** Each server job, in input order. */
+  jobs: MapsHQBatchJobStatus[]
+}
+
+export interface MapsHQBatchResult {
+  /** Position of the row in the input given to `submit`. */
+  index: number
+  /** The row as the result file echoes it, or null when it does not. */
+  input: Record<string, unknown> | null
+  /** `matched` with a result, `unmatched` with none, `failed` with an error. */
+  status: 'matched' | 'unmatched' | 'failed'
+  result: GeocodingResult | null
+  /** Why the row failed. */
+  error?: string
+}
+
+export interface MapsHQBatchWaitOptions {
+  /** First delay between polls. Default 1000 ms. */
+  intervalMs?: number
+  /** Ceiling the delay backs off to, growing by half each poll. Default 30000 ms. */
+  maxIntervalMs?: number
+  /** Called with each status polled. */
+  onProgress?: (status: MapsHQBatchStatus) => void
+  signal?: AbortSignal
+}
+
+/** A batch job MapsHQ reported as failed. */
+export class MapsHQBatchFailedError extends MapsHQError {
+  /** The status that showed the failure. */
+  batch: MapsHQBatchStatus
+
+  constructor(batch: MapsHQBatchStatus) {
+    const failed = batch.jobs.filter(job => job.state === 'failed').map(job => job.id)
+    super(`MapsHQ batch ${batch.id} failed (job ${failed.join(', ')})`, { status: 0, code: 'batch_failed' })
+    this.name = 'MapsHQBatchFailedError'
+    this.batch = batch
+  }
+}
+
+interface BatchJobBody {
+  id?: string
+  status?: string
+  rows?: number
+  processed?: number
+  result_url?: string | null
+}
+
+interface BatchResultLine {
+  row?: number
+  status?: string
+  result?: GeocodingResult | null
+  reason?: string
+  error?: string
+  input?: Record<string, unknown> | null
+}
+
+const BATCH_STATES: readonly MapsHQBatchState[] = ['queued', 'running', 'completed', 'failed']
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError')
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted)
+      return reject(abortError(signal))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(abortError(signal!))
+    }
+    timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function batchRow(row: MapsHQBatchRow): Record<string, string> {
+  if (typeof row === 'string')
+    return { q: row.trim() }
+  const out: Record<string, string> = { line: row.line.trim(), city: row.city.trim(), postalCode: row.postalCode.trim() }
+  if (row.region?.trim())
+    out.region = row.region.trim()
+  if (row.country?.trim())
+    out.country = row.country.trim()
+  return out
+}
+
+function jobIds(id: string): string[] {
+  const ids = id.split(',').map(part => part.trim()).filter(Boolean)
+  if (!ids.length)
+    throw new Error('A MapsHQ batch id is required')
+  return ids
+}
+
+function combinedState(jobs: MapsHQBatchJobStatus[]): MapsHQBatchState {
+  if (jobs.some(job => job.state === 'failed'))
+    return 'failed'
+  if (jobs.every(job => job.state === 'completed'))
+    return 'completed'
+  if (jobs.every(job => job.state === 'queued'))
+    return 'queued'
+  return 'running'
+}
+
+/**
+ * Asynchronous batch geocoding on MapsHQ: submit rows, poll or wait for the
+ * job, then iterate the results in input order. Needs a secret key, so it
+ * belongs on a server.
+ *
+ * ```ts
+ * const batch = new MapsHQBatchGeocoder({ apiKey: process.env.MAPSHQ_SECRET_KEY! })
+ * const { id } = await batch.submit(['1600 Pennsylvania Ave NW, Washington', '10 Downing St, London'])
+ * await batch.wait(id)
+ * for await (const row of batch.results(id))
+ *   console.log(row.index, row.result?.center ?? row.error)
+ * ```
+ */
+export class MapsHQBatchGeocoder {
+  name: string = 'mapshq'
+  private client: MapsHQClient
+  private maxRowsPerJob: number
+
+  constructor(opts: MapsHQBatchGeocoderOptions) {
+    this.client = new MapsHQClient(opts)
+    const max = opts.maxRowsPerJob ?? MAPSHQ_BATCH_MAX_ROWS
+    if (!Number.isInteger(max) || max < 1 || max > MAPSHQ_BATCH_MAX_ROWS)
+      throw new Error(`maxRowsPerJob must be an integer from 1 to ${MAPSHQ_BATCH_MAX_ROWS}`)
+    this.maxRowsPerJob = max
+  }
+
+  get baseUrl(): string {
+    return this.client.baseUrl
+  }
+
+  /**
+   * Start a batch job for `rows`. Inputs over the row limit become several
+   * jobs; if one of them is refused, the ones already accepted are cancelled
+   * before the error is rethrown, so nothing is left running unseen.
+   */
+  async submit(rows: MapsHQBatchRow[], opts: MapsHQBatchSubmitOptions = {}): Promise<{ id: string }> {
+    if (!rows.length)
+      throw new Error('A MapsHQ batch needs at least one row')
+    const options: Record<string, unknown> = {}
+    if (opts.countries?.length)
+      options.countries = opts.countries.map(c => c.toLowerCase())
+    if (opts.language)
+      options.language = opts.language
+    if (opts.webhookUrl)
+      options.webhook_url = opts.webhookUrl
+    const ids: string[] = []
+    try {
+      for (let start = 0; start < rows.length; start += this.maxRowsPerJob) {
+        const chunk = rows.slice(start, start + this.maxRowsPerJob).map(batchRow)
+        const response = (await this.client.request('batch', { method: 'POST', body: { rows: chunk, ...options }, signal: opts.signal }))!
+        const job = await response.json() as BatchJobBody
+        if (!job.id)
+          throw new MapsHQError('MapsHQ accepted a batch without an id', { status: response.status, code: 'invalid_response', requestId: response.headers.get('X-Request-Id') ?? undefined })
+        ids.push(job.id)
+      }
+    }
+    catch (err) {
+      await Promise.allSettled(ids.map(id => this.client.request(`batch/${encodeURIComponent(id)}`, { method: 'DELETE', missingIsNull: true })))
+      throw err
+    }
+    return { id: ids.join(',') }
+  }
+
+  /** The progress of a submission, summed over its jobs. */
+  async status(id: string, opts: { signal?: AbortSignal } = {}): Promise<MapsHQBatchStatus> {
+    const jobs: MapsHQBatchJobStatus[] = []
+    for (const jobId of jobIds(id))
+      jobs.push(await this.job(jobId, opts.signal))
+    return {
+      id,
+      state: combinedState(jobs),
+      total: jobs.reduce((sum, job) => sum + job.total, 0),
+      processed: jobs.reduce((sum, job) => sum + job.processed, 0),
+      jobs,
+    }
+  }
+
+  /**
+   * Poll until every job completed, backing off from `intervalMs` to
+   * `maxIntervalMs`. Rejects with `MapsHQBatchFailedError` when a job fails,
+   * and with the abort reason when `signal` aborts, without another request.
+   */
+  async wait(id: string, opts: MapsHQBatchWaitOptions = {}): Promise<MapsHQBatchStatus> {
+    let delay = Math.max(0, opts.intervalMs ?? 1000)
+    const ceiling = Math.max(delay, opts.maxIntervalMs ?? 30_000)
+    for (;;) {
+      const status = await this.status(id, { signal: opts.signal })
+      opts.onProgress?.(status)
+      if (status.state === 'completed')
+        return status
+      if (status.state === 'failed')
+        throw new MapsHQBatchFailedError(status)
+      await sleep(delay, opts.signal)
+      delay = Math.min(ceiling, Math.max(1, delay * 1.5))
+    }
+  }
+
+  /**
+   * The rows of a completed submission, in input order, read from the result
+   * files as they stream in. A failed row carries `error` and iteration goes
+   * on; aborting `signal` cancels the download in flight.
+   */
+  async* results(id: string, opts: { signal?: AbortSignal } = {}): AsyncGenerator<MapsHQBatchResult> {
+    const status = await this.status(id, opts)
+    const pending = status.jobs.find(job => job.state !== 'completed')
+    if (pending) {
+      if (pending.state === 'failed')
+        throw new MapsHQBatchFailedError(status)
+      throw new MapsHQError(`MapsHQ batch job ${pending.id} is ${pending.state}, not completed`, { status: 0, code: 'batch_not_ready' })
+    }
+    let offset = 0
+    for (const job of status.jobs) {
+      const response = job.resultUrl
+        ? await this.client.fetchUrl(job.resultUrl, { signal: opts.signal, accept: 'application/x-ndjson' })
+        : (await this.client.request(`batch/${encodeURIComponent(job.id)}/results`, { signal: opts.signal, accept: 'application/x-ndjson' }))!
+      for await (const line of ndjsonLines(response, opts.signal))
+        yield resultRow(line, offset)
+      offset += job.total
+    }
+  }
+
+  /** Cancel a submission's jobs. Jobs MapsHQ no longer knows are skipped. */
+  async cancel(id: string, opts: { signal?: AbortSignal } = {}): Promise<void> {
+    for (const jobId of jobIds(id))
+      await this.client.request(`batch/${encodeURIComponent(jobId)}`, { method: 'DELETE', signal: opts.signal, missingIsNull: true })
+  }
+
+  private async job(id: string, signal?: AbortSignal): Promise<MapsHQBatchJobStatus> {
+    const response = (await this.client.request(`batch/${encodeURIComponent(id)}`, { signal }))!
+    const body = await response.json() as BatchJobBody
+    const state = BATCH_STATES.includes(body.status as MapsHQBatchState) ? body.status as MapsHQBatchState : undefined
+    if (!state)
+      throw new MapsHQError(`MapsHQ batch job ${id} has an unknown status ${JSON.stringify(body.status)}`, { status: response.status, code: 'invalid_response', requestId: response.headers.get('X-Request-Id') ?? undefined })
+    return {
+      id: body.id ?? id,
+      state,
+      total: body.rows ?? 0,
+      processed: body.processed ?? 0,
+      resultUrl: body.result_url ?? null,
+    }
+  }
+}
+
+function resultRow(line: BatchResultLine, offset: number): MapsHQBatchResult {
+  if (typeof line.row !== 'number')
+    throw new MapsHQError('A MapsHQ batch result line has no row number', { status: 0, code: 'invalid_response' })
+  const result = line.result ? normalizeMapsHQResult(line.result) : null
+  const status = line.status === 'failed' || line.status === 'unmatched' || line.status === 'matched'
+    ? line.status
+    : result ? 'matched' : 'unmatched'
+  const row: MapsHQBatchResult = { index: offset + line.row, input: line.input ?? null, status, result: status === 'failed' ? null : result }
+  if (status === 'failed')
+    row.error = line.reason ?? line.error ?? 'failed'
+  return row
+}
+
+/** The JSON lines of a response body, parsed as they arrive. Aborting `signal` cancels the read. */
+async function* ndjsonLines(response: Response, signal?: AbortSignal): AsyncGenerator<BatchResultLine> {
+  if (!response.body) {
+    for (const line of (await response.text()).split('\n')) {
+      if (line.trim())
+        yield JSON.parse(line) as BatchResultLine
+    }
+    return
+  }
+  const reader = response.body.getReader()
+  const onAbort = (): void => {
+    reader.cancel(signal?.reason).catch(() => {})
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let finished = false
+  try {
+    for (;;) {
+      if (signal?.aborted)
+        throw abortError(signal)
+      const { done, value } = await reader.read()
+      if (signal?.aborted)
+        throw abortError(signal)
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      let newline = buffer.indexOf('\n')
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim()
+        buffer = buffer.slice(newline + 1)
+        if (line)
+          yield JSON.parse(line) as BatchResultLine
+        newline = buffer.indexOf('\n')
+      }
+      if (done)
+        break
+    }
+    finished = true
+    if (buffer.trim())
+      yield JSON.parse(buffer) as BatchResultLine
+  }
+  finally {
+    signal?.removeEventListener('abort', onAbort)
+    // Stopped early (a `break` in the caller's loop, an abort, a bad line):
+    // cancel the body so the download stops instead of running on unread.
+    if (!finished)
+      await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
