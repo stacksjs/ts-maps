@@ -308,6 +308,10 @@ Nothing that already points at the hostname breaks. `pmtiles://<https://tiles.ex
 | `authorize` | | `(request, env, ctx)`: gate every request before any cache. See [keys and metering](#keys-and-metering). |
 | `onServed` | | `(event, env, ctx)`: told of every tile, TileJSON and object served, for usage accounting |
 | `allowHeaders` | | Request headers a preflight allows besides `Range`, `If-Match` and `If-None-Match`, e.g. `['X-MapsHQ-Key']` |
+| `cacheOrigin` | the request's | The origin tiles are cached under, shared by every hostname. See [several hostnames](#several-hostnames). |
+| `hosts` | | Per hostname, `{ name, description, attribution }` for its TileJSON |
+| `tileJson` | | `(document, request) => document`: shape each host's TileJSON |
+| `replaceAttribution` | `false` | Let a host's attribution replace the published one rather than lead it |
 
 `caches.default` belongs to one data centre, so without `tileStore` each city cuts each tile out of the archive itself. With it, a tile cut once is written back to the bucket as its own small object under `prefix` (default `_tiles/`), and other data centres fetch that object from `origin`, a public hostname of the same bucket, through Cloudflare's CDN, where tiered caching applies:
 
@@ -318,6 +322,21 @@ export default createTileWorker({ tileStore: { origin: 'https://tiles-origin.exa
 ```
 
 `R2Source` is exported too, for reading an R2 archive with `PMTiles` in a Worker of your own.
+
+### Several hostnames
+
+One Worker can serve the same tileset under several hostnames: TileJSON tile URLs already follow the request's host, and the `tileStore` keys are host-independent. Two things are per host by default. The data centre's cache keys tiles on the request's origin, so a second hostname starts cold; `cacheOrigin` keys them (and the archive's directories) on one origin instead, so a tile first asked for on one host is a cache hit on every other. And each host can present its own TileJSON `name`, `description` and `attribution`:
+
+```ts
+export default createTileWorker({
+  cacheOrigin: 'https://tiles.example.com',
+  hosts: {
+    'tiles.mapshq.org': { name: 'MapsHQ', description: 'MapsHQ basemap', attribution: '© MapsHQ' },
+  },
+})
+```
+
+`tileJson: (document, request) => document` does the same in code, after `hosts`. The TileJSON stays cached per host, so one host never serves another's document. The data's own attribution is kept after the host's, since its licence requires it; `replaceAttribution: true` lets the host's replace it. Tile bytes are shared: only the TileJSON varies.
 
 ### Keys and metering
 

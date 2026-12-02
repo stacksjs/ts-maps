@@ -87,6 +87,37 @@ export interface TileWorkerOptions {
    * headers has them allowed as well.
    */
   allowHeaders?: string[]
+  /**
+   * The origin the edge cache keys tiles (and PMTiles directories) on,
+   * instead of the request's: with one tileset under several hostnames, a
+   * tile first asked for on one is a cache hit on the others. TileJSON is
+   * still cached per host, since its tile URLs name the host.
+   */
+  cacheOrigin?: string
+  /**
+   * Shape each host's TileJSON, after its tile URLs are rewritten: a name,
+   * a description, an attribution of its own. Return the document to serve.
+   */
+  // eslint-disable-next-line no-unused-vars
+  tileJson?: (document: TileJSONDocument, request: Request) => TileJSONDocument
+  /** Per hostname, fields for its TileJSON: `{ 'tiles.mapshq.org': { name: 'MapsHQ' } }`. Applied before `tileJson`. */
+  hosts?: Record<string, TileJSONHostFields>
+  /**
+   * Let a host's `attribution` (or `tileJson`) replace the published one.
+   * Default false: the data's own attribution is kept, after the host's,
+   * since the data's licence requires it.
+   */
+  replaceAttribution?: boolean
+}
+
+/** A TileJSON document, as published in the bucket. */
+export type TileJSONDocument = Record<string, unknown> & { name?: string, description?: string, attribution?: string, tiles?: unknown }
+
+/** What a host may set in its TileJSON. */
+export interface TileJSONHostFields {
+  name?: string
+  description?: string
+  attribution?: string
 }
 
 /** What `authorize` answers: a refusal, nothing (allowed), or allowed with a context for `onServed`. */
@@ -189,8 +220,18 @@ const STORED_BYTES = 'X-Tile-Stored-Bytes'
 /** The entry space for cached responses. Bumped to orphan entries stored the old way. */
 const CACHE_GENERATION = 'g2'
 
-function cacheKeyFor(url: URL): string {
-  return `${url.origin}${url.pathname}?cache=${CACHE_GENERATION}`
+function cacheKeyFor(url: URL, origin: string = url.origin): string {
+  return `${origin}${url.pathname}?cache=${CACHE_GENERATION}`
+}
+
+/** `next` with the published attribution kept in it, unless replacing was asked for. */
+function keepAttribution(next: TileJSONDocument, published: unknown, replace: boolean): TileJSONDocument {
+  if (replace || typeof published !== 'string' || !published)
+    return next
+  const given = typeof next.attribution === 'string' ? next.attribution : ''
+  if (given.includes(published))
+    return next
+  return { ...next, attribution: given ? `${given} ${published}` : published }
 }
 
 function forCache(response: Response, bytes?: number): Response {
@@ -270,6 +311,11 @@ function finish(request: Request, response: Response): Response {
     headers.delete('Content-Encoding')
   }
   return new Response(null, { status: notModified ? 304 : response.status, headers })
+}
+
+/** The fields that are set. */
+function definedFields(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
 }
 
 /** `planet/20261006` → `/planet/20261006`, each segment URL-encoded. */
@@ -380,7 +426,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       archives.set(key, open)
       return open
     }
-    const source = new R2Source(bucket, key, { cache: defaultCache(), cacheKeyPrefix: `${origin}/__pmtiles` })
+    const source = new R2Source(bucket, key, { cache: defaultCache(), cacheKeyPrefix: `${options.cacheOrigin?.replace(/\/$/, '') ?? origin}/__pmtiles` })
     // No `revalidate`: builds are published under new keys, and an archive
     // overwritten in place anyway is caught by the ETag precondition on
     // every directory and tile read.
@@ -435,6 +481,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   }
 
   const tileStore = options.tileStore
+  const tileCacheOrigin = options.cacheOrigin?.replace(/\/$/, '')
   const tileStorePrefix = tileStore?.prefix ?? '_tiles/'
 
   /**
@@ -504,9 +551,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     const event = (cacheTier: TileServedEvent['cacheTier'], bytes: number): Served['event'] => ({ kind: 'tile', archive: archiveKey, z, x, y, cacheTier, bytes })
 
     // Keyed on the path alone: a query string must not be a way to bypass
-    // the cache and reach R2.
+    // the cache and reach R2. On `cacheOrigin` where one is set, so every
+    // hostname of the tileset shares the tile.
     const cache = defaultCache()
-    const cacheKey = cacheKeyFor(url)
+    const cacheKey = cacheKeyFor(url, tileCacheOrigin ?? url.origin)
     const cached = await cache?.match(cacheKey)
     if (cached) {
       const { hit, bytes } = options.onServed ? storedBytes(cached) : { hit: cached, bytes: 0 }
@@ -543,9 +591,9 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     const object = await bucket.get(tilejsonKey)
     if (!object || !hasBody(object))
       return { response: text(404, `No ${tilejsonKey} in the bucket`, NO_STORE), event: event('origin', 0) }
-    let document: Record<string, unknown>
+    let document: TileJSONDocument
     try {
-      document = JSON.parse(await (object as R2ObjectBody).text()) as Record<string, unknown>
+      document = JSON.parse(await (object as R2ObjectBody).text()) as TileJSONDocument
     }
     catch {
       return { response: text(502, `${tilejsonKey} is not valid JSON`, NO_STORE), event: event('origin', 0) }
@@ -558,6 +606,18 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     const archiveKey = archiveKeyFromTileUrl(tiles[0])
     if (archiveKey)
       document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.pbf`]
+
+    // This host's name and credit. The TileJSON is cached per host (its key
+    // is this request's origin), so one host never serves another's.
+    const published = document.attribution
+    const replace = options.replaceAttribution ?? false
+    const host = options.hosts?.[url.hostname]
+    if (host) {
+      const { attribution, ...fields } = host
+      document = keepAttribution({ ...document, ...definedFields(fields), ...(attribution ? { attribution } : {}) }, published, replace)
+    }
+    if (options.tileJson)
+      document = keepAttribution(options.tileJson(document, request), published, replace)
 
     const body = JSON.stringify(document)
     const bytes = new TextEncoder().encode(body).length

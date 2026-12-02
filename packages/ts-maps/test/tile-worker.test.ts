@@ -711,3 +711,63 @@ describe('authorize and onServed', () => {
     expect(authorized).toEqual([])
   })
 })
+
+describe('several hostnames', () => {
+  const OTHER = 'https://tiles.mapshq.org'
+
+  async function on(host: string, path: string, init?: RequestInit): Promise<Response> {
+    const ctx = context()
+    const response = await worker.fetch(new Request(`${host}${path}`, init), { TILES: bucket }, ctx)
+    await ctx.settle()
+    return response
+  }
+
+  test('without cacheOrigin, cache keys are as before: per host', async () => {
+    await on(HOST, tilePath(5, x5, y5))
+    expect([...cache.entries.keys()].some(k => k.startsWith(`${HOST}/planet/20261006/5/`))).toBe(true)
+    const reads = bucket.readsOf(ARCHIVE_KEY)
+    await on(OTHER, tilePath(5, x5, y5))
+    expect(bucket.readsOf(ARCHIVE_KEY)).toBeGreaterThan(reads)
+  })
+
+  test('with cacheOrigin, a tile first asked for on one host is an edge hit on another', async () => {
+    const tiers: string[] = []
+    worker = createTileWorker({ cacheOrigin: 'https://tiles-cache.internal/', onServed: e => void tiers.push(e.cacheTier) })
+    expect((await on(HOST, tilePath(5, x5, y5))).status).toBe(200)
+    const reads = bucket.readsOf(ARCHIVE_KEY)
+    const second = await on(OTHER, tilePath(5, x5, y5))
+    expect(second.status).toBe(200)
+    expect(bucket.readsOf(ARCHIVE_KEY)).toBe(reads)
+    expect(tiers).toEqual(['origin', 'edge'])
+    expect([...cache.entries.keys()].filter(k => k.includes('/5/'))).toEqual([`https://tiles-cache.internal/planet/20261006/5/${x5}/${y5}.pbf?cache=g2`])
+  })
+
+  test('each host gets its own TileJSON name and tile URLs, never another host\'s from cache, and keeps the data\'s attribution', async () => {
+    worker = createTileWorker({
+      cacheOrigin: 'https://tiles-cache.internal',
+      hosts: { 'tiles.mapshq.org': { name: 'MapsHQ', attribution: '© MapsHQ', description: 'MapsHQ basemap' } },
+    })
+    const first = await (await on(HOST, '/tiles.json')).json() as Record<string, unknown>
+    const second = await (await on(OTHER, '/tiles.json')).json() as Record<string, unknown>
+    expect(first.name).toBeUndefined()
+    expect(first.tiles).toEqual([`${HOST}/planet/20261006/{z}/{x}/{y}.pbf`])
+    expect(first.attribution).toBe(published.attribution)
+    expect(second).toMatchObject({ name: 'MapsHQ', description: 'MapsHQ basemap', tiles: [`${OTHER}/planet/20261006/{z}/{x}/{y}.pbf`] })
+    expect(second.attribution).toBe(`© MapsHQ ${published.attribution}`)
+    // Again, from cache: still each host's own.
+    expect(((await (await on(HOST, '/tiles.json')).json()) as Record<string, unknown>).name).toBeUndefined()
+    expect(((await (await on(OTHER, '/tiles.json')).json()) as Record<string, unknown>).name).toBe('MapsHQ')
+  })
+
+  test('tileJson shapes the document; attribution is replaced only when asked', async () => {
+    worker = createTileWorker({ tileJson: (doc, request) => ({ ...doc, name: new URL(request.url).hostname, attribution: 'Mine' }) })
+    const merged = await (await on(OTHER, '/tiles.json')).json() as Record<string, unknown>
+    expect(merged.name).toBe('tiles.mapshq.org')
+    expect(merged.attribution).toBe(`Mine ${published.attribution}`)
+
+    cache = new MemoryCache()
+    ;(globalThis as { caches?: unknown }).caches = { default: cache }
+    worker = createTileWorker({ replaceAttribution: true, hosts: { 'tiles.mapshq.org': { attribution: 'Only mine' } } })
+    expect(((await (await on(OTHER, '/tiles.json')).json()) as Record<string, unknown>).attribution).toBe('Only mine')
+  })
+})
