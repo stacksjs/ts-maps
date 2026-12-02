@@ -17,6 +17,10 @@
  */
 
 export {
+  ADDRESS_AUTOCOMPLETE_ATTRIBUTE,
+  type AddressAutocompleteData,
+  addressAutocompleteOptionsFrom,
+  mountAddressAutocompletes,
   attachBasemap,
   CHILD_ATTRIBUTE,
   definedOnly,

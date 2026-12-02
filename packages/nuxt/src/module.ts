@@ -53,6 +53,9 @@ const tsMapsNuxtModule: ReturnType<typeof defineNuxtModule<ModuleOptions>> = def
       ['Trees', 'Trees'],
       ['LookAround', 'LookAround'],
       ['Search', 'Search'],
+      // Address autocomplete needs no map: it mounts on its own input, and
+      // attaches in onMounted, so server rendering gives a plain input.
+      ['AddressAutocomplete', 'AddressAutocomplete'],
       // Controls. `LayersControl` is not here: it takes dictionaries of live
       // layer instances, so it stays imperative via `useMap()`.
       ['ZoomControl', 'ZoomControl'],

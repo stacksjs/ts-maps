@@ -357,6 +357,27 @@ const look = shallowRef<Viewer>()
 <RunTrailLayer :track="track" show-potential />
 ```
 
+## Address autocomplete
+
+`TsAddressAutocomplete` is an address field with no map, for checkout and shipping forms. It renders an `<input>` and runs the core [address autocomplete](../concepts/autocomplete.md) on it; `v-model` is its text:
+
+```vue
+<script setup lang="ts">
+import { AddressAutocomplete as TsAddressAutocomplete } from '@ts-maps/vue'
+import { MapsHQGeocoder } from 'ts-maps/services'
+import 'ts-maps/autocomplete.css'
+
+const geocoder = new MapsHQGeocoder({ apiKey: 'mapshq_pk_…' })
+const line1 = ref('')
+</script>
+
+<template>
+  <TsAddressAutocomplete v-model="line1" :provider="geocoder" :countries="['US']" :autofill="{ city: '#city', postalCode: '#zip' }" @select="({ result }) => save(result)" />
+</template>
+```
+
+Props are `provider`, `value` (or `v-model`), `limit`, `debounce`, `minLength`, `proximity`, `language`, `countries`, `bbox`, `types`, `placeholder`, `disabled`, `name`, `autofill`, `noResultsText` and `errorText`; events are `results`, `select`, `clear` and `error`.
+
 ## Map events
 
 `<Map>` emits the map's events under their core names: `click`, `dblclick`,

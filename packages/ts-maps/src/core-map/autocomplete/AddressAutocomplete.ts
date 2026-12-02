@@ -20,12 +20,39 @@ export interface AddressAutocompleteOptions extends AddressAutocompleteControlle
   renderSuggestion?: (suggestion: AutocompleteSuggestion) => string | Node
   /** Fields of the form to fill from the chosen address, by element or selector. */
   autofill?: AutofillMapping
+  /** The text in the input. Set when given; followed by `sync`. */
+  value?: string
+  /** Disable the input. */
+  disabled?: boolean
+  /** The input's `name`, for the form it submits with. */
+  name?: string
 }
+
+/**
+ * The props every binding's `AddressAutocomplete` takes, in this order, and
+ * no others: the shared contract their parity tests check.
+ */
+export const ADDRESS_AUTOCOMPLETE_PROPS: readonly [
+  'provider', 'value', 'limit', 'debounce', 'minLength', 'proximity', 'language', 'countries', 'bbox', 'types',
+  'placeholder', 'disabled', 'name', 'autofill', 'noResultsText', 'errorText',
+] = [
+  'provider', 'value', 'limit', 'debounce', 'minLength', 'proximity', 'language', 'countries', 'bbox', 'types',
+  'placeholder', 'disabled', 'name', 'autofill', 'noResultsText', 'errorText',
+] as const
+
+export type AddressAutocompleteProp = typeof ADDRESS_AUTOCOMPLETE_PROPS[number]
 
 const CLASS = 'tsmap-ac'
 
 /** Inputs given an autocomplete, for ids no two share. */
 let instances = 0
+/**
+ * Where an input keeps its autocomplete: a registered symbol rather than a
+ * module-level map, so it is found even when two copies of this module are
+ * loaded (a binding's and the app's).
+ */
+const ATTACHED: unique symbol = Symbol.for('ts-maps.address-autocomplete') as any
+type WithAutocomplete = HTMLInputElement & { [ATTACHED]?: AddressAutocomplete }
 
 /**
  * Attach address autocomplete to an existing input:
@@ -36,6 +63,11 @@ let instances = 0
  * ```
  */
 export class AddressAutocomplete {
+  /** The autocomplete attached to an input, if any: how code reaches one a framework binding made. */
+  static for(input: HTMLInputElement): AddressAutocomplete | undefined {
+    return (input as WithAutocomplete)[ATTACHED]
+  }
+
   readonly input: HTMLInputElement
   readonly controller: AddressAutocompleteController
   readonly list: HTMLUListElement
@@ -45,6 +77,7 @@ export class AddressAutocomplete {
   private open = false
   private filling = false
   private stops: Array<() => void> = []
+  private syncedValue?: string
 
   constructor(input: HTMLInputElement | string, options: AddressAutocompleteOptions) {
     const el = typeof input === 'string' ? document.querySelector<HTMLInputElement>(input) : input
@@ -54,6 +87,8 @@ export class AddressAutocomplete {
     this.options = { ...options }
     this.controller = new AddressAutocompleteController(options)
     this.id = `${CLASS}-${++instances}`
+    const host: WithAutocomplete = el
+    host[ATTACHED] = this
 
     el.setAttribute('role', 'combobox')
     el.setAttribute('aria-autocomplete', 'list')
@@ -63,6 +98,7 @@ export class AddressAutocomplete {
     el.classList.add(`${CLASS}-input`)
     if (options.placeholder !== undefined)
       el.placeholder = options.placeholder
+    this.applyInputProps(options)
 
     const list = document.createElement('ul')
     list.id = `${this.id}-list`
@@ -130,6 +166,31 @@ export class AddressAutocomplete {
     return this.controller.on(event, fn)
   }
 
+  /** Hear every event as `(type, payload)`, as bindings forward them. Returns the way to stop. */
+  listen(fn: (type: AddressAutocompleteEvent, payload: AddressAutocompleteEvents[AddressAutocompleteEvent]) => void): () => void {
+    const stops = (['results', 'select', 'clear', 'error'] as const).map(type => this.controller.on(type, payload => fn(type, payload)))
+    return () => stops.forEach(stop => stop())
+  }
+
+  /**
+   * Bring it into line with a binding's props: options present in `target`
+   * are set, undefined meaning the default; a `value` different from the
+   * last one given replaces the input's text without searching for it.
+   */
+  sync(target: Partial<AddressAutocompleteOptions>): this {
+    const options: Partial<AddressAutocompleteOptions> = {}
+    for (const key of Object.keys(target) as Array<keyof AddressAutocompleteOptions>) {
+      if (key !== 'value' && key !== 'disabled' && key !== 'name' && target[key] !== this.options[key])
+        (options as Record<string, unknown>)[key] = target[key]
+    }
+    if (options.provider === undefined)
+      delete options.provider
+    if (Object.keys(options).length)
+      this.setOptions(options)
+    this.applyInputProps(target)
+    return this
+  }
+
   /** Change options from the next request on. */
   setOptions(options: Partial<AddressAutocompleteOptions>): this {
     this.options = { ...this.options, ...options }
@@ -158,11 +219,23 @@ export class AddressAutocomplete {
     for (const stop of this.stops.splice(0))
       stop()
     this.controller.destroy()
+    delete (this.input as WithAutocomplete)[ATTACHED]
     this.list.remove()
     this.status.remove()
     for (const attr of ['role', 'aria-autocomplete', 'aria-expanded', 'aria-controls', 'aria-activedescendant'])
       this.input.removeAttribute(attr)
     this.input.classList.remove(`${CLASS}-input`)
+  }
+
+  private applyInputProps(props: Partial<AddressAutocompleteOptions>): void {
+    if ('value' in props && props.value !== undefined && props.value !== this.syncedValue) {
+      this.syncedValue = props.value
+      this.input.value = props.value
+    }
+    if ('disabled' in props)
+      this.input.disabled = !!props.disabled
+    if ('name' in props && props.name !== undefined)
+      this.input.name = props.name
   }
 
   private onKey(e: KeyboardEvent): void {

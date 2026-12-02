@@ -290,6 +290,10 @@ rebuilding the layer.
 `RunTrailLayer`: `track` (`[lng, lat]` positions), `color`, `weight`,
 `showPotential`, `options`. `track` is followed.
 
+### Address autocomplete
+
+An address field with no map, for forms: `AddressAutocomplete` in React, Svelte, Solid, stx and React Native, `TsAddressAutocomplete` in Vue, `TsMapsAddressAutocomplete` in Nuxt. Every binding takes the same props, `provider`, `value`, `limit`, `debounce`, `minLength`, `proximity`, `language`, `countries`, `bbox`, `types`, `placeholder`, `disabled`, `name`, `autofill`, `noResultsText` and `errorText`, and reports the same events, `results`, `select`, `clear` and `error`. None has logic of its own: the web bindings wrap the core [AddressAutocomplete](../concepts/autocomplete.md), and React Native drives the same headless controller with a `TextInput`. stx takes a named provider as data, and React Native's `autofill` is a function, since neither has a provider object or sibling DOM fields to hand.
+
 ## Localization
 
 `locale` on the map is the language its controls speak, `'de'` for German.

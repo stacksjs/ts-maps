@@ -343,6 +343,24 @@ app and send `store.get(owner)` when it changes. `self` is the viewer's owner,
 and `runTrail` is the runner's path as `[lng, lat]` positions. All three are
 followed.
 
+## Address autocomplete
+
+`AddressAutocomplete` is a native address field: a `TextInput` and a list of suggestions on the same headless controller as the web bindings, with no WebView. It takes the same props (`provider`, `value`, `limit`, `debounce`, `minLength`, `proximity`, `language`, `countries`, `bbox`, `types`, `placeholder`, `disabled`, `name`, `noResultsText`, `errorText`) and events (`onResults`, `onSelect`, `onClear`, `onError`). There are no sibling form fields to fill natively, so `autofill` is a function handed the chosen address's parts:
+
+```tsx
+import { AddressAutocomplete } from '@ts-maps/react-native'
+import { MapsHQGeocoder } from 'ts-maps/services'
+
+<AddressAutocomplete
+  provider={new MapsHQGeocoder({ apiKey: 'mapshq_pk_…' })}
+  placeholder="Street address"
+  autofill={fields => setAddress(fields)} // { line1, line2, city, region, postalCode, country }
+  onSelect={({ result }) => setPin(result.center)}
+/>
+```
+
+`style`, `inputStyle`, `rowStyle` and `statusStyle` style it.
+
 ## Language
 
 `locale` is the language of the controls, `'de'` for German; the WebView's by

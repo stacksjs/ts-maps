@@ -1,3 +1,5 @@
+export { AddressAutocomplete } from './AddressAutocomplete'
+export type { AddressAutocompleteProps } from './AddressAutocomplete'
 export { decode, encode, nextId } from './bridge'
 export { buildHtml } from './html'
 export { MapView } from './MapView'

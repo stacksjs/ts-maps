@@ -102,6 +102,7 @@ describe('component registration', () => {
       'TsMapsTrees',
       'TsMapsLookAround',
       'TsMapsSearch',
+      'TsMapsAddressAutocomplete',
       'TsMapsZoomControl',
       'TsMapsNavigationControl',
       'TsMapsGeocoderControl',
@@ -209,6 +210,31 @@ describe('locale', () => {
     // A control's own locale wins over the map's.
     expect(host.querySelector('.tsmap-top.tsmap-right .tsmap-control-zoom-in')?.getAttribute('title')).toBe('Zoom in')
 
+    app.unmount()
+    host.remove()
+  })
+})
+
+describe('TsMapsAddressAutocomplete', () => {
+  test('is the Vue binding\'s, forwards every prop and event, and renders a plain input on the server', async () => {
+    const { expectEvents, expectForwarded, parityCallbacks, parityProps } = await import('../../ts-maps/test/helpers/autocomplete-parity')
+    run()
+    const vue = await vueBinding()
+    const Component = vue[registered.find(c => c.name === 'TsMapsAddressAutocomplete')!.export]
+    const { createApp, createSSRApp, h, nextTick } = await import('vue')
+    const { renderToString } = await import('vue/server-renderer')
+    const props = parityProps()
+    const html = await renderToString(createSSRApp({ render: () => h(Component, props) }))
+    expect(html).toStartWith('<input')
+
+    const { calls, handlers } = parityCallbacks('on')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const app = createApp({ render: () => h(Component, { ...props, ...handlers }) })
+    app.mount(host)
+    await nextTick()
+    const instance = expectForwarded(host.querySelector('input'), props)
+    await expectEvents(instance, calls)
     app.unmount()
     host.remove()
   })

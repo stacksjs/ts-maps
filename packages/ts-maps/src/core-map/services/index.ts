@@ -5,6 +5,8 @@
 
 export * from './types'
 export { createSessionToken, GeocoderSession, hasSuggest } from './session'
+export { GEOCODER_NAMES, geocoderFromSpec, redactGeocoderSpec } from './spec'
+export type { GeocoderName, GeocoderSpec } from './spec'
 export type { GeocoderSessionOptions } from './session'
 
 export {

@@ -1,0 +1,58 @@
+<script server>
+/**
+ * Address autocomplete on a plain input, with no map: a checkout or
+ * shipping form. Usable anywhere, inside a `<Map>` or not.
+ *
+ * ```stx
+ * <AddressAutocomplete :provider="{ provider: 'mapshq', apiKey: key }" placeholder="Street address"
+ *   :autofill="{ city: '#city', postalCode: '#zip' }" />
+ * ```
+ *
+ * Props are the other bindings', as data: `provider` names a geocoder
+ * (`'photon'` by default, or `{ provider, apiKey?, baseUrl?, headers? }`),
+ * `autofill` maps fields by selector, `proximity` is `{ lat, lng }`. Events
+ * cannot be props here, so each bubbles from the input as a DOM event:
+ * `autocomplete:results`, `autocomplete:select`, `autocomplete:clear` and
+ * `autocomplete:error`, with the core event as `detail`.
+ * `autocomplete:ready` hands over the instance, for `sync` and a provider
+ * object of your own.
+ */
+export const optionsJson = JSON.stringify({
+  provider: $props.provider,
+  value: $props.value,
+  limit: $props.limit,
+  debounce: $props.debounce,
+  minLength: $props.minLength,
+  proximity: $props.proximity,
+  language: $props.language,
+  countries: $props.countries,
+  bbox: $props.bbox,
+  types: $props.types,
+  placeholder: $props.placeholder,
+  disabled: $props.disabled,
+  name: $props.name,
+  autofill: $props.autofill,
+  noResultsText: $props.noResultsText,
+  errorText: $props.errorText,
+})
+export const inputId = $props.id || ''
+export const className = $props.className || ''
+</script>
+
+<input
+  type="text"
+  id="{{ inputId }}"
+  class="{{ className }}"
+  data-ts-address-autocomplete
+  data-options="{{ optionsJson }}"
+/>
+
+<script client>
+  import { mountAddressAutocompletes } from './runtime'
+
+  // One script for every use: attach each input not attached yet.
+  onMount(() => {
+    const stop = mountAddressAutocompletes(document)
+    onDestroy(stop)
+  })
+</script>

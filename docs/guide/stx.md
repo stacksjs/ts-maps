@@ -335,6 +335,17 @@ and `units`; `<RunTrailLayer>` takes `color`, `weight` and `showPotential`.
 A store and a track are live data, so the layers are handed over on
 `territory:ready` and `runtrail:ready`, as `detail.layer`.
 
+## Address autocomplete
+
+`<AddressAutocomplete>` is an address field with no map, for checkout and shipping forms; it works inside a `<Map>` or anywhere else, and runs the core [address autocomplete](../concepts/autocomplete.md). Its props are the other bindings', as data: `provider` names a geocoder (`'photon'` by default, or `{ provider: 'mapshq', apiKey }`), and `autofill` maps fields by selector.
+
+```stx
+<AddressAutocomplete :provider="{ provider: 'mapshq', apiKey: key }" placeholder="Street address"
+  :countries="['US']" :autofill="{ city: '#city', postalCode: '#zip' }" />
+```
+
+Events bubble from the input as `autocomplete:results`, `autocomplete:select`, `autocomplete:clear` and `autocomplete:error`, with the core event as `detail`; `autocomplete:ready` hands over the instance, for `sync` or a provider object of your own.
+
 ## Reaching the map
 
 ```ts

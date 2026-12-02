@@ -1,6 +1,10 @@
 import type { IndoorMapOptions, LandmarkOptions, LookAroundOptions, Map as MapInstance, MapTypeControlOptions, MapTypeOption, MapTypesOptions, RequestTransformFunction, StreetImageryProvider } from 'ts-maps'
 import type { PageTheme, ResolveTileJsonOptions, RouteLatLng, RouteMarker, RouteOptions } from './route'
 import { CircleMarker, control, divIcon, IndoorMap, Landmark, LookAround, MapillaryImagery, marker as makeMarker, MapTypeControl, mapTypes, OfflineMapsControl, PanoramaxImagery, Polyline, popup as makePopup, requestInitFor, RunTrailLayer, SearchControl, styles, TerritoryLayer, tileLayer, TomTomIncidents, TrafficLayer, trafficSources, transformRequestFor, Trees, TURN_BY_TURN_EVENTS, TurnByTurn } from 'ts-maps'
+import type { AddressAutocompleteOptions } from 'ts-maps/autocomplete'
+import type { GeocoderName, GeocoderSpec } from 'ts-maps/services'
+import { AddressAutocomplete } from 'ts-maps/autocomplete'
+import { geocoderFromSpec } from 'ts-maps/services'
 import { basemapStyle, drawRoute, pageTheme, refitOnResize, resolveTileJson, watchPageTheme } from './route'
 
 /**
@@ -861,4 +865,57 @@ export function onMapEvent(
 
   map.on(event, handler)
   return () => map.off(event, handler)
+}
+
+/** The attribute that marks an `<AddressAutocomplete>` input. */
+export const ADDRESS_AUTOCOMPLETE_ATTRIBUTE = 'data-ts-address-autocomplete'
+
+/**
+ * The options an `<AddressAutocomplete>` carries as data, with its provider
+ * named (`'photon'`, or `{ provider: 'mapshq', apiKey }`), since a provider
+ * object cannot ride on server-rendered props.
+ */
+export type AddressAutocompleteData = Omit<AddressAutocompleteOptions, 'provider' | 'proximity' | 'renderSuggestion'> & {
+  provider?: GeocoderName | GeocoderSpec
+  proximity?: { lat: number, lng: number }
+}
+
+/** Core options from an `<AddressAutocomplete>`'s data: its named provider made, Photon when none is named. */
+export function addressAutocompleteOptionsFrom(data: AddressAutocompleteData): AddressAutocompleteOptions {
+  const named = data.provider ?? 'photon'
+  const provider = geocoderFromSpec(typeof named === 'string' ? { provider: named } : named)
+  return { ...definedOnly(data as Record<string, unknown>), provider } as AddressAutocompleteOptions
+}
+
+/**
+ * Attach every `<AddressAutocomplete>` input under `root` not attached yet.
+ * stx emits a component's client script once per definition, so one pass
+ * finds them all. Each input's events bubble from it as
+ * `autocomplete:results`, `autocomplete:select`, `autocomplete:clear` and
+ * `autocomplete:error`, with the core event as `detail`; `autocomplete:ready`
+ * hands over the instance, for `sync` and live options such as a provider
+ * object. Returns the way to take them all off again.
+ */
+export function mountAddressAutocompletes(root: ParentNode = document): () => void {
+  const stops: Array<() => void> = []
+  for (const input of root.querySelectorAll<HTMLInputElement>(`input[${ADDRESS_AUTOCOMPLETE_ATTRIBUTE}]`)) {
+    if (AddressAutocomplete.for(input))
+      continue
+    let instance: AddressAutocomplete
+    try {
+      instance = new AddressAutocomplete(input, addressAutocompleteOptionsFrom(readJson<AddressAutocompleteData>(input, 'data-options', {})))
+    }
+    catch (error) {
+      // The message names the provider, never its key.
+      console.warn(`[ts-maps] <AddressAutocomplete>: ${(error as Error).message}`)
+      continue
+    }
+    const unlisten = instance.listen((type, detail) => input.dispatchEvent(new CustomEvent(`autocomplete:${type}`, { bubbles: true, detail })))
+    input.dispatchEvent(new CustomEvent('autocomplete:ready', { bubbles: true, detail: { autocomplete: instance } }))
+    stops.push(() => {
+      unlisten()
+      instance.destroy()
+    })
+  }
+  return () => stops.splice(0).forEach(stop => stop())
 }

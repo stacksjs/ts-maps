@@ -338,6 +338,24 @@ To navigate without search, set `from`, `to` and `active`:
 <RunTrailLayer {track} showPotential />
 ```
 
+## Address autocomplete
+
+`AddressAutocomplete` is an address field with no map, for checkout and shipping forms. It renders an `<input>` (`bind:input` hands it over) and runs the core [address autocomplete](../concepts/autocomplete.md) on it:
+
+```svelte
+<script lang="ts">
+  import { AddressAutocomplete } from '@ts-maps/svelte'
+  import { MapsHQGeocoder } from 'ts-maps/services'
+  import 'ts-maps/autocomplete.css'
+
+  const geocoder = new MapsHQGeocoder({ apiKey: 'mapshq_pk_…' })
+</script>
+
+<AddressAutocomplete provider={geocoder} countries={['US']} autofill={{ city: '#city', postalCode: '#zip' }} onSelect={({ result }) => save(result)} />
+```
+
+Props are `provider`, `value`, `limit`, `debounce`, `minLength`, `proximity`, `language`, `countries`, `bbox`, `types`, `placeholder`, `disabled`, `name`, `autofill`, `noResultsText` and `errorText`, each followed as it changes; events are the callback props `onResults`, `onSelect`, `onClear` and `onError`.
+
 ## Map events
 
 `<Map>` takes an `on` prop for each map event, the core name in PascalCase,

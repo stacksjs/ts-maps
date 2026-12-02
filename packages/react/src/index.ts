@@ -35,3 +35,4 @@ export { IndoorMap, type IndoorMapEventProps, type IndoorMapProps } from './Indo
 export { Landmark, type LandmarkProps } from './Landmark'
 export { LookAround, type LookAroundEventProps, type LookAroundProps } from './LookAround'
 export { Trees, type TreesProps } from './Trees'
+export { AddressAutocomplete, type AddressAutocompleteEventProps, type AddressAutocompleteProps } from './AddressAutocomplete'

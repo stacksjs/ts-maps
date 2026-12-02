@@ -332,6 +332,28 @@ const [look, setLook] = useState<Viewer>()
 <RunTrailLayer track={track} showPotential />
 ```
 
+## Address autocomplete
+
+`AddressAutocomplete` is an address field with no map, for checkout and shipping forms. It renders an `<input>` (the ref is the input) and runs the core [address autocomplete](../concepts/autocomplete.md) on it:
+
+```tsx
+import { AddressAutocomplete } from '@ts-maps/react'
+import { MapsHQGeocoder } from 'ts-maps/services'
+import 'ts-maps/autocomplete.css'
+
+const geocoder = new MapsHQGeocoder({ apiKey: 'mapshq_pk_…' })
+
+<AddressAutocomplete
+  provider={geocoder}
+  countries={['US']}
+  placeholder="Street address"
+  autofill={{ city: '#city', region: '#state', postalCode: '#zip' }}
+  onSelect={({ result }) => setAddress(result)}
+/>
+```
+
+Props are `provider`, `value`, `limit`, `debounce`, `minLength`, `proximity`, `language`, `countries`, `bbox`, `types`, `placeholder`, `disabled`, `name`, `autofill`, `noResultsText` and `errorText`, each followed as it changes; events are `onResults`, `onSelect`, `onClear` and `onError`.
+
 ## Map events
 
 `<Map>` takes an `on` prop for each map event, the core name in PascalCase:

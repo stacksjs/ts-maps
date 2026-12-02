@@ -13,6 +13,22 @@ const reactNativeMock = {
   // ViewStyle is a type; runtime consumers don't exist. Keep it here for
   // TypeScript import { type ViewStyle } from 'react-native' calls.
   View: (props: Record<string, unknown>) => createElement('div', props),
+  // The native address autocomplete's pieces, as the DOM elements nearest them.
+  TextInput: ({ value, onChangeText, placeholder, editable, nativeID }: Record<string, any>) => createElement('input', {
+    value,
+    placeholder,
+    'id': nativeID,
+    'disabled': editable === false,
+    'data-rn': 'TextInput',
+    'readOnly': true,
+    // A test types by calling what React Native would: onChangeText.
+    'ref': (el: any) => {
+      if (el)
+        el.changeText = onChangeText
+    },
+  }),
+  Pressable: ({ onPress, children, accessibilityState }: Record<string, any>) => createElement('div', { 'role': 'button', 'aria-selected': accessibilityState?.selected, 'data-rn': 'Pressable', 'onClick': onPress }, children),
+  Text: ({ children }: Record<string, any>) => createElement('span', { 'data-rn': 'Text' }, children),
 }
 
 // Mock react-native-webview. The mock is a DOM div carrying the source as a

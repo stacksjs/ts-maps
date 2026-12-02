@@ -138,6 +138,14 @@ Sources and layers go straight inside the map, as on the
 </template>
 ```
 
+## Address autocomplete
+
+`TsMapsAddressAutocomplete` is the Vue binding's `TsAddressAutocomplete`, auto-imported: an address field with no map. It attaches in `onMounted`, so server rendering gives a plain `<input>` and it comes alive on the client. See [Vue](./vue.md#address-autocomplete) and [address autocomplete](../concepts/autocomplete.md).
+
+```vue
+<TsMapsAddressAutocomplete v-model="line1" :provider="geocoder" @select="({ result }) => save(result)" />
+```
+
 ## Composables
 
 `useMap()` and `useMapEvent()` are auto-imported. Call them in a component
