@@ -268,6 +268,12 @@ const directions = new MapboxDirections({ accessToken: 'pk.…' })
 route choices and guidance. The public servers have usage limits; see
 [Services](../concepts/services.md) for running your own.
 
+Apps on Mapbox's Search Box API (`@mapbox/search-js-core`, `-web` or
+`-react`) for address typeahead have a page of their own:
+[Migrating from Mapbox Search Box](./from-mapbox-search-box.md) maps suggest,
+retrieve, session tokens, parameters, result fields and components onto
+[MapsHQ](../guide/mapshq.md).
+
 ## Not available
 
 - `mapbox://` URLs and the Mapbox Standard style.

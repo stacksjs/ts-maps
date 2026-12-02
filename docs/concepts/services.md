@@ -29,7 +29,7 @@ const geocoder = new services.NominatimGeocoder()
 | Photon | nothing | `photon.komoot.io` |
 | Valhalla | nothing (optional `apiKey`) | `valhalla1.openstreetmap.de` |
 | Gazetteer | `baseUrl` of your server | none: you run it |
-| MapsHQ | `apiKey` | `api.mapshq.org` |
+| MapsHQ | `apiKey` ([Using MapsHQ](../guide/mapshq.md)) | `api.mapshq.org` |
 | OpenTripPlanner | `url` of an instance | none built in |
 | Mapbox | `accessToken` | |
 | MapTiler | `apiKey` | |
@@ -53,6 +53,8 @@ const [here] = await geocoder.reverse({ lat: 51.5055, lng: -0.0754 })
 Both take `{ limit, language, proximity, bbox, countries, signal }`. `bbox` is `[west, south, east, north]` and `countries` a list of ISO codes. Not every provider can use every option: Nominatim and Google ignore `proximity`, Photon ignores `countries`. `placeType` is one of `country`, `region`, `district`, `postcode`, `place`, `address` or `poi`.
 
 ### MapsHQ
+
+[Using MapsHQ](../guide/mapshq.md) walks through keys, the controls, address autocomplete, the basemap and each framework binding; this section is the reference.
 
 `MapsHQGeocoder` uses the hosted MapsHQ API, with session-billed typeahead: it implements `suggest` and `retrieve` as well as `search` and `reverse`, so the controls ask it for light suggestions while someone types and for one full result when they choose.
 
@@ -330,7 +332,7 @@ Modes are `driving` (default), `walking`, `cycling` and `transit`; pass `origin`
 
 ## Writing a provider
 
-A provider is any object with a `name` and the method its interface asks for, so it can go anywhere a built-in one goes:
+A provider is any object with a `name` and the method its interface asks for, so it can go anywhere a built-in one goes. A geocoder needs `search` and `reverse`; a hosted one with typeahead should add the `suggest`/`retrieve` pair too, as [below](#suggestions-and-sessions):
 
 ```ts
 import type { GeocoderOptions, GeocoderProvider, GeocodingResult, LatLngLike } from 'ts-maps/services'
@@ -382,6 +384,8 @@ await geocoder.suggest!('1600 penn', { sessionToken: session.token() })
 await geocoder.retrieve!(id, { sessionToken: session.token() })
 session.end()
 ```
+
+`MapsHQGeocoder` is a complete example of the pair: `suggest` maps to `GET /v1/suggest` with `session_token`, answers suggestions whose `id` is the result's stable id, and `retrieve` maps to `GET /v1/retrieve/{id}`, answering `null` for an id that is gone (`404` or `410`) rather than throwing. Coming from Mapbox's Search Box, [the migration guide](../migration/from-mapbox-search-box.md) maps its suggest and retrieve onto these.
 
 The geocoder control, the search control and `SearchEngine` use `suggest` while typing and `retrieve` on selection whenever the provider has them, and `search` otherwise; `geocodeselect` always carries a full `GeocodingResult`. `geocoderChain` has `suggest`/`retrieve` when any member does: members are asked in order, one with `suggest` for suggestions and one without for a `search` whose results stand in as suggestions, and `retrieve` goes to the member a suggestion came from. `hasSuggest(provider)` says whether a provider has the pair. For an address field in a form, with no map, see [address autocomplete](./autocomplete.md).
 

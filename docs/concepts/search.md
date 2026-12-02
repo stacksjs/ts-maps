@@ -215,8 +215,9 @@ Tune it with `rateLimit: { retries, maxRetryDelay, cooldown }` on
 For a production app, use a geocoder you control or pay for. All are in
 `services`:
 
-| Provider | | Cost |
+| Provider | | What it takes |
 | --- | --- | --- |
+| **MapsHQ** | `new services.MapsHQGeocoder({ apiKey })` | A key. Hosted, with address-level typeahead billed by session rather than by keystroke, and the same key serves a basemap. See [Using MapsHQ](../guide/mapshq.md). |
 | **Photon, self-hosted** | `new services.PhotonGeocoder({ baseUrl: 'https://geo.example.com' })` | A server. Photon runs from one Java process over a prebuilt index; GraphHopper publishes planet and country indexes, and a country is far smaller than the planet. Same answers as the public instance, no limit but your hardware. |
 | **MapTiler** | `new services.MaptilerGeocoder({ apiKey })` | A key. A free tier, then paid plans by requests. See [maptiler.com/cloud/pricing](https://www.maptiler.com/cloud/pricing/). |
 | **Mapbox** | `new services.MapboxGeocoder({ accessToken })` | A token. Free up to a monthly request allowance, then per request. See [mapbox.com/pricing](https://www.mapbox.com/pricing#search). |
@@ -225,7 +226,7 @@ For a production app, use a geocoder you control or pay for. All are in
 Nominatim's public instance is not on that list for search: its usage policy
 forbids autocomplete. A self-hosted Nominatim is fine.
 
-Prices change; check the provider's page before you choose. Whichever you
+Prices and plans change; check the provider's own page before you choose. Whichever you
 pick, keep its attribution in the map's credits.
 
 To try one and then another, chain them. The next provider is asked when one

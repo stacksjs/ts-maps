@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import * as core from 'ts-maps'
+import * as services from 'ts-maps/services'
+import { bindingSnippets, CHECKED_DOC_PAGES, missingSnippetImports, snippetParseError, usedComponents } from '../../ts-maps/test/helpers/doc-snippets'
 
 // A Nuxt module is not a component — it is a setup function that registers
 // things with Nuxt. Running it for real would mean booting Nuxt, so `@nuxt/kit`
@@ -238,4 +241,18 @@ describe('TsMapsAddressAutocomplete', () => {
     app.unmount()
     host.remove()
   })
+})
+
+// The samples in docs/ marked for Nuxt must keep working: components are
+// auto-imported, so each tag must be one the module registers.
+describe('docs samples for Nuxt', () => {
+  for (const snippet of bindingSnippets('nuxt', CHECKED_DOC_PAGES)) {
+    test(`${snippet.file}:${snippet.line}`, () => {
+      run()
+      const names = new Set(registered.map(c => c.name))
+      expect(snippetParseError(snippet)).toBeNull()
+      expect(missingSnippetImports(snippet, { 'ts-maps': core, 'ts-maps/services': services }, specifier => import.meta.resolve(specifier))).toEqual([])
+      expect(usedComponents(snippet).filter(tag => !names.has(tag))).toEqual([])
+    })
+  }
 })

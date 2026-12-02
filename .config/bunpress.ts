@@ -54,6 +54,7 @@ const config: BunPressConfig = {
         { text: 'What is ts-maps?', link: '/intro' },
         { text: 'Installation', link: '/install' },
         { text: 'Getting Started', link: '/guide/getting-started' },
+        { text: 'Using MapsHQ', link: '/guide/mapshq' },
       ],
     },
     {
@@ -120,6 +121,7 @@ const config: BunPressConfig = {
       items: [
         { text: 'From Leaflet', link: '/migration/from-leaflet' },
         { text: 'From Mapbox GL', link: '/migration/from-mapbox' },
+        { text: 'From Mapbox Search Box', link: '/migration/from-mapbox-search-box' },
         { text: 'From MapLibre', link: '/migration/from-maplibre' },
       ],
     },
