@@ -12,8 +12,24 @@
   "compilerOptions": {
     "types": ["bun"],
     "paths": {
-      "ts-maps": ["../ts-maps/src"],
-      "ts-maps/*": ["../ts-maps/src/*"],
+      "ts-maps": ["../ts-maps/src/index.ts"],
+      "ts-maps/services": ["../ts-maps/src/core-map/services/index.ts"],
+      "ts-maps/gazetteer": ["../ts-maps/src/gazetteer/index.ts"],
+      "ts-maps/style-spec": ["../ts-maps/src/core-map/style-spec/index.ts"],
+      "ts-maps/storage": ["../ts-maps/src/core-map/storage/index.ts"],
+      "ts-maps/geo": ["../ts-maps/src/core-map/geo/index.ts"],
+      "ts-maps/geometry": ["../ts-maps/src/core-map/geometry/index.ts"],
+      "ts-maps/symbols": ["../ts-maps/src/core-map/symbols/index.ts"],
+      "ts-maps/static": ["../ts-maps/src/core-map/static/index.ts"],
+      "ts-maps/pmtiles": ["../ts-maps/src/core-map/pmtiles/index.ts"],
+      "ts-maps/server": ["../ts-maps/src/server/index.ts"],
+      "ts-maps/worker": ["../ts-maps/src/worker/index.ts"],
+      "ts-maps/autocomplete": ["../ts-maps/src/core-map/autocomplete/index.ts"],
+      "ts-maps/autocomplete.css": ["../ts-maps/src/core-map/autocomplete/autocomplete.css"],
+      "ts-maps/testing": ["../ts-maps/src/testing/index.ts"],
+      "ts-maps/offline-sw": ["../ts-maps/src/offline-sw/index.ts"],
+      "ts-maps/styles.css": ["../ts-maps/src/core-map/ts-maps.css"],
+      "ts-maps/css": ["../ts-maps/src/core-map/ts-maps.css"],
       "@ts-maps/vue": ["../vue/dist/index.d.ts"]
     }
   }
