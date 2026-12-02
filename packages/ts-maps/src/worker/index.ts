@@ -13,7 +13,7 @@
 export { ArchiveNotFoundError, R2Source } from './r2'
 export type { R2SourceOptions } from './r2'
 export { archiveKeyFromTileUrl, createTileWorker, parseRange } from './tile-worker'
-export type { TileWorker, TileWorkerEnv, TileWorkerOptions } from './tile-worker'
+export type { AuthorizeResult, TileServedEvent, TileWorker, TileWorkerEnv, TileWorkerOptions } from './tile-worker'
 export type {
   ExecutionContext,
   R2Bucket,

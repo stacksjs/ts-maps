@@ -583,3 +583,131 @@ describe('tileStore', () => {
     expect((await get(tilePath(5, x5, y5))).status).toBe(200)
   })
 })
+
+describe('authorize and onServed', () => {
+  const KEY_HEADER = 'X-MapsHQ-Key'
+  type Event = import('../src/worker').TileServedEvent
+
+  function metered(extra: Parameters<typeof createTileWorker>[0] = {}): { events: Event[], authorized: string[] } {
+    const events: Event[] = []
+    const authorized: string[] = []
+    worker = createTileWorker({
+      allowHeaders: [KEY_HEADER],
+      authorize: (request) => {
+        authorized.push(new URL(request.url).pathname)
+        const key = request.headers.get(KEY_HEADER)
+        if (key !== 'good')
+          return new Response(JSON.stringify({ code: key ? 'invalid_key' : 'missing_key' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+        return { context: { account: 'acct_1' } }
+      },
+      onServed: (event) => {
+        events.push(event)
+      },
+      ...extra,
+    })
+    return { events, authorized }
+  }
+
+  const keyed = (key = 'good'): RequestInit => ({ headers: { [KEY_HEADER]: key, 'Accept-Encoding': 'gzip' } })
+
+  test('with no hooks, nothing is asked and nothing extra is cached', async () => {
+    await get(tilePath(5, x5, y5))
+    const stored = [...cache.entries.values()][0]!
+    expect(stored.headers.get('X-Tile-Stored-Bytes')).toBeNull()
+  })
+
+  test('an allowed request is served, with its context reaching onServed', async () => {
+    const { events } = metered()
+    const res = await get(tilePath(5, x5, y5), keyed())
+    expect(res.status).toBe(200)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'tile', status: 200, z: 5, x: x5, y: y5, archive: ARCHIVE_KEY, cacheTier: 'origin', host: 'tiles.wildloop.org', context: { account: 'acct_1' } })
+    expect(events[0]!.bytes).toBeGreaterThan(0)
+    expect(events[0]!.request.url).toBe(`${HOST}${tilePath(5, x5, y5)}`)
+  })
+
+  test('a refusal is returned for a cache miss and a cache hit alike, with CORS headers', async () => {
+    const { events } = metered()
+    const miss = await get(tilePath(5, x5, y5), keyed('bad'))
+    expect(miss.status).toBe(401)
+    expect(miss.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(await miss.json()).toEqual({ code: 'invalid_key' })
+    expect(bucket.readsOf(ARCHIVE_KEY)).toBe(0)
+
+    expect((await get(tilePath(5, x5, y5), keyed())).status).toBe(200)
+    expect(cache.entries.size).toBeGreaterThan(0)
+    const hit = await get(tilePath(5, x5, y5))
+    expect(hit.status).toBe(401)
+    expect(hit.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect((await get('/tiles.json')).status).toBe(401)
+    expect((await get(`/${ARCHIVE_KEY}`, { headers: { Range: 'bytes=0-15' } })).status).toBe(401)
+    // Refusals are not served tiles.
+    expect(events).toHaveLength(1)
+  })
+
+  test('onServed hears each tile once, with the cache tier it came from', async () => {
+    const { events } = metered()
+    const first = await get(tilePath(5, x5, y5), keyed())
+    const bytes = events[0]!.bytes
+    await first.arrayBuffer()
+    await get(tilePath(5, x5, y5), keyed())
+    expect(events.map(e => e.cacheTier)).toEqual(['origin', 'edge'])
+    expect(events[1]!.bytes).toBe(bytes)
+    // The cached copy's byte count does not leak to the client.
+    expect((await get(tilePath(5, x5, y5), keyed())).headers.get('X-Tile-Stored-Bytes')).toBeNull()
+
+    await get(tilePath(5, x5 - 1, y5), keyed())
+    expect(events.at(-1)).toMatchObject({ status: 204, bytes: 0, cacheTier: 'origin' })
+  })
+
+  test('a tile from the shared tile store is the store tier', async () => {
+    const realFetch = globalThis.fetch
+    const tileKey = `_tiles/planet/20261006/5/${x5}/${y5}.pbf`
+    bucket.put(tileKey, new Uint8Array([1, 2, 3, 4]))
+    globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { 'Content-Length': '4' } })) as unknown as typeof fetch
+    try {
+      const { events } = metered({ tileStore: { origin: 'https://origin.test' } })
+      expect((await get(tilePath(5, x5, y5), keyed())).status).toBe(200)
+      expect(events[0]).toMatchObject({ cacheTier: 'store', bytes: 4 })
+      await get(tilePath(5, x5, y5), keyed())
+      expect(events[1]).toMatchObject({ cacheTier: 'edge', bytes: 4 })
+    }
+    finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  test('TileJSON and bucket objects are reported too; a 304 or HEAD sends no bytes', async () => {
+    const { events } = metered()
+    const tilejson = await get('/tiles.json', keyed())
+    expect(events[0]).toMatchObject({ kind: 'tilejson', status: 200, archive: 'tiles.json', cacheTier: 'origin' })
+    expect(events[0]!.bytes).toBe(new TextEncoder().encode(await tilejson.text()).length)
+    await get('/tiles.json', { headers: { [KEY_HEADER]: 'good', 'If-None-Match': tilejson.headers.get('ETag')! } })
+    expect(events[1]).toMatchObject({ kind: 'tilejson', status: 304, bytes: 0, cacheTier: 'edge' })
+    await get(`/${ARCHIVE_KEY}`, { headers: { [KEY_HEADER]: 'good', Range: 'bytes=0-15' } })
+    expect(events[2]).toMatchObject({ kind: 'archive', status: 206, bytes: 16, archive: ARCHIVE_KEY, cacheTier: 'origin' })
+    await get(`/${ARCHIVE_KEY}`, { method: 'HEAD', headers: { [KEY_HEADER]: 'good' } })
+    expect(events[3]).toMatchObject({ kind: 'archive', status: 200, bytes: 0 })
+  })
+
+  test('onServed failures never touch the response', async () => {
+    worker = createTileWorker({
+      onServed: () => {
+        throw new Error('meter down')
+      },
+    })
+    expect((await get(tilePath(5, x5, y5))).status).toBe(200)
+    worker = createTileWorker({ onServed: async () => Promise.reject(new Error('meter down')) })
+    expect((await get(tilePath(5, x5, y5))).status).toBe(200)
+  })
+
+  test('a preflight is answered without asking authorize, and allows the key header', async () => {
+    const { authorized } = metered()
+    const bare = await get(tilePath(5, x5, y5), { method: 'OPTIONS' })
+    expect(bare.status).toBe(204)
+    expect(bare.headers.get('Access-Control-Allow-Headers')).toBe(`Range, If-Match, If-None-Match, ${KEY_HEADER}`)
+    const asked = await get(tilePath(5, x5, y5), { method: 'OPTIONS', headers: { 'Access-Control-Request-Headers': 'x-mapshq-key, range' } })
+    expect(asked.headers.get('Access-Control-Allow-Headers')).toBe('x-mapshq-key, range')
+    expect(authorized).toEqual([])
+  })
+})

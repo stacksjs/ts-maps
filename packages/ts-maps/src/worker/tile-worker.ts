@@ -65,6 +65,52 @@ export interface TileWorkerOptions {
     /** Key prefix for stored tiles. Default `_tiles/`. */
     prefix?: string
   }
+  /**
+   * Gate every request before any cache is read, so cached tiles are gated
+   * too. Return a `Response` to refuse (it gets the CORS headers, so a
+   * browser can read it), nothing to allow, or `{ context }` to allow and
+   * hand `onServed` a small value, an account id say. Never asked for an
+   * `OPTIONS` preflight.
+   */
+  // eslint-disable-next-line no-unused-vars
+  authorize?: (request: Request, env: TileWorkerEnv, ctx: ExecutionContext) => AuthorizeResult | Promise<AuthorizeResult>
+  /**
+   * Told once per tile, TileJSON or bucket object served, through
+   * `ctx.waitUntil`, after the response is made: for usage accounting. A
+   * failure here never touches the response.
+   */
+  // eslint-disable-next-line no-unused-vars
+  onServed?: (event: TileServedEvent, env: TileWorkerEnv, ctx: ExecutionContext) => void | Promise<void>
+  /**
+   * Request headers a preflight allows besides `Range`, `If-Match` and
+   * `If-None-Match`, e.g. `['X-MapsHQ-Key']`. A preflight that names its
+   * headers has them allowed as well.
+   */
+  allowHeaders?: string[]
+}
+
+/** What `authorize` answers: a refusal, nothing (allowed), or allowed with a context for `onServed`. */
+export type AuthorizeResult = Response | { context?: unknown } | void | undefined
+
+/** A response the Worker served, for `onServed`. */
+export interface TileServedEvent {
+  /** A tile, the TileJSON, or another bucket object (an archive read by range, say). */
+  kind: 'tile' | 'tilejson' | 'archive'
+  status: number
+  /** Bytes of body sent, as stored (compressed for a compressed tile). 0 for none. */
+  bytes: number
+  z?: number
+  x?: number
+  y?: number
+  /** The archive key for a tile, else the object key. */
+  archive: string
+  /** Where it came from: this data center's cache, the shared tile store, or the bucket itself. */
+  cacheTier: 'edge' | 'store' | 'origin'
+  /** The hostname the request arrived on. */
+  host: string
+  request: Request
+  /** What `authorize` attached, if anything. */
+  context?: unknown
 }
 
 /**
@@ -72,6 +118,12 @@ export interface TileWorkerOptions {
  * as `object` so an app's own `Env` interface is accepted as it is.
  */
 export type TileWorkerEnv = object
+
+/** A response, and what `onServed` is told of it. */
+interface Served {
+  response: Response
+  event?: Omit<TileServedEvent, 'status' | 'host' | 'request' | 'context'>
+}
 
 /** A module Worker: `export default createTileWorker()`. */
 export interface TileWorker {
@@ -131,6 +183,9 @@ function text(status: number, message: string, cacheControl: string, extra: Reco
  */
 const STORED_ENCODING = 'X-Tile-Stored-Encoding'
 
+/** The cached copy's body size, for `onServed`: the cache does not keep a `Content-Length` for every body. */
+const STORED_BYTES = 'X-Tile-Stored-Bytes'
+
 /** The entry space for cached responses. Bumped to orphan entries stored the old way. */
 const CACHE_GENERATION = 'g2'
 
@@ -138,14 +193,41 @@ function cacheKeyFor(url: URL): string {
   return `${url.origin}${url.pathname}?cache=${CACHE_GENERATION}`
 }
 
-function forCache(response: Response): Response {
+function forCache(response: Response, bytes?: number): Response {
   const headers = new Headers(response.headers)
   const encoding = headers.get('Content-Encoding')
-  if (!encoding)
+  if (!encoding && bytes === undefined)
     return response
-  headers.delete('Content-Encoding')
-  headers.set(STORED_ENCODING, encoding)
+  if (encoding) {
+    headers.delete('Content-Encoding')
+    headers.set(STORED_ENCODING, encoding)
+  }
+  if (bytes !== undefined)
+    headers.set(STORED_BYTES, String(bytes))
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+/** The body size a cached copy recorded, then the header taken off. */
+function storedBytes(hit: Response): { hit: Response, bytes: number } {
+  const recorded = hit.headers.get(STORED_BYTES)
+  if (recorded === null)
+    return { hit, bytes: Number(hit.headers.get('Content-Length') ?? 0) }
+  const headers = new Headers(hit.headers)
+  headers.delete(STORED_BYTES)
+  return { hit: new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers }), bytes: Number(recorded) }
+}
+
+/** CORS headers added to a response made elsewhere (an `authorize` refusal), keeping its own. */
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers)
+  let changed = false
+  for (const [key, value] of Object.entries(CORS)) {
+    if (!headers.has(key)) {
+      headers.set(key, value)
+      changed = true
+    }
+  }
+  return changed ? new Response(response.body, { status: response.status, statusText: response.statusText, headers }) : response
 }
 
 function fromCache(request: Request, hit: Response): Response {
@@ -276,6 +358,9 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   const tileCacheControl = options.tileCacheControl ?? DEFAULT_TILE_CACHE
   const tilejsonCacheControl = options.tilejsonCacheControl ?? DEFAULT_TILEJSON_CACHE
 
+  /** A byte count to keep with a cached copy, only when someone is counting. */
+  const metered = (bytes: number): number | undefined => options.onServed ? bytes : undefined
+
   // Open readers, by archive key. Map order is LRU order. A reader is shared
   // by every request the isolate handles, so a burst of tiles from one map
   // view shares one header read and one read per leaf directory.
@@ -306,19 +391,19 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     return opened
   }
 
-  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean }> {
+  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number }> {
     const { archive, source } = openArchive(bucket, archiveKey, origin)
     try {
       const [header, version] = await Promise.all([archive.getHeader(), archive.getVersion()])
 
       if (header.tileType !== TileType.Mvt)
-        return { response: text(404, 'This archive does not hold vector tiles', tileCacheControl), cacheable: true }
+        return { response: text(404, 'This archive does not hold vector tiles', tileCacheControl), cacheable: true, bytes: 0 }
       if (!tileInArchive(header, z, x, y))
-        return { response: text(404, 'Tile outside archive bounds', tileCacheControl), cacheable: true }
+        return { response: text(404, 'Tile outside archive bounds', tileCacheControl), cacheable: true, bytes: 0 }
 
       const tile = await archive.getTile(z, x, y)
       if (!tile)
-        return { response: respond(204, null, { 'Cache-Control': tileCacheControl }), cacheable: true }
+        return { response: respond(204, null, { 'Cache-Control': tileCacheControl }), cacheable: true, bytes: 0 }
 
       // Archives store tiles compressed (gzip, for every planetiler build).
       // Those bytes go out untouched: `Content-Encoding` says what they are
@@ -332,14 +417,14 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       }
       if (compressed)
         headers['Content-Encoding'] = compressionName(tile.compression)
-      return { response: respond(200, tile.data as Uint8Array<ArrayBuffer>, headers, compressed), cacheable: true }
+      return { response: respond(200, tile.data as Uint8Array<ArrayBuffer>, headers, compressed), cacheable: true, bytes: tile.data.length }
     }
     catch (error) {
       if (!(error instanceof ArchiveNotFoundError))
         throw error
       archives.delete(archiveKey)
       // Not cached: the archive may simply not be uploaded yet.
-      return { response: text(404, `No archive at ${archiveKey}`, NO_STORE), cacheable: false }
+      return { response: text(404, `No archive at ${archiveKey}`, NO_STORE), cacheable: false, bytes: 0 }
     }
     finally {
       // Leaf directories this request read went to the Cache API; keep the
@@ -358,7 +443,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
    * unreachable: the caller cuts it from the archive, as before. A zero-byte
    * object is a tile the archive does not have.
    */
-  async function fromTileStore(key: string): Promise<Response | undefined> {
+  async function fromTileStore(key: string): Promise<{ response: Response, bytes: number } | undefined> {
     let stored: Response
     try {
       stored = await fetch(`${tileStore!.origin.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`, {
@@ -380,13 +465,14 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     const etag = stored.headers.get('ETag')
     if (etag)
       headers.set('ETag', etag)
+    const bytes = Number(stored.headers.get('Content-Length') ?? 0)
     if (stored.headers.get('Content-Length') === '0') {
       void stored.body?.cancel()
-      return new Response(null, { status: 204, headers })
+      return { response: new Response(null, { status: 204, headers }), bytes }
     }
     // The body arrives decoded, whatever the object was stored as, and the
     // runtime compresses it again for the client that asked.
-    return new Response(stored.body, { status: 200, headers })
+    return { response: new Response(stored.body, { status: 200, headers }), bytes }
   }
 
   /** Write a tile cut from the archive back to the bucket for every other data center. */
@@ -401,61 +487,68 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     })
   }
 
-  async function serveTile(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext, match: RegExpExecArray): Promise<Response> {
+  async function serveTile(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext, match: RegExpExecArray): Promise<Served> {
     const [, rawKey, zs, xs, ys] = match
     const z = Number(zs)
     const x = Number(xs)
     const y = Number(ys)
     if (z > PMTILES_MAX_ZOOM || x >= 2 ** z || y >= 2 ** z)
-      return text(400, `Tile ${z}/${x}/${y} does not exist`, NO_STORE)
+      return { response: text(400, `Tile ${z}/${x}/${y} does not exist`, NO_STORE) }
     let archiveKey: string
     try {
       archiveKey = `${decodeURIComponent(rawKey!)}.pmtiles`
     }
     catch {
-      return text(400, 'Malformed archive key', NO_STORE)
+      return { response: text(400, 'Malformed archive key', NO_STORE) }
     }
+    const event = (cacheTier: TileServedEvent['cacheTier'], bytes: number): Served['event'] => ({ kind: 'tile', archive: archiveKey, z, x, y, cacheTier, bytes })
 
     // Keyed on the path alone: a query string must not be a way to bypass
     // the cache and reach R2.
     const cache = defaultCache()
     const cacheKey = cacheKeyFor(url)
-    const hit = await cache?.match(cacheKey)
-    if (hit)
-      return finish(request, fromCache(request, hit))
+    const cached = await cache?.match(cacheKey)
+    if (cached) {
+      const { hit, bytes } = options.onServed ? storedBytes(cached) : { hit: cached, bytes: 0 }
+      return { response: finish(request, fromCache(request, hit)), event: event('edge', bytes) }
+    }
 
     const storedKey = `${tileStorePrefix}${archiveKey.slice(0, -'.pmtiles'.length)}/${z}/${x}/${y}.pbf`
     const tiered = tileStore ? await fromTileStore(storedKey) : undefined
     if (tiered) {
+      const { response, bytes } = tiered
       if (cache)
-        ctx.waitUntil(cache.put(cacheKey, forCache(tiered.clone())).catch(() => {}))
-      return finish(request, tiered)
+        ctx.waitUntil(cache.put(cacheKey, forCache(response.clone(), metered(bytes))).catch(() => {}))
+      return { response: finish(request, response), event: event('store', bytes) }
     }
 
-    const { response, cacheable } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, ctx)
+    const { response, cacheable, bytes } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, ctx)
     if (cache && cacheable)
-      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone())).catch(() => {}))
+      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone(), metered(bytes))).catch(() => {}))
     if (tileStore && cacheable && bucket.put && (response.status === 200 || response.status === 204))
       ctx.waitUntil(storeTile(bucket, storedKey, response.clone()).catch(() => {}))
-    return finish(request, response)
+    return { response: finish(request, response), event: event('origin', bytes) }
   }
 
-  async function serveTileJSON(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext): Promise<Response> {
+  async function serveTileJSON(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext): Promise<Served> {
+    const event = (cacheTier: TileServedEvent['cacheTier'], bytes: number): Served['event'] => ({ kind: 'tilejson', archive: tilejsonKey, cacheTier, bytes })
     const cache = defaultCache()
     const cacheKey = cacheKeyFor(url)
-    const hit = await cache?.match(cacheKey)
-    if (hit)
-      return finish(request, fromCache(request, hit))
+    const cached = await cache?.match(cacheKey)
+    if (cached) {
+      const { hit, bytes } = options.onServed ? storedBytes(cached) : { hit: cached, bytes: 0 }
+      return { response: finish(request, fromCache(request, hit)), event: event('edge', bytes) }
+    }
 
     const object = await bucket.get(tilejsonKey)
     if (!object || !hasBody(object))
-      return text(404, `No ${tilejsonKey} in the bucket`, NO_STORE)
+      return { response: text(404, `No ${tilejsonKey} in the bucket`, NO_STORE), event: event('origin', 0) }
     let document: Record<string, unknown>
     try {
       document = JSON.parse(await (object as R2ObjectBody).text()) as Record<string, unknown>
     }
     catch {
-      return text(502, `${tilejsonKey} is not valid JSON`, NO_STORE)
+      return { response: text(502, `${tilejsonKey} is not valid JSON`, NO_STORE), event: event('origin', 0) }
     }
 
     // `pmtiles://https://<host>/planet/20261006.pmtiles` becomes
@@ -466,7 +559,9 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     if (archiveKey)
       document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.pbf`]
 
-    const response = respond(200, JSON.stringify(document), {
+    const body = JSON.stringify(document)
+    const bytes = new TextEncoder().encode(body).length
+    const response = respond(200, body, {
       'Content-Type': 'application/json',
       'Cache-Control': tilejsonCacheControl,
       // Not the stored object's ETag: this is a different document (its tile
@@ -476,12 +571,26 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       'ETag': `W/"tilejson-${object.etag}"`,
     })
     if (cache)
-      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone())).catch(() => {}))
-    return finish(request, response)
+      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone(), metered(bytes))).catch(() => {}))
+    return { response: finish(request, response), event: event('origin', bytes) }
+  }
+
+  /** An object response with its `onServed` event: an archive or file straight from the bucket. */
+  function withObjectEvent(response: Response, url: URL): Served {
+    let key = url.pathname.slice(1)
+    try {
+      key = decodeURIComponent(key)
+    }
+    catch {}
+    return { response, event: { kind: 'archive', archive: key, cacheTier: 'origin', bytes: Number(response.headers.get('Content-Length') ?? 0) } }
   }
 
   /** Any other key: the R2 object itself, as the bucket's public endpoint would serve it. */
-  async function serveObject(request: Request, url: URL, bucket: R2Bucket): Promise<Response> {
+  async function serveObject(request: Request, url: URL, bucket: R2Bucket): Promise<Served> {
+    return withObjectEvent(await objectResponse(request, url, bucket), url)
+  }
+
+  async function objectResponse(request: Request, url: URL, bucket: R2Bucket): Promise<Response> {
     let key: string
     try {
       key = decodeURIComponent(url.pathname.slice(1))
@@ -545,12 +654,30 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     return respond(200, object.body, headers, manual)
   }
 
+  const { authorize, onServed } = options
+  const extraHeaders = options.allowHeaders ?? []
+
+  /** Tell `onServed`, through `waitUntil`; its failures stay its own. */
+  function report(served: Served, request: Request, url: URL, env: TileWorkerEnv, ctx: ExecutionContext, context: unknown): void {
+    if (!onServed || !served.event)
+      return
+    const sentBody = request.method !== 'HEAD' && served.response.status !== 304
+    const event: TileServedEvent = { ...served.event, status: served.response.status, bytes: sentBody ? served.event.bytes : 0, host: url.hostname, request, context }
+    ctx.waitUntil((async () => onServed(event, env, ctx))().catch(() => {}))
+  }
+
   return {
     async fetch(request, env, ctx) {
       if (request.method === 'OPTIONS') {
+        // The headers the preflight names are allowed, as are the configured
+        // ones (a key header); with neither, the conditional and range ones.
+        const asked = request.headers.get('Access-Control-Request-Headers')
+        const named = (asked ?? '').toLowerCase().split(',').map(h => h.trim())
+        const extra = extraHeaders.filter(h => !named.includes(h.toLowerCase()))
+        const allowed = [asked ?? 'Range, If-Match, If-None-Match', ...extra].join(', ')
         return respond(204, null, {
           'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          'Access-Control-Allow-Headers': request.headers.get('Access-Control-Request-Headers') ?? 'Range, If-Match, If-None-Match',
+          'Access-Control-Allow-Headers': allowed,
           'Access-Control-Max-Age': '86400',
         })
       }
@@ -558,14 +685,24 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
         return text(405, 'Method not allowed', NO_STORE, { Allow: 'GET, HEAD, OPTIONS' })
 
       try {
+        // Before any cache: a cached tile is gated as a fresh one is.
+        let context: unknown
+        if (authorize) {
+          const verdict = await authorize(request, env, ctx)
+          if (verdict instanceof Response)
+            return withCors(verdict)
+          context = verdict && typeof verdict === 'object' && 'context' in verdict ? verdict.context : undefined
+        }
         const url = new URL(request.url)
         const bucket = bucketOf(env)
-        if (url.pathname === `/${tilejsonKey}`)
-          return await serveTileJSON(request, url, bucket, ctx)
-        const tile = TILE_PATH.exec(url.pathname)
-        if (tile)
-          return await serveTile(request, url, bucket, ctx, tile)
-        return await serveObject(request, url, bucket)
+        const tile = url.pathname === `/${tilejsonKey}` ? null : TILE_PATH.exec(url.pathname)
+        const served = url.pathname === `/${tilejsonKey}`
+          ? await serveTileJSON(request, url, bucket, ctx)
+          : tile
+            ? await serveTile(request, url, bucket, ctx, tile)
+            : await serveObject(request, url, bucket)
+        report(served, request, url, env, ctx, context)
+        return served.response
       }
       catch (error) {
         // eslint-disable-next-line no-console

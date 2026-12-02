@@ -305,6 +305,9 @@ Nothing that already points at the hostname breaks. `pmtiles://<https://tiles.ex
 | `tileCacheControl` | `public, max-age=31536000, immutable` | |
 | `tilejsonCacheControl` | `public, max-age=60` | |
 | `tileStore` | | `{ origin, prefix }`: a second cache tier shared by every data centre |
+| `authorize` | | `(request, env, ctx)`: gate every request before any cache. See [keys and metering](#keys-and-metering). |
+| `onServed` | | `(event, env, ctx)`: told of every tile, TileJSON and object served, for usage accounting |
+| `allowHeaders` | | Request headers a preflight allows besides `Range`, `If-Match` and `If-None-Match`, e.g. `['X-MapsHQ-Key']` |
 
 `caches.default` belongs to one data centre, so without `tileStore` each city cuts each tile out of the archive itself. With it, a tile cut once is written back to the bucket as its own small object under `prefix` (default `_tiles/`), and other data centres fetch that object from `origin`, a public hostname of the same bucket, through Cloudflare's CDN, where tiered caching applies:
 
@@ -315,3 +318,50 @@ export default createTileWorker({ tileStore: { origin: 'https://tiles-origin.exa
 ```
 
 `R2Source` is exported too, for reading an R2 archive with `PMTiles` in a Worker of your own.
+
+### Keys and metering
+
+Tiles sold as a product need a gate and a meter. `authorize` runs first for every `GET` and `HEAD`, before any cache is read, so a cached tile is gated as a fresh one is; it is never asked for an `OPTIONS` preflight. Return a `Response` to refuse (the Worker adds the CORS headers, so the browser can read why), nothing to allow, or `{ context }` to allow and pass a small value on. `onServed` is then told once per tile, TileJSON or bucket object served, through `ctx.waitUntil`, with `{ kind: 'tile' | 'tilejson' | 'archive', status, bytes, z, x, y, archive, cacheTier: 'edge' | 'store' | 'origin', host, request, context }`. Its failures never touch the response. With neither hook set the Worker does exactly what it did before.
+
+A reference implementation, with keys in Workers KV behind a short in-memory cache and usage written to Analytics Engine:
+
+```ts
+// wrangler.toml: [[kv_namespaces]] binding = "KEYS"; [[analytics_engine_datasets]] binding = "USAGE"
+import { createTileWorker } from 'ts-maps/worker'
+
+interface Env { TILES: R2Bucket, KEYS: KVNamespace, USAGE: AnalyticsEngineDataset }
+
+const recent = new Map<string, { account: string | null, until: number }>()
+
+async function accountFor(key: string, env: Env): Promise<string | null> {
+  const known = recent.get(key)
+  if (known && known.until > Date.now())
+    return known.account
+  const account = await env.KEYS.get(`key:${key}`) // the account id, or null
+  recent.set(key, { account, until: Date.now() + 60_000 })
+  return account
+}
+
+const refuse = (code: string): Response =>
+  Response.json({ code }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+
+export default createTileWorker({
+  allowHeaders: ['X-MapsHQ-Key'],
+  async authorize(request, env) {
+    const key = request.headers.get('X-MapsHQ-Key') ?? new URL(request.url).searchParams.get('key')
+    if (!key)
+      return refuse('missing_key')
+    const account = await accountFor(key, env as Env)
+    return account ? { context: account } : refuse('invalid_key')
+  },
+  onServed(event, env) {
+    ;(env as Env).USAGE.writeDataPoint({
+      indexes: [String(event.context)],
+      blobs: [event.kind, event.cacheTier, event.host],
+      doubles: [event.bytes, event.status],
+    })
+  },
+})
+```
+
+Keep the refusal `no-store`: the edge cache holds tiles by URL, never by key, so a refusal must not be cached in their place.
