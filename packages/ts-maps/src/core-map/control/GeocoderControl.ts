@@ -175,7 +175,7 @@ export class GeocoderControl extends Control {
         this._renderList()
       }),
       controller.on('results', ({ query, suggestions }) => {
-        this._credit = showProviderCredit(this._map, provider, this._credit)
+        this._credit = showProviderCredit(this._map, controller.options.provider, this._credit)
         if (suggestions.every(s => s.result)) {
           this._map?.fire?.('geocoderesults', { query, results: suggestions.map(s => s.result!) })
           return
@@ -190,6 +190,17 @@ export class GeocoderControl extends Control {
       controller.on('select', ({ result }) => this._choose(result)),
       controller.on('error', ({ query, error }) => this._map?.fire?.('geocodeerror', { query, error })),
     ]
+  }
+
+  /**
+   * Ask another provider from the next keystroke on (Photon for none). The
+   * session ends, and what is listed stays until the next answer.
+   */
+  setProvider(provider: GeocoderProvider | null | undefined): this {
+    const options = this.options as GeocoderControlOptions
+    options.provider = provider ?? undefined
+    this._controller?.setOptions({ provider: this._provider() })
+    return this
   }
 
   /** Fill the box and search, as though the text had been typed. */

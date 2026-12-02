@@ -1,5 +1,6 @@
 import type { ViewStyle } from 'react-native'
 import type { KeyValueStorage, SearchCategory } from 'ts-maps'
+import type { GeocoderSpec } from 'ts-maps/services'
 
 /**
  * How the ts-maps runtime is delivered to the WebView.
@@ -447,6 +448,15 @@ export interface MapViewProps {
   requestHeaders?: Record<string, Record<string, string>>
 
   /**
+   * The geocoder the in-map search and the geocoder control ask, by name with
+   * its configuration as plain data, since a provider object cannot cross the
+   * WebView bridge: `{ provider: 'mapshq', apiKey }`. Default the page's own
+   * (Photon). Live: a changed spec switches provider without reloading the
+   * map. The key is kept out of bridge errors.
+   */
+  geocoder?: GeocoderSpec
+
+  /**
    * Controls to place on the map, e.g.
    * `[{ type: 'navigation', position: 'topright' }]`.
    *
@@ -593,3 +603,4 @@ export type BridgeEnvelope =
   | { type: 'setStyle', id: string, payload: { styleSpec: unknown } }
   | { type: 'setLocale', id: string, payload: { locale: string | null } }
   | { type: 'setRequestHeaders', id: string, payload: { requestHeaders: Record<string, Record<string, string>> | null } }
+  | { type: 'setGeocoder', id: string, payload: { geocoder: GeocoderSpec | null } }

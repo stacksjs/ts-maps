@@ -1,3 +1,4 @@
+import type { GeocoderSpec } from 'ts-maps/services'
 import type { ControlSpec, IndoorSpec, LandmarkSpec, LookAroundSpec, MapRuntime, MapTypeSpec, MarkerSpec, OfflineMapsSpec, SearchSpec, TerritorySpec, TreesSpec, TurnByTurnSpec } from './types'
 
 export interface BuildHtmlOptions {
@@ -16,6 +17,8 @@ export interface BuildHtmlOptions {
     locale?: string
     /** Headers to add to resource requests, by URL prefix. */
     requestHeaders?: Record<string, Record<string, string>>
+    /** The geocoder search and the geocoder control ask, as a spec. */
+    geocoder?: GeocoderSpec
     controls?: ControlSpec[]
     markers?: MarkerSpec[]
     territories?: TerritorySpec[]
@@ -132,6 +135,30 @@ const RUNTIME_SCRIPT = [
   '  let map;',
   '  try { map = new Ctor(document.getElementById("map"), opts); }',
   '  catch (e) { fail((e && e.message) || e); return; }',
+  // The geocoder, named with its configuration as data: a provider object
+  // cannot cross the bridge, so it is made here, again only when the spec
+  // changes. Errors name the provider, never its key.
+  '  let geocoderKey = null;',
+  '  let geocoder;',
+  '  const geocoderControls = [];',
+  '  function geocoderFrom(spec) {',
+  '    const ns = window.tsMaps || window;',
+  '    const key = spec ? JSON.stringify(spec) : null;',
+  '    if (key === geocoderKey) return false;',
+  '    geocoderKey = key;',
+  '    geocoder = undefined;',
+  '    if (spec && ns.services && ns.services.geocoderFromSpec) {',
+  '      try { geocoder = ns.services.geocoderFromSpec(spec); }',
+  '      catch (e) { fail("geocoder: " + ((e && e.message) || e)); }',
+  '    }',
+  '    return true;',
+  '  }',
+  '  geocoderFrom(initial.geocoder);',
+  '  function applyGeocoder(spec) {',
+  '    if (!geocoderFrom(spec || null)) return;',
+  '    geocoderControls.forEach(function (c) { c.setProvider(geocoder); });',
+  '    if (search) search.setProvider(geocoder);',
+  '  }',
   '  const controlNs = (window.tsMaps && window.tsMaps.control) || window.control;',
   '  if (controlNs && Array.isArray(initial.controls)) {',
   '    initial.controls.forEach(function (spec) {',
@@ -139,7 +166,8 @@ const RUNTIME_SCRIPT = [
   '      if (typeof make !== "function") { fail("unknown control: " + (spec && spec.type)); return; }',
   '      const o = Object.assign({}, spec.options);',
   '      if (spec.position) o.position = spec.position;',
-  '      try { make(o).addTo(map); }',
+  '      if (spec.type === "geocoder" && geocoder) o.provider = geocoder;',
+  '      try { const made = make(o).addTo(map); if (spec.type === "geocoder") geocoderControls.push(made); }',
   '      catch (e) { fail((e && e.message) || e); }',
   '    });',
   '  }',
@@ -301,9 +329,10 @@ const RUNTIME_SCRIPT = [
   '  }',
   // Search is the same control the other bindings use. Directions previews on
   // the navigation above when there is one, reached lazily so it can be set
-  // up in either order; the event reaches the app regardless. `provider`,
-  // `offline`, `location`, `origin`, `onDirections` and `saved` cannot cross;
-  // the defaults are used, Favorites kept in the WebView's `localStorage`.
+  // up in either order; the event reaches the app regardless. A provider
+  // object cannot cross: it asks the map's `geocoder` spec's, else Photon.
+  // `offline`, `location`, `origin`, `onDirections` and `saved` cannot cross
+  // either; the defaults are used, Favorites kept in the WebView's `localStorage`.
   // With `lookAround: true`, its place card offers the Look Around below,
   // linked whichever is set up first.
   '  const SEARCH_KEYS = ["position", "placeholder", "categories", "recents", "units", "language", "showSaved"];',
@@ -320,6 +349,7 @@ const RUNTIME_SCRIPT = [
   '    if (!ns.SearchControl) return;',
   '    if (!search) {',
   '      const opts = Object.assign(given(spec, SEARCH_KEYS), { turnByTurn: searchNav });',
+  '      if (geocoder) opts.provider = geocoder;',
   '      try { search = new ns.SearchControl(opts); search.addTo(map); }',
   '      catch (e) { fail((e && e.message) || e); return; }',
   '      search.listen(function (type, e) {',
@@ -584,6 +614,9 @@ const RUNTIME_SCRIPT = [
   '    else if (env.type === "setLocale") {',
   '      applyLocale(env.payload && env.payload.locale);',
   '    }',
+  '    else if (env.type === "setGeocoder") {',
+  '      applyGeocoder(env.payload && env.payload.geocoder);',
+  '    }',
   '    else if (env.type === "setRequestHeaders") {',
   '      if (typeof map.setRequestHeaders === "function") map.setRequestHeaders((env.payload && env.payload.requestHeaders) || undefined);',
   '    }',
@@ -629,6 +662,6 @@ const RUNTIME_SCRIPT = [
   '  }',
   '  document.addEventListener("message", function (e) { onMessage(e.data); });',
   '  window.addEventListener("message", function (e) { onMessage(e.data); });',
-  '  window.__tsMapsBridge__ = { map: map, send: send, pending: pending };',
+  '  window.__tsMapsBridge__ = { map: map, send: send, pending: pending, get geocoder() { return geocoder; }, get search() { return search; }, geocoderControls: geocoderControls };',
   '})();',
 ].join('\n')

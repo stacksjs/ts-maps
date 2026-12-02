@@ -257,6 +257,21 @@ const [driving, setDriving] = useState(false)
 `simulate` drives the route instead of following the device. For transit,
 `profile: 'transit'` with `otpUrl` plans with OpenTripPlanner.
 
+### Choosing a geocoder
+
+A provider object cannot cross the WebView bridge, so the in-map search and the geocoder control take their geocoder by name, with its configuration as plain data:
+
+```tsx
+<MapView
+  runtime={runtime}
+  geocoder={{ provider: 'mapshq', apiKey: 'mapshq_pk_…' }}
+  search={{}}
+  controls={[{ type: 'geocoder' }]}
+/>
+```
+
+`provider` is one of `mapshq`, `photon`, `nominatim`, `gazetteer`, `maptiler`, `mapbox` or `google`, with `apiKey` (Mapbox's access token for `mapbox`), `baseUrl` (required for `gazetteer`), `headers` and Nominatim's `userAgent`. The page makes the matching core provider (`geocoderFromSpec` from `ts-maps/services`) and makes it again when the spec changes, without reloading the map. A bad spec is reported through `onError` by provider name, never with its key. Without `geocoder`, the page's own Photon is used.
+
 ### Offline maps
 
 ```tsx

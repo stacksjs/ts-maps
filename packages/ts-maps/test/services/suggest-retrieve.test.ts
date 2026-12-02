@@ -198,6 +198,21 @@ describe('GeocoderControl with suggest/retrieve', () => {
     expect(error.error).toBeInstanceOf(Error)
   })
 
+  test('setProvider switches the provider from the next keystroke', async () => {
+    const plain = new PlainProvider()
+    const suggesting = new SuggestingProvider()
+    const geocoder: any = control.geocoder({ provider: plain, debounce: 0 }).addTo(makeMap())
+    type(geocoder, 'abcd')
+    await flush()
+    geocoder.setProvider(suggesting)
+    type(geocoder, 'abcde')
+    await flush()
+    expect(plain.calls).toBe(1)
+    expect(suggesting.suggests).toHaveLength(1)
+    geocoder.setProvider(null)
+    expect(geocoder._provider().name).toBe('photon')
+  })
+
   test('a provider without suggest still searches', async () => {
     const provider = new PlainProvider()
     const map = makeMap()
