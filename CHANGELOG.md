@@ -1,5 +1,49 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.11...v0.5.12)
+
+## 🚀 Features
+
+- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🧹 Chores
+
+- release v0.5.12 ([e1a6997](https://github.com/stacksjs/ts-maps/commit/e1a6997)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.11...HEAD)
+
+## 🚀 Features
+
+- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.10...v0.5.11)
 
 ## ✨ Features
