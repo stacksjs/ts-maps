@@ -103,3 +103,28 @@ export function composeTransform(transform: RequestTransformFunction | null | un
     return { ...params, url: params?.url ?? url, headers: { ...headers, ...params?.headers } }
   }
 }
+
+/**
+ * The style `metadata` key a style can carry request headers under, by URL
+ * prefix, for the hosts it names: how `styles.mapshq({ key })` sends its key
+ * as a header. Applied while the style is set, under the map's own.
+ */
+export const STYLE_REQUEST_HEADERS = 'ts-maps:request-headers'
+
+/** The request headers a style carries in its metadata, if any. */
+export function styleRequestHeaders(style: { metadata?: Record<string, unknown> } | null | undefined): RequestHeaders | undefined {
+  const value = style?.metadata?.[STYLE_REQUEST_HEADERS]
+  return value && typeof value === 'object' ? value as RequestHeaders : undefined
+}
+
+/** Two sets of headers by prefix, `over`'s winning where both name a prefix's header. */
+export function mergeRequestHeaders(under: RequestHeaders | null | undefined, over: RequestHeaders | null | undefined): RequestHeaders | undefined {
+  if (!under)
+    return over ?? undefined
+  if (!over)
+    return under
+  const out: RequestHeaders = { ...under }
+  for (const [prefix, headers] of Object.entries(over))
+    out[prefix] = { ...out[prefix], ...headers }
+  return out
+}

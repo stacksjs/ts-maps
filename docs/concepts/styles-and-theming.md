@@ -116,6 +116,38 @@ them in a one-layer style. None of the palette applies then: the colours are
 baked into the pictures. [Self-hosted tiles](./tile-server.md) covers serving
 your own.
 
+### MapsHQ
+
+`styles.mapshq()` is the same light or dark style on the MapsHQ tile host, a hosted, keyed basemap in the OpenMapTiles schema:
+
+```ts
+import { Map, styles } from 'ts-maps'
+
+new Map('map', {
+  center: [40.7128, -74.006],
+  zoom: 12,
+  theme: 'dark',
+  style: styles.mapshq({ key: 'mapshq_pk_…', theme: 'dark' }),
+})
+```
+
+Options are those of `styles.light`, plus `key`, `theme` (`'light'` or `'dark'`) and `baseUrl` (default `https://tiles.mapshq.org`). The source is `{baseUrl}/tiles.json`, and the credit comes from that TileJSON into the attribution control. The key travels as the `X-MapsHQ-Key` header to the tile host only: the style carries it in its `metadata` under `ts-maps:request-headers`, which the map applies through its [request hook](./vector-tiles.md#authenticated-tiles) while the style is set, so it is in no URL, no cache key and no log. A renderer without the hook can take it as a query parameter instead, with `keyTransport: 'query'` (a publishable key restricted by origin only).
+
+To list a second host should MapsHQ not answer, resolve the TileJSON first and hand the style its tiles:
+
+```ts
+import { resolveTileJSON, styles } from 'ts-maps'
+
+const headers = styles.mapshqRequestHeaders(key)['https://tiles.mapshq.org/']
+const found = await resolveTileJSON(['https://tiles.mapshq.org/tiles.json', 'https://tiles.openfreemap.org/planet'], {
+  transformRequest: url => url.startsWith('https://tiles.mapshq.org/') ? { url, headers } : undefined,
+})
+if (found)
+  map.setStyle(styles.mapshq({ key, tiles: found.tiles, maxzoom: found.maxzoom, attribution: found.attribution }))
+```
+
+The playground's [MapsHQ demo](../demos/19-mapshq.md) has it running.
+
 ### Adjusting the palette
 
 Change single colours without rebuilding the style:

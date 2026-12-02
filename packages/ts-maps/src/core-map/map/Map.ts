@@ -23,7 +23,7 @@ import type { RequestHeaders, RequestTransformFunction, ResourceType } from './t
 import type { Control } from '../control/Control'
 import { activeOfflineMaps, offlineFetch, offlineMaps } from '../offline/OfflineMaps'
 import { resolveStyleSources, tileJSONSources } from '../styles/tilejson'
-import { composeTransform, needsFetch, requestInitFor, transformingFetch, transformRequestFor } from './transformRequest'
+import { composeTransform, mergeRequestHeaders, needsFetch, requestInitFor, styleRequestHeaders, transformingFetch, transformRequestFor } from './transformRequest'
 import { TerrainSource } from '../geo/TerrainSource'
 import type { WebGLTileRenderer } from '../renderer/webgl/WebGLTileRenderer'
 import { TerrainView } from './TerrainView'
@@ -290,6 +290,8 @@ export class Map extends Evented {
   declare _glyphSource?: any
   /** The hook every resource request goes through. See `setTransformRequest`. */
   declare _transformRequest?: RequestTransformFunction
+  /** Headers the current style carries in its metadata (`styles.mapshq({ key })`). */
+  declare _styleRequestHeaders?: RequestHeaders
   // eslint-disable-next-line no-unused-vars
   declare _archiveFetcher?: (url: string, init: RequestInit) => Promise<Response>
   declare _theme?: 'light' | 'dark' | 'auto'
@@ -403,7 +405,7 @@ export class Map extends Evented {
     this._layers = {}
     this._zoomBoundLayers = {}
     this._sizeChanged = true
-    this._transformRequest = composeTransform(options.transformRequest, options.requestHeaders)
+    this._recomposeRequests()
     this._bearing = typeof options.bearing === 'number'
     ? ((options.bearing % 360) + 360) % 360
     : 0
@@ -2584,6 +2586,14 @@ export class Map extends Evented {
       return this
     }
 
+    // A style may carry request headers for its own hosts (a key), in place
+    // before its TileJSON and tiles are asked for.
+    const carried = styleRequestHeaders(style)
+    if (carried !== this._styleRequestHeaders) {
+      this._styleRequestHeaders = carried
+      this._recomposeRequests()
+    }
+
     // Sources named by a TileJSON (`url: 'https://…/tiles.json'`, as Mapbox
     // and MapLibre styles write them) are read first, and the style set once
     // they are, as for a style URL.
@@ -2824,7 +2834,7 @@ export class Map extends Evented {
     if ((transform ?? undefined) === this.options.transformRequest)
       return this
     this.options.transformRequest = transform ?? undefined
-    this._transformRequest = composeTransform(this.options.transformRequest, this.options.requestHeaders)
+    this._recomposeRequests()
     return this
   }
 
@@ -2834,9 +2844,13 @@ export class Map extends Evented {
     if (JSON.stringify(requestHeaders ?? undefined) === JSON.stringify(this.options.requestHeaders))
       return this
     this.options.requestHeaders = requestHeaders ?? undefined
-    this._transformRequest = composeTransform(this.options.transformRequest, this.options.requestHeaders)
-    this._archiveFetcher = undefined
+    this._recomposeRequests()
     return this
+  }
+
+  /** The one hook requests go through: `transformRequest`, over the map's `requestHeaders`, over the style's. */
+  _recomposeRequests(): void {
+    this._transformRequest = composeTransform(this.options.transformRequest, mergeRequestHeaders(this._styleRequestHeaders, this.options.requestHeaders))
   }
 
   /**

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang='en'>
+  <head>
+    <meta charset='UTF-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no' />
+    <title>MapsHQ basemap — ts-maps playground</title>
+    <meta name='description' content='The built-in light and dark basemaps on the MapsHQ tile host, with the key sent as a header and the attribution from its TileJSON.' />
+    <link rel='stylesheet' href='../../packages/ts-maps/src/core-map/ts-maps.css' />
+    <link rel='stylesheet' href='./shared.css' />
+  </head>
+  <body class='demo'>
+  <div id='map'></div>
+  <details class='demo-info' open>
+    <summary>MapsHQ basemap</summary>
+    <div class='demo-body'>
+      <p><code>styles.mapshq({ key })</code>: the built-in light or dark style on the MapsHQ tile host. The key goes as the <code>X-MapsHQ-Key</code> header to that host only, and the credit comes from its TileJSON. Add <code>?key=</code>, <code>?theme=dark</code> or <code>?baseUrl=</code> to the address.</p>
+      <p id='status'></p>
+      <nav class='demo-links'>
+        <a href='./index.html'>All demos</a>
+        <a href='https://github.com/stacksjs/ts-maps/blob/main/playground/core-map/19-mapshq.ts' target='_blank' rel='noopener'>Source</a>
+      </nav>
+    </div>
+  </details>
+  <script type='module' src='./19-mapshq.ts'></script>
+  </body>
+</html>
