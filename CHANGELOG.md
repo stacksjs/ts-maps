@@ -1,5 +1,31 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.12...v0.5.13)
+
+## ✨ Features
+
+- **services**: batch geocoding client for MapsHQ ([e38d199](https://github.com/stacksjs/ts-maps/commit/e38d199)) _(by Chris)_ ([#6300](https://github.com/stacksjs/ts-maps/issues/6300))
+
+## 🐛 Bug Fixes
+
+- **build**: publish declarations a strict standalone consumer accepts ([fe0f59d](https://github.com/stacksjs/ts-maps/commit/fe0f59d)) _(by Chris)_ ([#6280](https://github.com/stacksjs/ts-maps/issues/6280))
+
+## 📝 Documentation
+
+- using MapsHQ, and migrating from Mapbox Search Box ([b1ba867](https://github.com/stacksjs/ts-maps/commit/b1ba867)) _(by Chris)_ ([#6299](https://github.com/stacksjs/ts-maps/issues/6299))
+
+## 💄 Styles
+
+- settle the lint findings pickier 0.1.98 reports ([662036b](https://github.com/stacksjs/ts-maps/commit/662036b)) _(by Chris)_
+
+## ✅ Tests
+
+- resolve the core from the checkout under test in every binding ([1abca00](https://github.com/stacksjs/ts-maps/commit/1abca00)) _(by Chris)_ ([#6301](https://github.com/stacksjs/ts-maps/issues/6301))
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.11...v0.5.12)
 
 ## 🚀 Features
