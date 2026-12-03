@@ -1,5 +1,11 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.13...v0.5.14)
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.12...v0.5.13)
 
 ## ✨ Features
