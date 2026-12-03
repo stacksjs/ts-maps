@@ -117,6 +117,10 @@ jobs:
         working-directory: packages/ts-maps
         run: npm pack --dry-run
 
+      - name: Strict consumer type check of the packed package
+        working-directory: packages/ts-maps
+        run: bun run check:consumer
+
   publish-commit:
     needs: [lint, typecheck, test]
     runs-on: ubuntu-latest

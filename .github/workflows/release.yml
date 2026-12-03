@@ -38,6 +38,7 @@ jobs:
         run: |
           bun run build
           bun --cwd packages/ts-maps run check:package
+          bun --cwd packages/ts-maps run check:consumer
 
       # From the root, pantry publishes every package in packages/: ts-maps
       # first, each binding after what it installs, `workspace:*` pinned to

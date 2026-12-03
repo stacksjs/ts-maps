@@ -1,5 +1,5 @@
 /* eslint-disable no-console, ts/no-top-level-await */
-import { dts } from 'bun-plugin-dtsx'
+import { dts } from '@dtsx/bun'
 
 const entrypoints = [
   './src/index.ts',
