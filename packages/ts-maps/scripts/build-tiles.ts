@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/* eslint-disable no-console */
+/* eslint-disable no-console, ts/no-top-level-await */
 // Build an OpenMapTiles-schema basemap as a single .pmtiles archive, ready for
 // `createTileServer` from `ts-maps/server`.
 //

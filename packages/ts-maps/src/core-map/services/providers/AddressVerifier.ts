@@ -320,7 +320,7 @@ export class OgcGebrefAddressProvider implements AddressVerificationProvider {
         `CASEI(str) = CASEI(${literal(streetName)})`,
         `hnr = ${literal(number)}`,
         `CASEI(adz) = CASEI(${literal(suffix)})`,
-        "qua = 'A'",
+        `qua = 'A'`,
       ].join(' AND '),
       'filter-lang': 'cql2-text',
       limit: '2',

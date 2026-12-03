@@ -2,7 +2,6 @@
 // Mirrors the substitution pattern from `TileLayer.getTileUrl`: `{z}`, `{x}`,
 // `{y}`, `{s}` (subdomain), plus inverted-y (`{-y}`) for TMS-style schemes.
 
-import type { Point } from '../../geometry/Point'
 import * as Util from '../../core/Util'
 
 export interface TileUrlData {

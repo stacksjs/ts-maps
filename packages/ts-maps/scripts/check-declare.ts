@@ -37,7 +37,6 @@ function walk(dir: string, out: string[]): void {
 
 function checkFile(file: string): Violation[] {
   const src = readFileSync(file, 'utf8')
-  const lines = src.split('\n')
   const violations: Violation[] = []
 
   // Simple brace-matching class scan. For each `class Foo extends Bar` that

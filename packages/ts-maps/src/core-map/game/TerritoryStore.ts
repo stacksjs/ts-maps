@@ -15,7 +15,7 @@
 
 import type { MultiPolygon, Position, Ring } from '../geo/polygonClip'
 import { Evented } from '../core/Events'
-import { multiPolygonArea, ringArea } from '../geo/area'
+import { multiPolygonArea } from '../geo/area'
 import { contains, difference, intersection, union } from '../geo/polygonClip'
 import { prepareClaim } from '../geo/validate'
 
