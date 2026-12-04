@@ -161,22 +161,38 @@ export const POI_CLASSES: Record<string, string[]> = {
 
 /** Prefix for built-in icon names. */
 export const POI_ICON_PREFIX = 'tsmap-poi-'
+/** Prefix for calm muted monochrome POI badges (delivery / operational maps). */
+export const POI_MUTED_PREFIX = 'tsmap-poi-muted-'
+/** Prefix for muted monochrome POI badges tuned for dark basemaps. */
+export const POI_MUTED_DARK_PREFIX = 'tsmap-poi-muted-dark-'
 
 /** Badge size, CSS pixels, rim included. */
 export const POI_ICON_SIZE = 22
+/** Compact muted badge size, CSS pixels, rim included. */
+export const POI_MUTED_ICON_SIZE = 18
 /** Room around the badge for its shadow. */
 const PAD = 2
 /** Pixel density the badges are drawn at. */
 const RATIO = 3
 
+export interface DrawPoiIconOptions {
+  /** Override badge fill colour (used by muted monochrome variants). */
+  badgeColor?: string
+  /** Override outer rim colour. */
+  rimColor?: string
+  /** Override badge diameter in CSS pixels. */
+  size?: number
+}
+
 /**
  * Draw one badge into a fresh canvas, at `RATIO` times its CSS size.
  * `null` where there is no 2D canvas to draw with.
  */
-export function drawPoiIcon(category: PoiCategory): HTMLCanvasElement | null {
+export function drawPoiIcon(category: PoiCategory, options: DrawPoiIconOptions = {}): HTMLCanvasElement | null {
   if (typeof document === 'undefined')
     return null
-  const css = POI_ICON_SIZE + PAD * 2
+  const diameter = options.size ?? POI_ICON_SIZE
+  const css = diameter + PAD * 2
   const canvas = document.createElement('canvas')
   canvas.width = css * RATIO
   canvas.height = css * RATIO
@@ -186,28 +202,29 @@ export function drawPoiIcon(category: PoiCategory): HTMLCanvasElement | null {
 
   ctx.scale(RATIO, RATIO)
   const c = css / 2
-  const r = POI_ICON_SIZE / 2
+  const r = diameter / 2
 
-  // White rim, with a soft shadow under it.
+  // Rim, with a soft shadow under it.
   ctx.save()
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.28)'
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.22)'
   ctx.shadowBlur = 2
   ctx.shadowOffsetY = 0.5
   ctx.beginPath()
   ctx.arc(c, c, r, 0, Math.PI * 2)
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = options.rimColor ?? '#ffffff'
   ctx.fill()
   ctx.restore()
 
   // The badge.
+  const rimWidth = diameter <= 18 ? 1.25 : 1.5
   ctx.beginPath()
-  ctx.arc(c, c, r - 1.5, 0, Math.PI * 2)
-  ctx.fillStyle = category.color
+  ctx.arc(c, c, r - rimWidth, 0, Math.PI * 2)
+  ctx.fillStyle = options.badgeColor ?? category.color
   ctx.fill()
 
   // The glyph: the 24-unit grid scaled to a little over half the badge.
   if (typeof Path2D === 'function') {
-    const glyph = (r - 1.5) * 1.15
+    const glyph = (r - rimWidth) * 1.15
     ctx.save()
     ctx.translate(c - glyph / 2, c - glyph / 2)
     ctx.scale(glyph / 24, glyph / 24)
@@ -230,12 +247,30 @@ export function drawPoiIcon(category: PoiCategory): HTMLCanvasElement | null {
  */
 export function builtinIcon(atlas: IconAtlas, id: string): SpriteEntry | undefined {
   const existing = atlas.get(id)
-  if (existing || !id.startsWith(POI_ICON_PREFIX))
+  if (existing)
     return existing
-  const category = POI_CATEGORIES[id.slice(POI_ICON_PREFIX.length)]
+
+  let categoryName: string | null = null
+  let drawOptions: DrawPoiIconOptions | undefined
+  if (id.startsWith(POI_MUTED_DARK_PREFIX)) {
+    categoryName = id.slice(POI_MUTED_DARK_PREFIX.length)
+    drawOptions = { badgeColor: '#677080', rimColor: '#181c24', size: POI_MUTED_ICON_SIZE }
+  }
+  else if (id.startsWith(POI_MUTED_PREFIX)) {
+    categoryName = id.slice(POI_MUTED_PREFIX.length)
+    drawOptions = { badgeColor: '#5c636f', rimColor: '#ffffff', size: POI_MUTED_ICON_SIZE }
+  }
+  else if (id.startsWith(POI_ICON_PREFIX)) {
+    categoryName = id.slice(POI_ICON_PREFIX.length)
+  }
+  else {
+    return undefined
+  }
+
+  const category = POI_CATEGORIES[categoryName]
   if (!category)
     return undefined
-  const canvas = drawPoiIcon(category)
+  const canvas = drawPoiIcon(category, drawOptions)
   if (!canvas)
     return undefined
   atlas.addSprite({ id, x: 0, y: 0, width: canvas.width, height: canvas.height, pixelRatio: RATIO }, canvas)

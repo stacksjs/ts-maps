@@ -1,7 +1,7 @@
 import type { Style as StyleSpec } from '../style-spec/types'
 import type { Palette } from './palette'
-import { DARK, LIGHT } from './palette'
-import { POI_ICON_PREFIX, poiCategoryExpression, poiColorExpression } from '../symbols/poiIcons'
+import { DARK, DELIVERY_DARK, DELIVERY_LIGHT, LIGHT } from './palette'
+import { POI_ICON_PREFIX, POI_MUTED_DARK_PREFIX, POI_MUTED_PREFIX, poiCategoryExpression, poiColorExpression } from '../symbols/poiIcons'
 
 /**
  * Built-in basemap styles.
@@ -62,9 +62,12 @@ export interface BasemapStyleOptions {
   /**
    * What the map is for. `'driving'` is Apple's Driving map: roads wider and
    * stronger, major roads in amber, and only the places a driver stops at.
+   * `'delivery'` is a calm architectural street map with wide white corridors,
+   * crisp outlined 2D buildings, bold uppercase street names, and muted
+   * monochrome POIs so pins and order status cards stand out cleanly.
    * Default `'explore'`.
    */
-  emphasis?: 'explore' | 'driving'
+  emphasis?: 'explore' | 'driving' | 'delivery'
 }
 
 export interface BasemapFonts {
@@ -153,6 +156,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
       [SOURCE_ID]: {
         type: 'vector',
         ...tileSource(options, { minzoom: 0, maxzoom: 14 }),
+        ...(options.tileSize !== undefined ? { tileSize: options.tileSize } : {}),
         ...(options.attribution ? { attribution: options.attribution } : {}),
         ...(options.offlineCache ? { offlineCache: true } : {}),
       },
@@ -481,6 +485,99 @@ function applyDriving(style: StyleSpec, palette: Palette): StyleSpec {
   return style
 }
 
+/**
+ * Delivery map: crisp architectural 2D buildings with subtle outlines, wide
+ * zoom-scaled white corridors, bold uppercase street labels, and quiet
+ * monochrome slate POI badges so delivery pins and callouts stay the hero.
+ */
+function applyDelivery(style: StyleSpec, palette: Palette): StyleSpec {
+  const dark = isDark(palette)
+  const buildingOutline = palette.buildingOutline ?? (dark ? '#2b3241' : '#d0d5df')
+  const poiPrefix = dark ? POI_MUTED_DARK_PREFIX : POI_MUTED_PREFIX
+  const poiText = dark ? '#9ca4b4' : '#4a505c'
+
+  for (const layer of style.layers as any[]) {
+    if (layer.id === 'road-casing') {
+      layer.paint['line-width'] = [
+        'interpolate',
+        ['exponential', 1.6],
+        ['zoom'],
+        6,
+        1.5,
+        12,
+        4.5,
+        15,
+        11,
+        17,
+        24,
+        19,
+        46,
+      ]
+    }
+    else if (layer.id === 'road-minor') {
+      layer.paint['line-width'] = [
+        'interpolate',
+        ['exponential', 1.6],
+        ['zoom'],
+        11,
+        0.8,
+        14,
+        3.5,
+        16,
+        11,
+        17,
+        18,
+        19,
+        36,
+      ]
+    }
+    else if (layer.id === 'road-major') {
+      layer.paint['line-width'] = [
+        'interpolate',
+        ['exponential', 1.6],
+        ['zoom'],
+        6,
+        1.2,
+        12,
+        3.5,
+        15,
+        9.5,
+        17,
+        22,
+        19,
+        42,
+      ]
+    }
+    else if (layer.id === 'building') {
+      layer.type = 'fill'
+      layer.minzoom = 13.5
+      layer.paint = {
+        'fill-color': palette.buildings,
+        'fill-outline-color': buildingOutline,
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, 1],
+      }
+    }
+    else if (layer.id === 'road-label') {
+      layer.layout['text-font'] = ['Semibold']
+      layer.layout['text-transform'] = 'uppercase'
+      layer.layout['text-letter-spacing'] = 0.05
+      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 12, 9.5, 15, 11, 17, 12.5, 19, 14]
+      layer.layout['symbol-spacing'] = 260
+      layer.paint['text-color'] = palette.labelMuted
+      layer.paint['text-halo-width'] = 2
+    }
+    else if (layer.id === 'poi') {
+      layer.minzoom = 15
+      layer.layout['icon-image'] = ['concat', poiPrefix, poiCategoryExpression()]
+      layer.layout['text-size'] = ['interpolate', ['linear'], ['zoom'], 15, 11, 18, 12.5]
+      layer.layout['text-offset'] = [1.05, 0]
+      layer.paint['text-color'] = poiText
+      layer.paint['text-halo-width'] = 1.75
+    }
+  }
+  return style
+}
+
 function build(base: Palette, options: BasemapStyleOptions, name: string): StyleSpec {
   const palette: Palette = { ...base, ...options.palette }
   if (options.mode === 'raster')
@@ -488,6 +585,8 @@ function build(base: Palette, options: BasemapStyleOptions, name: string): Style
   let style = vectorStyle(palette, options, name)
   if (options.emphasis === 'driving')
     style = applyDriving(style, palette)
+  else if (options.emphasis === 'delivery')
+    style = applyDelivery(style, palette)
   return options.fonts ? applyFonts(style, options.fonts) : style
 }
 
@@ -499,4 +598,20 @@ export function dark(options: BasemapStyleOptions): StyleSpec {
 /** The light basemap. The default `theme: 'light'` chrome already matches. */
 export function light(options: BasemapStyleOptions): StyleSpec {
   return build(LIGHT, options, options.name ?? 'ts-maps light')
+}
+
+export interface DeliveryStyleOptions extends Omit<BasemapStyleOptions, 'emphasis'> {
+  /** Default `'light'`. Pair `'dark'` with the map's `theme: 'dark'`. */
+  theme?: 'light' | 'dark'
+}
+
+/**
+ * Clean architectural delivery basemap (light or dark): crisp outlined 2D
+ * buildings, wide white corridors, bold uppercase street names, and calm
+ * monochrome POI badges designed to showcase pins and live status cards.
+ */
+export function delivery(options: DeliveryStyleOptions): StyleSpec {
+  const { theme = 'light', ...basemap } = options
+  const base = theme === 'dark' ? DELIVERY_DARK : DELIVERY_LIGHT
+  return build(base, { ...basemap, emphasis: 'delivery' }, basemap.name ?? `ts-maps delivery ${theme}`)
 }

@@ -329,6 +329,9 @@ svg.tsmap-image-layer.tsmap-interactive path {
   /* Matched to the land colour of a light basemap, so tiles fade in against
     their own background instead of flashing a dark band on every pan. */
   --tsmap-tile-bg: #e8eaed;
+  --tsmap-pin-bg: #111215;
+  --tsmap-pin-core: #ffffff;
+  --tsmap-pin-ring: rgb(255 255 255 / 92%);
 
   background: var(--tsmap-tile-bg);
   outline-offset: 1px;
@@ -356,6 +359,9 @@ svg.tsmap-image-layer.tsmap-interactive path {
     0 2px 6px rgb(0 0 0 / 45%),
     0 6px 18px 4px rgb(0 0 0 / 30%);
   --tsmap-tile-bg: #16171a;
+  --tsmap-pin-bg: #f3f5f8;
+  --tsmap-pin-core: #14171d;
+  --tsmap-pin-ring: rgb(20 23 29 / 88%);
 }
 
 /* prevent showing outline-box on Chromium when clicking on a vector with a tooltip */
@@ -2983,4 +2989,170 @@ a.tsmap-control-locate-denied::after {
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font: 600 12px -apple-system, system-ui, sans-serif;
+}
+
+/* delivery pins, marker-anchored callout cards, and floating recenter control */
+
+.tsmap-pin-icon,
+.tsmap-callout-icon {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
+
+.tsmap-pin-stem-wrap {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 34px;
+}
+
+.tsmap-pin-head {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tsmap-pin-bg);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 26%);
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tsmap-pin-core);
+    transform: translate(-50%, -50%);
+  }
+}
+
+.tsmap-pin-stem {
+  position: absolute;
+  left: 12.5px;
+  top: 22px;
+  width: 3px;
+  height: 9px;
+  border-radius: 0 0 2px 2px;
+  background: var(--tsmap-pin-bg);
+}
+
+.tsmap-pin-ground {
+  position: absolute;
+  left: 7px;
+  bottom: 0;
+  width: 14px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 24%);
+  filter: blur(1.5px);
+}
+
+.tsmap-pin-dot {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--tsmap-pin-bg);
+  border: 2px solid var(--tsmap-pin-ring);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
+  box-sizing: border-box;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--tsmap-pin-core);
+    transform: translate(-50%, -50%);
+  }
+}
+
+.tsmap-callout-card {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--tsmap-surface);
+  color: var(--tsmap-fg);
+  border: 1px solid var(--tsmap-divider);
+  box-shadow: var(--tsmap-shadow-lg);
+  white-space: nowrap;
+  pointer-events: auto;
+  font-family: inherit;
+  z-index: 2;
+}
+
+.tsmap-callout-top {
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+}
+
+.tsmap-callout-top-right {
+  left: calc(50% + 4px);
+  bottom: calc(100% + 4px);
+}
+
+.tsmap-callout-top-left {
+  right: calc(50% + 4px);
+  bottom: calc(100% + 4px);
+}
+
+.tsmap-callout-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--tsmap-surface-hover);
+  color: var(--tsmap-fg);
+}
+
+.tsmap-callout-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tsmap-callout-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--tsmap-fg);
+}
+
+.tsmap-callout-subtitle {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--tsmap-fg-muted);
+}
+
+.tsmap-control-recenter a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.tsmap-control-recenter-circle {
+  border-radius: 9999px;
+  box-shadow: var(--tsmap-shadow-lg);
+
+  a {
+    border-radius: 9999px;
+  }
 }

@@ -19,6 +19,8 @@ export interface Palette {
   /** Outline drawn under a road so it separates from its surroundings. */
   roadCasing: string
   buildings: string
+  /** Optional architectural footprint outline (used by 2D delivery/clean maps). */
+  buildingOutline?: string
   boundary: string
   /** Place and road label ink. */
   label: string
@@ -77,4 +79,49 @@ export const LIGHT: Palette = {
   labelMuted: '#6e6e73',
   labelMinor: '#86868b',
   waterLabel: '#3f7fbf',
+}
+
+/**
+ * Delivery light palette: crisp cool-grey architectural ground, bold white
+ * corridors with clean casings, outlined building footprints, uppercase
+ * street labels, and quiet monochrome POIs so pins and status cards lead.
+ */
+export const DELIVERY_LIGHT: Palette = {
+  background: '#eff0f3',
+  land: '#eaecf0',
+  green: '#dce9dc',
+  water: '#cfe2f3',
+  roadMajor: '#ffffff',
+  roadMinor: '#ffffff',
+  roadCasing: '#d9dce3',
+  buildings: '#e2e5ec',
+  buildingOutline: '#d0d5df',
+  boundary: '#cfd3dc',
+  label: '#272a30',
+  labelHalo: '#ffffff',
+  labelMuted: '#3b3f47',
+  labelMinor: '#6b707b',
+  waterLabel: '#4f82b5',
+}
+
+/**
+ * Delivery dark palette: deep cool slate ground with crisp outlined buildings
+ * and legible uppercase street names, tuned so pins and live status cards pop.
+ */
+export const DELIVERY_DARK: Palette = {
+  background: '#14171d',
+  land: '#181c24',
+  green: '#18261f',
+  water: '#0f1b2b',
+  roadMajor: '#343b49',
+  roadMinor: '#262b36',
+  roadCasing: '#0c0e13',
+  buildings: '#1f242f',
+  buildingOutline: '#2b3241',
+  boundary: '#2e3542',
+  label: '#d4d8e0',
+  labelHalo: '#11141a',
+  labelMuted: '#bcc3d0',
+  labelMinor: '#838b99',
+  waterLabel: '#5b82ab',
 }

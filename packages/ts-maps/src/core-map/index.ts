@@ -93,13 +93,14 @@ export { WebGLTileRenderer, WebGLUnsupportedError } from './renderer/webgl/index
 export type { CircleOptions as WebGLCircleOptions, GLContextOptions, LineOptions as WebGLLineOptions, Mat4 } from './renderer/webgl/index'
 
 // Shorthand factory helpers (similar to upstream's function-style API).
-import { AttributionControl, Control, FullscreenControl, GeocoderControl, LayersControl, LocateControl, MapTypeControl, NavigationControl, OfflineMapsControl, ScaleControl, SearchControl, ZoomControl } from './control/index'
+import { AttributionControl, Control, FullscreenControl, GeocoderControl, LayersControl, LocateControl, MapTypeControl, NavigationControl, OfflineMapsControl, RecenterControl, ScaleControl, SearchControl, ZoomControl } from './control/index'
 import { LookAround as LookAroundControl } from './lookaround/LookAround'
 import { Browser, Class, Evented, Handler, Util } from './core/index'
 import { Animation, Draggable, PosAnimation } from './dom/index'
 import { CRS, EPSG3395, EPSG3857, EPSG4326, LatLng, LatLngBounds, Projection, SimpleCRS, toLatLng, toLatLngBounds } from './geo/index'
 import { Bounds, LineUtil, Point, PolyUtil, toBounds, toPoint, Transformation, toTransformation } from './geometry/index'
 import {
+  CalloutIcon,
   Circle,
   CircleMarker,
   DefaultIcon,
@@ -118,6 +119,7 @@ import {
   Layer,
   LayerGroup,
   Marker,
+  PinIcon,
   Polygon,
   Polyline,
   Popup,
@@ -129,7 +131,7 @@ import {
   VideoOverlay,
   WMSTileLayer,
 } from './layer/index'
-import { liveRouteLayer, routeEditor, runTrailLayer, territoryLayer } from './layer/index'
+import { calloutIcon, liveRouteLayer, pinIcon, routeEditor, runTrailLayer, territoryLayer } from './layer/index'
 import { createMap, Map, TsMap } from './map/index'
 import * as services from './services/index'
 import * as styles from './styles/index'
@@ -189,6 +191,7 @@ export const control: Factory < ConstructorParameters < typeof Control>, Control
   search: Factory < ConstructorParameters < typeof SearchControl>, SearchControl>
   mapType: Factory < ConstructorParameters < typeof MapTypeControl>, MapTypeControl>
   lookAround: Factory < ConstructorParameters < typeof LookAroundControl>, LookAroundControl>
+  recenter: Factory < ConstructorParameters < typeof RecenterControl>, RecenterControl>
 } = Object.assign(factory(Control), {
   zoom: factory(ZoomControl),
   layers: factory(LayersControl),
@@ -202,6 +205,7 @@ export const control: Factory < ConstructorParameters < typeof Control>, Control
   search: factory(SearchControl),
   mapType: factory(MapTypeControl),
   lookAround: factory(LookAroundControl),
+  recenter: factory(RecenterControl),
 })
 
 // Default namespace object grouping all public exports.
@@ -253,6 +257,8 @@ const tsMap: Record<string, unknown> = {
   Icon,
   DefaultIcon,
   DivIcon,
+  PinIcon,
+  CalloutIcon,
   Marker,
   GridLayer,
   TileLayer,
@@ -274,6 +280,7 @@ const tsMap: Record<string, unknown> = {
   ScaleControl,
   LayersControl,
   LocateControl,
+  RecenterControl,
   GeocoderControl,
   NavigationControl,
   FullscreenControl,
@@ -282,6 +289,8 @@ const tsMap: Record<string, unknown> = {
   marker,
   icon,
   divIcon,
+  pinIcon,
+  calloutIcon,
   layerGroup,
   featureGroup,
   geoJSON,

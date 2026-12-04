@@ -169,12 +169,12 @@ export interface VectorTileStyleLayer {
 }
 
 export interface VectorTilePaintProperties {
-  'fill-color'?: string
-  'fill-opacity'?: number
-  'fill-outline-color'?: string
-  'line-color'?: string
-  'line-width'?: number
-  'line-opacity'?: number
+  'fill-color'?: string | unknown
+  'fill-opacity'?: number | unknown
+  'fill-outline-color'?: string | unknown
+  'line-color'?: string | unknown
+  'line-width'?: number | unknown
+  'line-opacity'?: number | unknown
   'line-dasharray'?: number[] | unknown
   'line-cap'?: 'butt' | 'round' | 'square'
   'line-join'?: 'miter' | 'round' | 'bevel'
@@ -182,16 +182,16 @@ export interface VectorTilePaintProperties {
   // evaluates to a color at each sampled t along the line. When present, the
   // line is stroked with a linear gradient rather than a solid color.
   'line-gradient'?: unknown
-  'circle-color'?: string
-  'circle-radius'?: number
-  'circle-opacity'?: number
-  'circle-stroke-color'?: string
-  'circle-stroke-width'?: number
+  'circle-color'?: string | unknown
+  'circle-radius'?: number | unknown
+  'circle-opacity'?: number | unknown
+  'circle-stroke-color'?: string | unknown
+  'circle-stroke-width'?: number | unknown
 
   // Fill-extrusion paint props. Height/base may be literal numbers or a style
   // expression (typically `['get', 'height']` for MVT building datasets).
-  'fill-extrusion-color'?: string
-  'fill-extrusion-opacity'?: number
+  'fill-extrusion-color'?: string | unknown
+  'fill-extrusion-opacity'?: number | unknown
   'fill-extrusion-height'?: number | unknown
   'fill-extrusion-base'?: number | unknown
   /** Off: roofs exactly the layer's colour, walls one shade. See the style spec. */
@@ -200,29 +200,31 @@ export interface VectorTilePaintProperties {
   'fill-extrusion-fade-range'?: [number, number]
 
   // Symbol paint props. `text-*` colors use CSS color strings.
-  'text-color'?: string
-  'text-halo-color'?: string
-  'text-halo-width'?: number
-  'text-opacity'?: number
-  'icon-opacity'?: number
+  'text-color'?: string | unknown
+  'text-halo-color'?: string | unknown
+  'text-halo-width'?: number | unknown
+  'text-opacity'?: number | unknown
+  'icon-opacity'?: number | unknown
   /**
    * Fill for SDF icons. A sprite entry marked `sdf` stores distance from the
    * shape's edge rather than colours, so one icon serves every colour a style
    * asks for — which is how a pin turns red for one category and blue for the
    * next without shipping two sheets. Ignored by ordinary sprites.
    */
-  'icon-color'?: string
-  'icon-halo-color'?: string
-  'icon-halo-width'?: number
+  'icon-color'?: string | unknown
+  'icon-halo-color'?: string | unknown
+  'icon-halo-width'?: number | unknown
 }
 
 export interface VectorTileLayoutProperties {
   visibility?: 'visible' | 'none'
+  'line-cap'?: 'butt' | 'round' | 'square' | unknown
+  'line-join'?: 'miter' | 'round' | 'bevel' | unknown
 
   // Symbol layout props. `text-field` supports either a plain string or the
   // `['get', 'k']` accessor used by MapLibre/Mapbox styles.
   'text-field'?: string | unknown
-  'text-size'?: number
+  'text-size'?: number | unknown
   'text-font'?: string | string[]
   'text-italic'?: boolean
   'text-bold'?: boolean
@@ -794,7 +796,7 @@ export class VectorTileMapLayer extends GridLayer {
           if (!passes(styleLayer, feature, entry.coords))
             continue
 
-          if (!featurePreciseHit(feature, localQuery, styleLayer, tileSize))
+          if (!featurePreciseHit(feature, localQuery, styleLayer, tileSize, this._map?.getZoom?.() ?? entry.coords.z))
             continue
           // Once per feature, however many tiles it is cut across — or held
           // at, when a parent level is still decoded under the current one.
@@ -2492,9 +2494,9 @@ export class VectorTileMapLayer extends GridLayer {
         }
         else if (styleLayer.type === 'line') {
           if (glRenderer)
-            drawLineGL(glRenderer, rings, scale, paint, mapZoom, feature, featureState)
+            drawLineGL(glRenderer, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState)
           else if (ctx)
-            drawLine(ctx, rings, scale, paint, mapZoom, feature, featureState, dashResolved, gradientCompiled)
+            drawLine(ctx, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState, dashResolved, gradientCompiled)
         }
         else if (styleLayer.type === 'circle') {
           if (glRenderer)
@@ -2690,8 +2692,11 @@ function drawFill(
 
   if (outline) {
     ctx.save()
+    if (fillOpacity !== undefined)
+      ctx.globalAlpha = fillOpacity
     ctx.strokeStyle = outline
-    ctx.lineWidth = 1
+    ctx.lineWidth = 0.85
+    ctx.lineJoin = 'round'
     ctx.stroke()
     ctx.restore()
   }
@@ -2746,6 +2751,7 @@ function drawLine(
   rings: Point[][],
   scale: number,
   paint: VectorTilePaintProperties | undefined,
+  layout: VectorTileLayoutProperties | undefined,
   zoom: number,
   feature: DecodedFeature,
   featureState?: Record<string, unknown>,
@@ -2758,8 +2764,8 @@ function drawLine(
   const color = (resolvePaintExpression(paint?.['line-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const width = (resolvePaintExpression(paint?.['line-width'], zoom, feature, featureState) as number | undefined) ?? 1
   const opacity = resolvePaintExpression(paint?.['line-opacity'], zoom, feature, featureState) as number | undefined
-  const cap = paint?.['line-cap']
-  const join = paint?.['line-join']
+  const cap = (resolveLayoutExpression(layout?.['line-cap'], zoom, feature, featureState) as CanvasLineCap | undefined) ?? paint?.['line-cap']
+  const join = (resolveLayoutExpression(layout?.['line-join'], zoom, feature, featureState) as CanvasLineJoin | undefined) ?? paint?.['line-join']
 
   ctx.save()
   if (gradientCompiled) {
@@ -3586,6 +3592,7 @@ function featurePreciseHit(
   q: LocalQuery,
   styleLayer: VectorTileStyleLayer,
   tileSize: number,
+  zoom: number,
 ): boolean {
   // Rescale the query to the feature's own extent (layers in a single tile
   // can use different extents).
@@ -3621,7 +3628,8 @@ function featurePreciseHit(
     return pointInPolygon({ x: px, y: py }, rings)
 
   if (feature.type === 2) {
-    const width = styleLayer.paint?.['line-width'] ?? 1
+    const resolvedWidth = resolvePaintExpression(styleLayer.paint?.['line-width'], zoom, feature, undefined)
+    const width = typeof resolvedWidth === 'number' && Number.isFinite(resolvedWidth) ? resolvedWidth : 1
     const tol = (width / 2 + 4) * scale
     const tolSq = tol * tol
     for (const ring of rings) {
@@ -3634,7 +3642,8 @@ function featurePreciseHit(
   }
 
   if (feature.type === 1) {
-    const radius = styleLayer.paint?.['circle-radius'] ?? 4
+    const resolvedRadius = resolvePaintExpression(styleLayer.paint?.['circle-radius'], zoom, feature, undefined)
+    const radius = typeof resolvedRadius === 'number' && Number.isFinite(resolvedRadius) ? resolvedRadius : 4
     const tol = (radius + 2) * scale
     const tolSq = tol * tol
     for (const ring of rings) {
@@ -3747,6 +3756,7 @@ function drawLineGL(
   rings: Point[][],
   scale: number,
   paint: VectorTilePaintProperties | undefined,
+  layout: VectorTileLayoutProperties | undefined,
   zoom: number,
   feature: DecodedFeature,
   featureState?: Record<string, unknown>,
@@ -3757,6 +3767,8 @@ function drawLineGL(
   const color = (resolvePaintExpression(paint?.['line-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const width = (resolvePaintExpression(paint?.['line-width'], zoom, feature, featureState) as number | undefined) ?? 1
   const opacity = (resolvePaintExpression(paint?.['line-opacity'], zoom, feature, featureState) as number | undefined) ?? 1
+  const cap = (resolveLayoutExpression(layout?.['line-cap'], zoom, feature, featureState) as 'butt' | 'round' | 'square' | undefined) ?? paint?.['line-cap']
+  const join = (resolveLayoutExpression(layout?.['line-join'], zoom, feature, featureState) as 'miter' | 'round' | 'bevel' | undefined) ?? paint?.['line-join']
   const rgba = parseCssColor(color, opacity)
 
   for (const ring of rings) {
@@ -3770,8 +3782,8 @@ function drawLineGL(
     gl.drawLine(buf, {
       width,
       color: rgba,
-      cap: paint?.['line-cap'],
-      join: paint?.['line-join'],
+      cap,
+      join,
     })
   }
 }
