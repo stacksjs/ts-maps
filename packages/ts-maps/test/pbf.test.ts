@@ -92,6 +92,22 @@ describe('Pbf: varint round-trip', () => {
     const out = new Pbf(pbf.finish())
     expect(out.readVarint64()).toBe(-42)
   })
+
+  test('64-bit unsigned varints above Number.MAX_SAFE_INTEGER decode cleanly (OpenMapTiles/Planetiler feature IDs)', () => {
+    // 10-byte max uint64 (0xffffffffffffffff) and 9-byte Planetiler-style 64-bit feature ID
+    const maxU64 = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01])
+    const pbfMax = new Pbf(maxU64)
+    expect(pbfMax.readVarint()).toBe(18446744073709552000)
+
+    // 2^56 + 7 = 72057594037927943 (exceeds MAX_SAFE_INTEGER)
+    const largeU64 = new Uint8Array([0x87, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01])
+    const pbfLarge = new Pbf(largeU64)
+    expect(pbfLarge.readVarint()).toBe(72057594037927940)
+
+    // Signed negative 64-bit value with top bit set
+    const pbfNeg = new Pbf(maxU64)
+    expect(pbfNeg.readVarint(true)).toBe(-1)
+  })
 })
 
 describe('Pbf: svarint (zigzag)', () => {

@@ -17,7 +17,6 @@ const SHIFT_LEFT_32 = (1 << 16) * (1 << 16)
 const SHIFT_RIGHT_32 = 1 / SHIFT_LEFT_32
 
 // 2^53 - 1, the largest safely-representable integer in a JS Number.
-const MAX_SAFE = Number.MAX_SAFE_INTEGER
 
 const utf8Decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null
 const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
@@ -545,22 +544,12 @@ function readVarintRemainder(low: number, isSigned: boolean, pbf: Pbf): number {
 }
 
 function toNum(low: number, high: number, isSigned: boolean): number {
-  // Low/high are each 32-bit unsigned; treat as signed if asked and top
-  // bit is set (two's complement).
-  if (isSigned && (high & 0x80000000) !== 0) {
-    const negLow = (~low + 1) >>> 0
-    let negHigh = (~high) >>> 0
-    if (negLow === 0)
-      negHigh = (negHigh + 1) >>> 0
-    const mag = negHigh * SHIFT_LEFT_32 + negLow
-    if (mag > MAX_SAFE)
-      throw new Error('Varint exceeds safe integer range')
-    return -mag
-  }
-  const val = (high >>> 0) * SHIFT_LEFT_32 + (low >>> 0)
-  if (val > MAX_SAFE)
-    throw new Error('Varint exceeds safe integer range')
-  return val
+  // Match Mapbox/MapLibre pbf: 64-bit varints (such as Planetiler/OpenMapTiles
+  // uint64 feature IDs) regularly exceed Number.MAX_SAFE_INTEGER and must
+  // decode to IEEE-754 doubles instead of aborting vector-tile rendering.
+  if (isSigned)
+    return high * SHIFT_LEFT_32 + (low >>> 0)
+  return (high >>> 0) * SHIFT_LEFT_32 + (low >>> 0)
 }
 
 function readPackedEnd(pbf: Pbf): number {
