@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.16...v0.5.17)
+
+## 🐛 Bug Fixes
+
+- **mvt**: decode 64-bit uint64/int64 varints above MAX_SAFE_INTEGER without aborting tile rendering ([1e4f5e7](https://github.com/stacksjs/ts-maps/commit/1e4f5e7)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.15...v0.5.16)
 
 ## 🔧 Chores
