@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.14...v0.5.15)
+
+## ✨ Features
+
+- add delivery basemap style, pin/callout icons, recenter control, and line layout cap/join rendering ([25c1c29](https://github.com/stacksjs/ts-maps/commit/25c1c29)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.13...v0.5.14)
 
 ## Contributors
