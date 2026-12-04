@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.15...v0.5.16)
+
+## 🔧 Chores
+
+- **release**: ensure release scripts bump all workspace packages ([a3e77e6](https://github.com/stacksjs/ts-maps/commit/a3e77e6)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.14...v0.5.15)
 
 ## ✨ Features
