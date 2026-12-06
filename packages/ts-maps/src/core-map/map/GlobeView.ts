@@ -66,15 +66,28 @@ export function globeRadius(worldSize: number, zoom: number, lat: number): numbe
 
 type Vec3 = [number, number, number]
 
-/** East, north and out of the screen, at the centre of the view. */
+let cachedBasisLat = Number.NaN
+let cachedBasisLng = Number.NaN
+let cachedBasis: { e: Vec3, n: Vec3, d: Vec3 } | null = null
+
+/** East, north and out of the screen, at the centre of the view (1-entry memo). */
 function basis(lat: number, lng: number): { e: Vec3, n: Vec3, d: Vec3 } {
+  if (cachedBasis && lat === cachedBasisLat && lng === cachedBasisLng)
+    return cachedBasis
   const p = lat * DEG
   const l = lng * DEG
-  return {
-    e: [Math.cos(l), 0, -Math.sin(l)],
-    n: [-Math.sin(p) * Math.sin(l), Math.cos(p), -Math.sin(p) * Math.cos(l)],
-    d: [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)],
+  const cp = Math.cos(p)
+  const sp = Math.sin(p)
+  const cl = Math.cos(l)
+  const sl = Math.sin(l)
+  cachedBasisLat = lat
+  cachedBasisLng = lng
+  cachedBasis = {
+    e: [cl, 0, -sl],
+    n: [-sp * sl, cp, -sp * cl],
+    d: [cp * sl, sp, cp * cl],
   }
+  return cachedBasis
 }
 
 /**
@@ -85,13 +98,18 @@ export function globeProject(cam: GlobeCamera, lat: number, lng: number): { x: n
   const { e, n, d } = basis(cam.lat, cam.lng)
   const p = lat * DEG
   const l = lng * DEG
-  const v: Vec3 = [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]
-  const gx = v[0] * e[0] + v[1] * e[1] + v[2] * e[2]
-  const gy = -(v[0] * n[0] + v[1] * n[1] + v[2] * n[2])
-  const z = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]
+  const cp = Math.cos(p)
+  const vx = cp * Math.sin(l)
+  const vy = Math.sin(p)
+  const vz = cp * Math.cos(l)
+  const gx = vx * e[0] + vz * e[2]
+  const gy = -(vx * n[0] + vy * n[1] + vz * n[2])
+  const z = vx * d[0] + vy * d[1] + vz * d[2]
   const b = -cam.bearing * DEG
-  const x = gx * Math.cos(b) - gy * Math.sin(b)
-  const y = gx * Math.sin(b) + gy * Math.cos(b)
+  const cb = Math.cos(b)
+  const sb = Math.sin(b)
+  const x = gx * cb - gy * sb
+  const y = gx * sb + gy * cb
   return { x: cam.cx + x * cam.radius, y: cam.cy + y * cam.radius, z }
 }
 
@@ -104,20 +122,25 @@ export function globeUnproject(cam: GlobeCamera, x: number, y: number, rim: numb
   const sx = (x - cam.cx) / cam.radius
   const sy = (y - cam.cy) / cam.radius
   const b = cam.bearing * DEG
-  const gx = sx * Math.cos(b) - sy * Math.sin(b)
-  const gy = sx * Math.sin(b) + sy * Math.cos(b)
+  const cb = Math.cos(b)
+  const sb = Math.sin(b)
+  const gx = sx * cb - sy * sb
+  const gy = sx * sb + sy * cb
   let px = gx
   let py = -gy
-  const r = Math.hypot(px, py)
+  const r = Math.sqrt(px * px + py * py)
   if (r > rim) {
-    px *= rim / r
-    py *= rim / r
+    const inv = rim / r
+    px *= inv
+    py *= inv
   }
   const pz = Math.sqrt(Math.max(0, 1 - px * px - py * py))
   const { e, n, d } = basis(cam.lat, cam.lng)
-  const w = [0, 1, 2].map(i => px * e[i] + py * n[i] + pz * d[i])
-  const lat = Math.asin(Math.max(-1, Math.min(1, w[1]))) / DEG
-  let lng = Math.atan2(w[0], w[2]) / DEG
+  const wx = px * e[0] + py * n[0] + pz * d[0]
+  const wy = px * e[1] + py * n[1] + pz * d[1]
+  const wz = px * e[2] + py * n[2] + pz * d[2]
+  const lat = Math.asin(Math.max(-1, Math.min(1, wy))) / DEG
+  let lng = Math.atan2(wx, wz) / DEG
   lng = cam.lng + ((((lng - cam.lng + 180) % 360) + 360) % 360) - 180
   return { lat, lng, onGlobe: r <= 1 }
 }
@@ -418,7 +441,11 @@ export class GlobeView {
 
     const w = maxX - minX
     const h = maxY - minY
-    const limit = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+    let limit = (this as any)._maxTexSize as number | undefined
+    if (limit === undefined) {
+      limit = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096)
+      ;(this as any)._maxTexSize = limit
+    }
     const scale = Math.min(Math.min(2, globalThis.devicePixelRatio || 1), limit / w, limit / h)
     const atlas = this._atlas
     atlas.width = Math.max(1, Math.ceil(w * scale))
@@ -481,7 +508,12 @@ export class GlobeView {
     gl.uniform4f(u.u_window, win.x, win.y, win.w, win.h)
     const dark = this._map._container.classList.contains('tsmap-dark')
     const fog = this._map._fog ?? {}
-    const ground = this._color(getComputedStyle(this._map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
+    let ground = (this as any)._groundDark === dark ? (this as any)._groundColor as [number, number, number] | undefined : undefined
+    if (!ground) {
+      ground = this._color(getComputedStyle(this._map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
+      ;(this as any)._groundDark = dark
+      ;(this as any)._groundColor = ground
+    }
     const space = this._color(fog['space-color'], dark ? '#0b0f17' : '#dde5ee')
     const halo = this._color(fog['high-color'] ?? fog.color, dark ? '#3a4d6b' : '#ffffff')
     gl.uniform4f(u.u_ground, ground[0], ground[1], ground[2], 1)

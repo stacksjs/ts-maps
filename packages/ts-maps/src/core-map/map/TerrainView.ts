@@ -929,7 +929,12 @@ export class TerrainView {
     const side = grid.side
     const n = side - 1
     const scale = 2 ** c.z
-    const heights = new Float32Array(side * side)
+    const neededHeights = side * side
+    let heights = (this as any)._patchHeights as Float32Array | undefined
+    if (!heights || heights.length !== neededHeights) {
+      heights = new Float32Array(neededHeights)
+      ;(this as any)._patchHeights = heights
+    }
     let min = Infinity
     let max = -Infinity
     for (let j = 0; j < side; j++) {
@@ -945,7 +950,11 @@ export class TerrainView {
         max = Math.max(max, metres)
       }
     }
-    const data = new Float32Array(grid.vertexCount)
+    let data = (this as any)._patchData as Float32Array | undefined
+    if (!data || data.length !== grid.vertexCount) {
+      data = new Float32Array(grid.vertexCount)
+      ;(this as any)._patchData = data
+    }
     for (let v = 0; v < grid.vertexCount; v++)
       data[v] = heights[grid.heightIndex[v]!]!
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
@@ -985,7 +994,11 @@ export class TerrainView {
 
   /** The flat map's own picture of every loaded tile, into `_image`. */
   _drawFlat(gl: WebGLRenderingContext, layers: TileHost[], frame: Frame, rect: { x: number, y: number, w: number, h: number }, ratio: number): boolean {
-    const limit = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+    let limit = (this as any)._maxTexSize as number | undefined
+    if (limit === undefined) {
+      limit = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096)
+      ;(this as any)._maxTexSize = limit
+    }
     const scale = Math.min(ratio, limit / rect.w, limit / rect.h)
     const w = Math.max(1, Math.round(rect.w * scale))
     const h = Math.max(1, Math.round(rect.h * scale))
@@ -1165,7 +1178,12 @@ export class TerrainView {
     gl.useProgram(this._depthProgram)
     gl.uniform1f(this._depthUniforms.u_far, far)
     this._drawPatches(gl, this._depthUniforms, frame, patches, near, far)
-    const data = new Uint8Array(w * h * 4)
+    const neededBytes = w * h * 4
+    let data = (this as any)._depthBuf as Uint8Array | undefined
+    if (!data || data.length !== neededBytes) {
+      data = new Uint8Array(neededBytes)
+      ;(this as any)._depthBuf = data
+    }
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     this._depth = { frame, patches, w, h, far, data }
@@ -1250,7 +1268,12 @@ export class TerrainView {
     gl.bindTexture(gl.TEXTURE_2D, this._image)
 
     const dark = map._container.classList.contains('tsmap-dark')
-    const ground = this._color(getComputedStyle(map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
+    let ground = (this as any)._groundDark === dark ? (this as any)._groundColor as [number, number, number] | undefined : undefined
+    if (!ground) {
+      ground = this._color(getComputedStyle(map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
+      ;(this as any)._groundDark = dark
+      ;(this as any)._groundColor = ground
+    }
     gl.uniform3f(u.u_ground, ground[0], ground[1], ground[2])
     // The sky's haze, where the flat map has it (`_updateAtmosphereOverlay`).
     const horizon = H / 2 - map._horizonDistance()

@@ -174,7 +174,7 @@ export function buildBuildingMesh(buildings: BuildingFootprint[], tileSize: numb
           const q = ring[(i + 1) % ring.length]!
           const dx = q.x - p.x
           const dy = q.y - p.y
-          const length = Math.hypot(dx, dy)
+          const length = Math.sqrt(dx * dx + dy * dy)
           if (length === 0 || outside(p, q))
             continue
           const nx = Math.round((dy / length) * flip)
@@ -397,20 +397,29 @@ export function buildingMatrix(camera: BuildingCamera, scale: number, origin: [n
   const tx = (2 * camera.pos[0]) / W
   const ty = (-2 * camera.pos[1]) / H
 
-  // Clip rows.
-  const row = (a: number, c: number, d: number, e: number): [number, number, number, number] => [a, c, d, e]
-  const wRow = row(-zx, -zy, -zz, -zw)
-  const xRow = row(xx * px + wRow[0] * tx, xy * px + wRow[1] * tx, xz * px + wRow[2] * tx, xw * px + wRow[3] * tx)
-  const yRow = row(yx * py + wRow[0] * ty, yy * py + wRow[1] * ty, yz * py + wRow[2] * ty, yw * py + wRow[3] * ty)
-  const zRow = row(zx * A, zy * A, zz * A, zw * A + B)
-
-  // Column-major for WebGL.
-  return new Float32Array([
-    xRow[0], yRow[0], zRow[0], wRow[0],
-    xRow[1], yRow[1], zRow[1], wRow[1],
-    xRow[2], yRow[2], zRow[2], wRow[2],
-    xRow[3], yRow[3], zRow[3], wRow[3],
-  ])
+  // Clip rows written directly into column-major Float32Array(16) (zero temp arrays).
+  const w0 = -zx
+  const w1 = -zy
+  const w2 = -zz
+  const w3 = -zw
+  const out = new Float32Array(16)
+  out[0] = xx * px + w0 * tx
+  out[1] = yx * py + w0 * ty
+  out[2] = zx * A
+  out[3] = w0
+  out[4] = xy * px + w1 * tx
+  out[5] = yy * py + w1 * ty
+  out[6] = zy * A
+  out[7] = w1
+  out[8] = xz * px + w2 * tx
+  out[9] = yz * py + w2 * ty
+  out[10] = zz * A
+  out[11] = w2
+  out[12] = xw * px + w3 * tx
+  out[13] = yw * py + w3 * ty
+  out[14] = zw * A + B
+  out[15] = w3
+  return out
 }
 
 const VERTEX = `
@@ -592,24 +601,46 @@ export class BuildingOverlay {
     gl.disable(gl.CULL_FACE)
     gl.uniform2f(p.u_light, options.light[0], options.light[1])
 
+    // Enable attribute arrays once per frame instead of twice per draw call.
+    gl.enableVertexAttribArray(p.a_pos)
+    gl.enableVertexAttribArray(p.a_normal)
+    gl.enableVertexAttribArray(p.a_t)
+    gl.enableVertexAttribArray(p.a_color)
+
     const stride = BUILDING_STRIDE
+    let lastHeightScale = Number.NaN
+    let lastOpacity = Number.NaN
+    let lastFog0 = Number.NaN
+    let lastFog1 = Number.NaN
+    let lastGradient = Number.NaN
+
     const bind = (draw: BuildingDraw): number => {
       const buffer = this._buffer(draw)
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-      gl.enableVertexAttribArray(p.a_pos)
       gl.vertexAttribPointer(p.a_pos, 3, gl.FLOAT, false, stride, 0)
-      gl.enableVertexAttribArray(p.a_normal)
       gl.vertexAttribPointer(p.a_normal, 2, gl.BYTE, true, stride, 12)
-      gl.enableVertexAttribArray(p.a_t)
       gl.vertexAttribPointer(p.a_t, 1, gl.UNSIGNED_BYTE, true, stride, 14)
-      gl.enableVertexAttribArray(p.a_color)
       gl.vertexAttribPointer(p.a_color, 4, gl.UNSIGNED_BYTE, true, stride, 16)
       gl.uniformMatrix4fv(p.u_matrix, false, draw.matrix)
-      gl.uniform1f(p.u_heightScale, draw.heightScale)
-      gl.uniform1f(p.u_opacity, draw.opacity)
+      if (draw.heightScale !== lastHeightScale) {
+        gl.uniform1f(p.u_heightScale, draw.heightScale)
+        lastHeightScale = draw.heightScale
+      }
+      if (draw.opacity !== lastOpacity) {
+        gl.uniform1f(p.u_opacity, draw.opacity)
+        lastOpacity = draw.opacity
+      }
       const fog = draw.fog ?? options.fog
-      gl.uniform2f(p.u_fog, fog[0], fog[1])
-      gl.uniform1f(p.u_gradient, draw.gradient === false ? 0 : 1)
+      if (fog[0] !== lastFog0 || fog[1] !== lastFog1) {
+        gl.uniform2f(p.u_fog, fog[0], fog[1])
+        lastFog0 = fog[0]
+        lastFog1 = fog[1]
+      }
+      const grad = draw.gradient === false ? 0 : 1
+      if (grad !== lastGradient) {
+        gl.uniform1f(p.u_gradient, grad)
+        lastGradient = grad
+      }
       return draw.mesh.count
     }
 
