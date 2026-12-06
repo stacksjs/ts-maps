@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.18...v0.5.19)
+
+## ✨ Features
+
+- **mapshq**: narrow suggest and search by result type ([cc9e011](https://github.com/stacksjs/ts-maps/commit/cc9e011)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.17...v0.5.18)
 
 ## ✨ Features
