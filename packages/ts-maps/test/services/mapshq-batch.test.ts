@@ -139,7 +139,7 @@ describe('MapsHQBatchGeocoder', () => {
     const batch = new MapsHQBatchGeocoder({ apiKey: KEY, baseUrl: API, fetch: api.fetch })
     const { id } = await batch.submit(
       ['1 Main St', { line: ' 2 Main St ', city: 'Springfield', postalCode: '62701', country: 'US' }],
-      { countries: ['US'], language: 'en', webhookUrl: 'https://example.test/hook' },
+      { countries: ['US'], language: 'en' },
     )
     expect(id).toBe('job-1')
     const post = api.seen[0]
@@ -151,8 +151,9 @@ describe('MapsHQBatchGeocoder', () => {
       rows: [{ q: '1 Main St' }, { line: '2 Main St', city: 'Springfield', postalCode: '62701', country: 'US' }],
       countries: ['us'],
       language: 'en',
-      webhook_url: 'https://example.test/hook',
     })
+    // MapsHQ refuses a callback URL: completion reaches the team's registered webhook endpoints.
+    expect(api.jobs.get('job-1')!.body).not.toHaveProperty('webhook_url')
   })
 
   it('submits a fixture job, polls it to completion and iterates results in input order', async () => {

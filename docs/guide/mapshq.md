@@ -147,13 +147,13 @@ for await (const row of batch.results(id)) {
 }
 ```
 
-- `submit(rows, { countries, language, webhookUrl, signal })` takes free-form strings or the structured fields address verification takes, and answers `{ id }`. Keep the id to come back to the job later, from another process if you like.
+- `submit(rows, { countries, language, signal })` takes free-form strings or the structured fields address verification takes, and answers `{ id }`. Keep the id to come back to the job later, from another process if you like.
 - `status(id)` answers `{ state, total, processed, jobs }`, `state` being `queued`, `running`, `completed` or `failed`.
 - `wait(id, { intervalMs, maxIntervalMs, onProgress, signal })` polls until the job completes, backing off from one second to thirty, and rejects with `MapsHQBatchFailedError` if it fails.
 - `results(id, { signal })` streams the result file as it downloads, one row at a time and in input order. A row is `{ index, input, status, result, error? }`: `matched` with a `GeocodingResult`, `unmatched` with `null`, or `failed` with the reason in `error`. A failed row does not stop the others.
 - `cancel(id)` stops and deletes the job.
 
-A job holds up to 100,000 rows (`MAPSHQ_BATCH_MAX_ROWS`). A larger input is split into several jobs for you; the id then names them all, and `status`, `wait`, `results` and `cancel` treat them as one, with `index` counting across the whole input. If MapsHQ refuses one part, the parts already accepted are cancelled before the error reaches you. With `webhookUrl`, MapsHQ calls it as each job finishes. Aborting the signal stops polling or the download at once. Each row counts as one request. The result file is downloaded straight from the link MapsHQ gives; the key is never sent to it.
+A job holds up to 100,000 rows (`MAPSHQ_BATCH_MAX_ROWS`). A larger input is split into several jobs for you; the id then names them all, and `status`, `wait`, `results` and `cancel` treat them as one, with `index` counting across the whole input. If MapsHQ refuses one part, the parts already accepted are cancelled before the error reaches you. To hear when a job ends without polling, register a webhook endpoint for `batch.completed` and `batch.failed` in the MapsHQ dashboard (or with `POST /api/webhooks`): MapsHQ signs and retries those deliveries, and takes no per-job callback URL. Aborting the signal stops polling or the download at once. Each row counts as one request. The result file is downloaded straight from the link MapsHQ gives; the key is never sent to it.
 
 ## Errors and fallbacks
 

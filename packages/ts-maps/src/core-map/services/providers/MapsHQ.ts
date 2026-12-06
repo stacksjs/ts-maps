@@ -421,7 +421,7 @@ export class MapsHQAddressVerifier implements AddressVerificationProvider {
 // Batch geocoding
 //
 // MapsHQ ADR 0004 and its OpenAPI skeleton plan:
-//   POST   /v1/batch          { rows, countries?, language?, webhook_url? } -> 202 BatchJob
+//   POST   /v1/batch          { rows, countries?, language? } -> 202 BatchJob
 //   GET    /v1/batch/{id}     -> BatchJob { id, status, rows, processed, result_url }
 //   GET    /v1/batch/{id}/results  (M142) the result file, when `result_url` is absent
 //   DELETE /v1/batch/{id}     (M142) cancel and delete
@@ -430,6 +430,10 @@ export class MapsHQAddressVerifier implements AddressVerificationProvider {
 // rows go in one job. The result file is newline-delimited JSON, one line per
 // row: `{ row, status: 'matched' | 'unmatched' | 'failed', result, reason?,
 // input? }`, `row` the 0-based position in the job's rows.
+//
+// MapsHQ calls no per-job URL back: a `webhook_url` is refused with 400. A
+// job's end reaches the team's registered webhook endpoints as `batch.completed`
+// or `batch.failed` (dashboard, or `POST /api/webhooks`), signed and retried.
 //
 // Inputs over the row limit are split into several jobs. The id `submit`
 // answers then joins the job ids with commas, in input order, so it stays one
@@ -455,8 +459,6 @@ export interface MapsHQBatchSubmitOptions {
   countries?: string[]
   /** BCP 47 language for result labels. */
   language?: string
-  /** Called by MapsHQ when a job finishes. A split input calls it once per job. */
-  webhookUrl?: string
   signal?: AbortSignal
 }
 
@@ -629,8 +631,6 @@ export class MapsHQBatchGeocoder {
       options.countries = opts.countries.map(c => c.toLowerCase())
     if (opts.language)
       options.language = opts.language
-    if (opts.webhookUrl)
-      options.webhook_url = opts.webhookUrl
     const ids: string[] = []
     try {
       for (let start = 0; start < rows.length; start += this.maxRowsPerJob) {
