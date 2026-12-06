@@ -1,7 +1,7 @@
 import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import type { PropType, Ref } from 'vue'
 import { Map as MapInstance } from 'ts-maps'
-import { defineComponent, h, onBeforeUnmount, onMounted, provide, shallowRef, watch } from 'vue'
+import { defineComponent, getCurrentInstance, h, onBeforeUnmount, onMounted, provide, shallowRef, watch } from 'vue'
 import { mapKey } from './provideKey'
 
 type MapEventName
@@ -45,6 +45,17 @@ type MapEventName
 /** A style, by value: its URL, or its JSON. */
 function styleKey(style: unknown): string {
   return typeof style === 'string' ? style : JSON.stringify(style)
+}
+
+/** True when the parent vnode attached a listener for `eventName` (e.g. `@click` / `onStyle-load`). */
+function hasVnodeListener(vnodeProps: Record<string, unknown> | null | undefined, eventName: string): boolean {
+  if (!vnodeProps)
+    return false
+  const cap = `on${eventName[0]!.toUpperCase()}${eventName.slice(1)}`
+  if (cap in vnodeProps)
+    return true
+  const camel = cap.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+  return camel !== cap && camel in vnodeProps
 }
 
 const FORWARDED_EVENTS: readonly MapEventName[] = [
@@ -124,6 +135,7 @@ export const Map = defineComponent({
     const containerRef = shallowRef<HTMLDivElement | null>(null)
     provide(mapKey, mapRef)
 
+    const currentInstance = getCurrentInstance()
     const bindings: { event: string, handler: (e: any) => void }[] = []
 
     onMounted(() => {
@@ -159,7 +171,12 @@ export const Map = defineComponent({
       mapRef.value = instance
       emit('load-map', instance)
 
+      // Subscribe only to map events the parent actually listens to, avoiding
+      // 30+ idle closure subscriptions firing on every frame of pan/zoom.
+      const vnodeProps = currentInstance?.vnode.props as Record<string, unknown> | null | undefined
       for (const name of FORWARDED_EVENTS) {
+        if (vnodeProps && !hasVnodeListener(vnodeProps, name))
+          continue
         const handler = (e: any): void => {
           emit(name, e)
         }
@@ -168,18 +185,23 @@ export const Map = defineComponent({
       }
       // The map fires `load` from its constructor, before the listener above
       // existed: a map already loaded says so now.
-      if ((instance as any)._loaded)
+      if ((instance as any)._loaded && (!vnodeProps || hasVnodeListener(vnodeProps, 'load')))
         queueMicrotask(() => emit('load', { type: 'load', target: instance }))
-      const styleLoadHandler = (e: any): void => {
-        emit('style-load', e)
+      if (!vnodeProps || hasVnodeListener(vnodeProps, 'style-load')) {
+        const styleLoadHandler = (e: any): void => {
+          emit('style-load', e)
+        }
+        instance.on('style.load', styleLoadHandler)
+        bindings.push({ event: 'style.load', handler: styleLoadHandler })
       }
-      instance.on('style.load', styleLoadHandler)
-      bindings.push({ event: 'style.load', handler: styleLoadHandler })
     })
 
     // Camera and style are followed by value: a parent that renders the
     // same center (a new array each time) or an inline style object again
-    // mustn't undo a pan or set the style a second time.
+    // mustn't undo a pan or set the style a second time. Reference-guarding
+    // `props.style` avoids re-stringifying a 50 KB style JSON when unchanged.
+    let lastStyleRef: unknown
+    let lastStyleKey: string | undefined
     watch(
       () => [props.center?.[0], props.center?.[1], props.zoom] as const,
       () => {
@@ -191,7 +213,19 @@ export const Map = defineComponent({
     )
 
     watch(
-      () => (props.style === undefined ? undefined : styleKey(props.style)),
+      () => {
+        const s = props.style
+        if (s === undefined) {
+          lastStyleRef = undefined
+          lastStyleKey = undefined
+          return undefined
+        }
+        if (s === lastStyleRef)
+          return lastStyleKey
+        lastStyleRef = s
+        lastStyleKey = styleKey(s)
+        return lastStyleKey
+      },
       (key, previous) => {
         const m = mapRef.value
         if (!m || key === undefined || key === previous)
