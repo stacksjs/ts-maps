@@ -35,11 +35,11 @@ export const Marker = defineComponent({
     )
 
     watch(
-      () => props.position,
-      (pos) => {
-        if (!marker || !pos)
+      () => [props.position?.[0], props.position?.[1]] as const,
+      ([lat, lng]) => {
+        if (!marker || lat === undefined || lng === undefined)
           return
-        (marker as unknown as { setLatLng: (p: [number, number]) => void }).setLatLng(pos)
+        (marker as unknown as { setLatLng: (p: [number, number]) => void }).setLatLng([lat, lng])
       },
     )
 

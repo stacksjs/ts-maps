@@ -44,11 +44,11 @@ export const Popup = defineComponent({
     )
 
     watch(
-      () => props.position,
-      (pos) => {
-        if (!popup || !pos)
+      () => [props.position?.[0], props.position?.[1]] as const,
+      ([lat, lng]) => {
+        if (!popup || lat === undefined || lng === undefined)
           return
-        (popup as unknown as { setLatLng: (p: [number, number]) => void }).setLatLng(pos)
+        (popup as unknown as { setLatLng: (p: [number, number]) => void }).setLatLng([lat, lng])
       },
     )
 

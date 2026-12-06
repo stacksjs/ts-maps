@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useMapOptional } from './useMap'
 
 // eslint-disable-next-line no-unused-vars
@@ -6,16 +6,21 @@ export type MapEventHandler = (e: any) => void
 
 /**
  * Subscribe to a `Map` event for the lifetime of the calling component.
- * The handler is re-bound when `event` or `handler` identity changes.
+ * Uses a ref for `handler` so inline callbacks do not unsubscribe and
+ * resubscribe on every parent render.
  */
 export function useMapEvent(event: string, handler: MapEventHandler): void {
   const map = useMapOptional()
+  const handlerRef = useRef(handler)
+  handlerRef.current = handler
+
   useEffect(() => {
     if (!map)
       return
-    map.on(event, handler)
+    const listener: MapEventHandler = e => handlerRef.current(e)
+    map.on(event, listener)
     return () => {
-      map.off(event, handler)
+      map.off(event, listener)
     }
-  }, [map, event, handler])
+  }, [map, event])
 }

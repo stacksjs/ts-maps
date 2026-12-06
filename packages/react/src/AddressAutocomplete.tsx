@@ -57,23 +57,48 @@ function AddressAutocompleteImpl(props: AddressAutocompleteProps, ref: Forwarded
   latest.current = props
   useImperativeHandle(ref, () => inputRef.current as HTMLInputElement, [])
 
+  const mountedRef = useRef(false)
+
   useEffect(() => {
     if (!inputRef.current)
       return
     const ac = new AddressAutocompleteInstance(inputRef.current, optionsOf(latest.current))
     const stop = ac.listen((type, e) => (latest.current as any)[ADDRESS_AUTOCOMPLETE_EVENTS[type]]?.(e))
     instance.current = ac
+    mountedRef.current = true
     return () => {
       stop()
       ac.destroy()
       instance.current = null
+      mountedRef.current = false
     }
   }, [])
 
-  // Every prop is followed; the core does nothing for one that has not changed.
+  // Sync only when autocomplete option props actually change (skipping
+  // renders caused solely by parent state or inline event callbacks).
   useEffect(() => {
+    if (!mountedRef.current)
+      return
     instance.current?.sync(optionsOf(props))
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    props.provider,
+    props.value,
+    props.limit,
+    props.debounce,
+    props.minLength,
+    props.proximity,
+    props.language,
+    props.countries,
+    props.bbox,
+    props.types,
+    props.placeholder,
+    props.disabled,
+    props.name,
+    props.autofill,
+    props.noResultsText,
+    props.errorText,
+  ])
 
   return createElement('input', { ref: inputRef, type: 'text', id: props.id, className: props.className, style: props.style })
 }

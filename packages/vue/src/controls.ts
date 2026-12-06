@@ -30,6 +30,23 @@ type ControlFactory = (options?: any) => { addTo: (map: any) => unknown, remove:
  * once, when they build their DOM. So is a new `locale`, the language of the
  * zoom, navigation, locate and fullscreen controls' titles.
  */
+function shallowEqual(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
+  if (a === b)
+    return true
+  if (!a || !b)
+    return false
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length)
+    return false
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i]!
+    if (!Object.prototype.hasOwnProperty.call(b, k) || !Object.is(a[k], b[k]))
+      return false
+  }
+  return true
+}
+
 function createControlComponent(factory: ControlFactory, name: string) {
   return defineComponent({
     name,
@@ -42,6 +59,7 @@ function createControlComponent(factory: ControlFactory, name: string) {
     setup(props) {
       const mapRef = useMap()
       let instance: ReturnType<ControlFactory> | null = null
+      let lastOptions: Record<string, unknown> | undefined
 
       const detach = (): void => {
         instance?.remove()
@@ -52,6 +70,7 @@ function createControlComponent(factory: ControlFactory, name: string) {
         if (!map)
           return
         detach()
+        lastOptions = props.options ? { ...props.options } : undefined
         instance = factory({
           ...(props.position ? { position: props.position } : {}),
           ...(props.locale ? { locale: props.locale } : {}),
@@ -60,15 +79,21 @@ function createControlComponent(factory: ControlFactory, name: string) {
         instance.addTo(map)
       }
 
-      // Separate watchers rather than one over a combined source, because only
-      // `options` may be traversed deeply. A deep watch whose source list
-      // includes the map would walk the entire map object graph — every pane,
-      // layer and DOM node it holds — on each check.
+      // Track top-level option entries without a deep graph walk (which would
+      // traverse nested provider instances and rebuild controls on fresh
+      // inline object literals with identical values).
       const stops = [
         watch(mapRef, map => attach(map), { immediate: true }),
         watch(() => props.position, () => attach(mapRef.value)),
         watch(() => props.locale, () => attach(mapRef.value)),
-        watch(() => props.options, () => attach(mapRef.value), { deep: true }),
+        watch(
+          () => props.options ? Object.entries(props.options) : undefined,
+          () => {
+            if (shallowEqual(lastOptions, props.options))
+              return
+            attach(mapRef.value)
+          },
+        ),
       ]
 
       onBeforeUnmount(() => {

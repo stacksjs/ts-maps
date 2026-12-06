@@ -169,14 +169,16 @@ export function buildGazetteer(db: Database, sources: GeoNamesSources, opts: Bui
       const regionCode = admin1 && admin1 !== '00' ? admin1 : null
       const alternates = f[3] ? f[3].replaceAll(',', ' ') : ''
       const rank = ++count
+      const canonName = canonicalName(name)
+      const canonAscii = ascii === name ? canonName : canonicalName(ascii)
 
       insertPlace.run(
         rank,
         id,
         name,
         ascii,
-        canonicalName(name),
-        canonicalName(ascii),
+        canonName,
+        canonAscii,
         regionCode ? regions.get(`${country}.${regionCode}`) ?? null : null,
         regionCode,
         country,
@@ -235,6 +237,52 @@ export function buildGazetteerFile(path: string, sources: GeoNamesSources, opts:
 
 /** Lowercase, strip accents, and reduce everything else to single spaces. */
 export function normalizePlaceText(text: string): string {
+  const len = text.length
+  if (len === 0)
+    return ''
+
+  // Pure-ASCII fast path: returns `text` unchanged when already normalized,
+  // or folds ASCII in a single pass without NFKD + Unicode regex overhead.
+  let isAscii = true
+  let alreadyNormalized = true
+  let prevSpace = true
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i)
+    if (c >= 0x80) {
+      isAscii = false
+      break
+    }
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      prevSpace = false
+    }
+    else if (c === 32 && !prevSpace) {
+      prevSpace = true
+    }
+    else {
+      alreadyNormalized = false
+    }
+  }
+  if (isAscii) {
+    if (alreadyNormalized && !prevSpace)
+      return text
+    let out = ''
+    let space = true
+    for (let i = 0; i < len; i++) {
+      let c = text.charCodeAt(i)
+      if (c >= 65 && c <= 90)
+        c += 32
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+        out += String.fromCharCode(c)
+        space = false
+      }
+      else if (!space) {
+        out += ' '
+        space = true
+      }
+    }
+    return space ? out.slice(0, -1) : out
+  }
+
   return text
     .normalize('NFKD')
     .replace(/\p{M}+/gu, '')
@@ -426,9 +474,21 @@ export class Gazetteer implements GeocoderProvider {
       return []
     }
 
+    const normCache = qualifiers.length > 0 ? new Map<string, string>() : null
+    const cachedNorm = (raw: string | null): string => {
+      if (!raw)
+        return ''
+      let hit = normCache!.get(raw)
+      if (hit === undefined) {
+        hit = normalizePlaceText(raw)
+        normCache!.set(raw, hit)
+      }
+      return hit
+    }
+
     const scored = rows.map((row) => {
       const name = row.canonical_name ?? canonicalName(row.name)
-      const ascii = row.canonical_ascii ?? canonicalName(row.ascii)
+      const ascii = row.canonical_ascii ?? (row.ascii === row.name ? name : canonicalName(row.ascii))
       let score = Math.log10(row.population + 1)
 
       if (name === primary || ascii === primary) {
@@ -444,8 +504,25 @@ export class Gazetteer implements GeocoderProvider {
           score -= 3 // matched only through an alternate name, some of them odd
       }
 
-      for (const q of qualifiers)
-        score += qualifierMatches(q, row) ? 4 : -4
+      if (qualifiers.length > 0) {
+        const countryLower = row.country.toLowerCase()
+        const regionCodeLower = row.region_code ? row.region_code.toLowerCase() : null
+        let regionNorm: string | undefined
+        let countryNorm: string | undefined
+        for (let qi = 0; qi < qualifiers.length; qi++) {
+          const q = qualifiers[qi]!
+          let matched = q === countryLower || COUNTRY_ALIASES[q] === row.country || (regionCodeLower !== null && q === regionCodeLower)
+          if (!matched) {
+            if (regionNorm === undefined) {
+              regionNorm = cachedNorm(row.region)
+              countryNorm = cachedNorm(row.country_name)
+            }
+            matched = q === regionNorm || q === countryNorm
+              || (q.length >= 3 && (regionNorm.startsWith(q) || countryNorm!.startsWith(q)))
+          }
+          score += matched ? 4 : -4
+        }
+      }
 
       let distanceKm: number | undefined
       if (opts.proximity) {
@@ -528,21 +605,6 @@ function wordsStartWith(words: readonly string[], token: string): boolean {
       return true
   }
   return false
-}
-
-function qualifierMatches(qualifier: string, row: PlaceRow): boolean {
-  if (qualifier === row.country.toLowerCase())
-    return true
-  if (COUNTRY_ALIASES[qualifier] === row.country)
-    return true
-  if (row.region_code && qualifier === row.region_code.toLowerCase())
-    return true
-  const region = row.region ? normalizePlaceText(row.region) : ''
-  const country = row.country_name ? normalizePlaceText(row.country_name) : ''
-  if (qualifier === region || qualifier === country)
-    return true
-  // "calif", "united" — a typed-out prefix of a longer name.
-  return qualifier.length >= 3 && (region.startsWith(qualifier) || country.startsWith(qualifier))
 }
 
 function toResult(row: PlaceRow, extra: { relevance?: number, distanceKm?: number }): GeocodingResult {
