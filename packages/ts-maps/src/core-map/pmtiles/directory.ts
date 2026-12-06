@@ -43,8 +43,23 @@ export interface Entry {
   runLength: number
 }
 
-/** Decode an (already decompressed) directory. */
-export function decodeDirectory(bytes: Uint8Array): Entry[] {
+/**
+ * Structure-of-Arrays representation of a decoded PMTiles directory.
+ *
+ * Uses 24 bytes per entry in contiguous typed arrays instead of ~90 bytes of
+ * JS objects + HeapNumbers, cutting Worker/server RAM by ~4x and eliminating
+ * per-entry GC scanning on large planet archives.
+ */
+export interface CompactDirectory {
+  readonly count: number
+  readonly tileIds: Float64Array
+  readonly offsets: Float64Array
+  readonly lengths: Uint32Array
+  readonly runLengths: Uint32Array
+}
+
+/** Decode an (already decompressed) directory into compact typed arrays. */
+export function decodeCompactDirectory(bytes: Uint8Array): CompactDirectory {
   const pbf = new Pbf(bytes)
   const read = (): number => {
     if (pbf.pos >= bytes.length)
@@ -68,25 +83,40 @@ export function decodeDirectory(bytes: Uint8Array): Entry[] {
   if (count * 4 > bytes.length)
     throw new RangeError(`PMTiles: directory claims ${count} entries in ${bytes.length} bytes`)
 
-  const entries: Entry[] = Array.from({ length: count })
+  const tileIds = new Float64Array(count)
+  const offsets = new Float64Array(count)
+  const lengths = new Uint32Array(count)
+  const runLengths = new Uint32Array(count)
+
   let lastId = 0
   for (let i = 0; i < count; i++) {
     lastId += read()
-    entries[i] = { tileId: lastId, offset: 0, length: 0, runLength: 1 }
+    tileIds[i] = lastId
   }
   for (let i = 0; i < count; i++)
-    entries[i]!.runLength = read()
+    runLengths[i] = read()
   for (let i = 0; i < count; i++)
-    entries[i]!.length = read()
+    lengths[i] = read()
   for (let i = 0; i < count; i++) {
     const value = read()
-    const entry = entries[i]!
-    if (value === 0 && i > 0) {
-      const prev = entries[i - 1]!
-      entry.offset = prev.offset + prev.length
-    }
-    else {
-      entry.offset = value - 1
+    if (value === 0 && i > 0)
+      offsets[i] = offsets[i - 1]! + lengths[i - 1]!
+    else
+      offsets[i] = value - 1
+  }
+  return { count, tileIds, offsets, lengths, runLengths }
+}
+
+/** Decode an (already decompressed) directory. */
+export function decodeDirectory(bytes: Uint8Array): Entry[] {
+  const compact = decodeCompactDirectory(bytes)
+  const entries: Entry[] = Array.from({ length: compact.count })
+  for (let i = 0; i < compact.count; i++) {
+    entries[i] = {
+      tileId: compact.tileIds[i]!,
+      offset: compact.offsets[i]!,
+      length: compact.lengths[i]!,
+      runLength: compact.runLengths[i]!,
     }
   }
   return entries
@@ -124,6 +154,30 @@ export function encodeDirectory(entries: readonly Entry[]): Uint8Array {
  * extends to the next entry, so it is the only leaf that can hold the
  * target), or the target falls in a gap — an empty tile.
  */
+/** Binary-search a `CompactDirectory` for `tileId`. */
+export function findTileInCompactDirectory(dir: CompactDirectory, tileId: number): Entry | undefined {
+  const { tileIds, offsets, lengths, runLengths } = dir
+  let lo = 0
+  let hi = dir.count - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const midId = tileIds[mid]!
+    if (tileId > midId)
+      lo = mid + 1
+    else if (tileId < midId)
+      hi = mid - 1
+    else
+      return { tileId: midId, offset: offsets[mid]!, length: lengths[mid]!, runLength: runLengths[mid]! }
+  }
+  if (hi >= 0) {
+    const runLength = runLengths[hi]!
+    const entryId = tileIds[hi]!
+    if (runLength === 0 || tileId - entryId < runLength)
+      return { tileId: entryId, offset: offsets[hi]!, length: lengths[hi]!, runLength }
+  }
+  return undefined
+}
+
 export function findTile(entries: readonly Entry[], tileId: number): Entry | undefined {
   let lo = 0
   let hi = entries.length - 1

@@ -12,8 +12,8 @@
 
 export { compressionName, defaultDecompress, gzip, isGzipped } from './compression'
 export type { Decompressor } from './compression'
-export { decodeDirectory, encodeDirectory, findTile } from './directory'
-export type { Entry } from './directory'
+export { decodeCompactDirectory, decodeDirectory, encodeDirectory, findTile, findTileInCompactDirectory } from './directory'
+export type { CompactDirectory, Entry } from './directory'
 export {
   Compression,
   parseHeader,
@@ -27,7 +27,7 @@ export {
 } from './header'
 export type { CompressionCode, PMTilesHeader, TileTypeCode } from './header'
 export { PMTiles } from './PMTiles'
-export type { PMTilesOptions, PMTilesTile } from './PMTiles'
+export type { PMTilesOptions, PMTilesTile, PMTilesTileLocation } from './PMTiles'
 export {
   clearPMTilesArchives,
   getPMTilesArchive,

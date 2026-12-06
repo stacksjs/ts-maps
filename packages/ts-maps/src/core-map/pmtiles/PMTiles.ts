@@ -25,11 +25,11 @@
 // would — a request for a tile the *old* directory says does not exist.
 
 import type { Decompressor } from './compression'
-import type { Entry } from './directory'
+import type { CompactDirectory, Entry } from './directory'
 import type { CompressionCode, PMTilesHeader } from './header'
 import type { RangeResponse, Source } from './sources'
 import { defaultDecompress } from './compression'
-import { decodeDirectory, findTile } from './directory'
+import { decodeCompactDirectory, findTileInCompactDirectory } from './directory'
 import { parseHeader, PMTILES_HEADER_LENGTH, PMTILES_ROOT_FETCH_LENGTH, PMTilesFormatError } from './header'
 import { FetchSource, PMTilesChangedError } from './sources'
 import { zxyToTileId } from './tileid'
@@ -56,22 +56,38 @@ export interface PMTilesTile {
   offset: number
 }
 
+/** Byte location of a tile inside the archive, resolved from directories alone. */
+export interface PMTilesTileLocation {
+  tileId: number
+  /** Absolute byte offset of the tile in the archive. */
+  offset: number
+  /** Stored byte length of the tile in the archive. */
+  length: number
+  compression: CompressionCode
+  /** Archive fingerprint (`getVersion()`) this location came from. */
+  version: string
+  /** Source ETag at the time the header was read, if any. */
+  etag?: string
+}
+
 /** Everything learned from the first 16 KiB. */
 interface Opened {
   header: PMTilesHeader
-  root: Entry[]
+  root: CompactDirectory
   etag?: string
   /** Short hash of header + root directory + source etag. */
   version: string
 }
+
+const TEXT_ENCODER = new TextEncoder()
+const TEXT_DECODER = new TextDecoder()
 
 // The spec caps directory depth (root → leaf → leaf → leaf); anything deeper
 // is a corrupt archive looping on itself.
 const MAX_DEPTH = 4
 
 async function shortHash(parts: Array<Uint8Array | string | undefined>): Promise<string> {
-  const encoder = new TextEncoder()
-  const chunks = parts.map(p => p === undefined ? new Uint8Array(0) : typeof p === 'string' ? encoder.encode(p) : p)
+  const chunks = parts.map(p => p === undefined ? new Uint8Array(0) : typeof p === 'string' ? TEXT_ENCODER.encode(p) : p)
   const total = chunks.reduce((n, c) => n + c.length, 0)
   const joined = new Uint8Array(total)
   let at = 0
@@ -101,7 +117,7 @@ export class PMTiles {
   // Keyed by archive version + absolute byte offset, so a leaf read on behalf
   // of an old build can never be served to a lookup against the new one. Map
   // iteration order doubles as LRU order.
-  private readonly directories = new Map<string, Promise<Entry[]>>()
+  private readonly directories = new Map<string, Promise<CompactDirectory>>()
 
   constructor(source: Source | string, options: PMTilesOptions = {}) {
     this.source = typeof source === 'string' ? new FetchSource(source) : source
@@ -141,6 +157,45 @@ export class PMTiles {
       return this.loadMetadata()
     })
     return this.metadata
+  }
+
+  /**
+   * Resolve a tile's byte range from the directory tree without reading tile
+   * bytes. Lets HTTP servers answer `304 Not Modified` and passthrough `HEAD`
+   * with zero tile I/O.
+   */
+  async locateTile(z: number, x: number, y: number): Promise<PMTilesTileLocation | undefined> {
+    const tileId = zxyToTileId(z, x, y)
+    const opened = this.open()
+    try {
+      return await this.resolveLocation(await opened, tileId)
+    }
+    catch (error) {
+      if (!(error instanceof PMTilesChangedError))
+        throw error
+      if (this.opened === opened)
+        this.clearCache()
+      return this.resolveLocation(await this.open(), tileId)
+    }
+  }
+
+  /**
+   * Fetch the stored bytes for a location returned by `locateTile()`.
+   * Retries once against a freshly opened archive if the source changed.
+   */
+  async readLocatedTile(location: PMTilesTileLocation, signal?: AbortSignal): Promise<PMTilesTile | undefined> {
+    const opened = this.opened
+    try {
+      const { data } = await this.read(location.offset, location.length, location.etag, signal)
+      return { data, compression: location.compression, tileId: location.tileId, offset: location.offset }
+    }
+    catch (error) {
+      if (!(error instanceof PMTilesChangedError))
+        throw error
+      if (this.opened === opened)
+        this.clearCache()
+      return this.readTile(await this.open(), location.tileId, signal)
+    }
   }
 
   /**
@@ -192,14 +247,17 @@ export class PMTiles {
   async* entries(): AsyncGenerator<Entry> {
     const opened = await this.open()
     const { header } = opened
-    const walk = async function* (this: PMTiles, entries: Entry[], depth: number): AsyncGenerator<Entry> {
+    const walk = async function* (this: PMTiles, dir: CompactDirectory, depth: number): AsyncGenerator<Entry> {
       if (depth >= MAX_DEPTH)
         throw new PMTilesFormatError(`PMTiles: directory nesting deeper than ${MAX_DEPTH} levels in ${this.source.getKey()}`)
-      for (const entry of entries) {
-        if (entry.runLength > 0)
-          yield { ...entry, offset: header.tileDataOffset + entry.offset }
+      for (let i = 0; i < dir.count; i++) {
+        const runLength = dir.runLengths[i]!
+        const offset = dir.offsets[i]!
+        const length = dir.lengths[i]!
+        if (runLength > 0)
+          yield { tileId: dir.tileIds[i]!, offset: header.tileDataOffset + offset, length, runLength }
         else
-          yield* walk.call(this, await this.leaf(opened, header.leafDirectoryOffset + entry.offset, entry.length), depth + 1)
+          yield* walk.call(this, await this.leaf(opened, header.leafDirectoryOffset + offset, length), depth + 1)
       }
     }
     yield* walk.call(this, opened.root, 0)
@@ -254,7 +312,7 @@ export class PMTiles {
       // Out of spec (root must sit in the first 16 KiB), but cheap to tolerate.
       rootBytes = (await this.read(header.rootDirectoryOffset, header.rootDirectoryLength, first.etag)).data
     }
-    const root = decodeDirectory(await this.decompress(rootBytes, header.internalCompression))
+    const root = decodeCompactDirectory(await this.decompress(rootBytes, header.internalCompression))
     const version = await shortHash([bytes.subarray(0, PMTILES_HEADER_LENGTH), rootBytes, first.etag])
     return { header, root, etag: first.etag, version }
   }
@@ -271,14 +329,14 @@ export class PMTiles {
     if (header.metadataLength === 0)
       return {}
     const { data } = await this.read(header.metadataOffset, header.metadataLength, etag)
-    const text = new TextDecoder().decode(await this.decompress(data, header.internalCompression))
+    const text = TEXT_DECODER.decode(await this.decompress(data, header.internalCompression))
     const parsed = JSON.parse(text) as unknown
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new PMTilesFormatError('PMTiles: metadata is not a JSON object')
     return parsed as Record<string, unknown>
   }
 
-  private leaf(opened: Opened, offset: number, length: number): Promise<Entry[]> {
+  private leaf(opened: Opened, offset: number, length: number): Promise<CompactDirectory> {
     const key = `${opened.version}:${offset}`
     const cached = this.directories.get(key)
     if (cached) {
@@ -289,7 +347,7 @@ export class PMTiles {
     }
     const loading = (async () => {
       const { data } = await this.read(offset, length, opened.etag)
-      return decodeDirectory(await this.decompress(data, opened.header.internalCompression))
+      return decodeCompactDirectory(await this.decompress(data, opened.header.internalCompression))
     })()
     // Only forget it if it is still ours: a clear + refetch may have replaced it.
     loading.catch(() => {
@@ -302,21 +360,34 @@ export class PMTiles {
     return loading
   }
 
-  private async readTile(opened: Opened, tileId: number, signal?: AbortSignal): Promise<PMTilesTile | undefined> {
+  private async resolveLocation(opened: Opened, tileId: number): Promise<PMTilesTileLocation | undefined> {
     const { header } = opened
-    let entries = opened.root
+    let dir = opened.root
 
     for (let depth = 0; depth < MAX_DEPTH; depth++) {
-      const entry = findTile(entries, tileId)
+      const entry = findTileInCompactDirectory(dir, tileId)
       if (!entry)
         return undefined
       if (entry.runLength > 0) {
-        const offset = header.tileDataOffset + entry.offset
-        const { data } = await this.read(offset, entry.length, opened.etag, signal)
-        return { data, compression: header.tileCompression, tileId, offset }
+        return {
+          tileId,
+          offset: header.tileDataOffset + entry.offset,
+          length: entry.length,
+          compression: header.tileCompression,
+          version: opened.version,
+          etag: opened.etag,
+        }
       }
-      entries = await this.leaf(opened, header.leafDirectoryOffset + entry.offset, entry.length)
+      dir = await this.leaf(opened, header.leafDirectoryOffset + entry.offset, entry.length)
     }
     throw new PMTilesFormatError(`PMTiles: directory nesting deeper than ${MAX_DEPTH} levels in ${this.source.getKey()}`)
+  }
+
+  private async readTile(opened: Opened, tileId: number, signal?: AbortSignal): Promise<PMTilesTile | undefined> {
+    const location = await this.resolveLocation(opened, tileId)
+    if (!location)
+      return undefined
+    const { data } = await this.read(location.offset, location.length, location.etag, signal)
+    return { data, compression: location.compression, tileId, offset: location.offset }
   }
 }

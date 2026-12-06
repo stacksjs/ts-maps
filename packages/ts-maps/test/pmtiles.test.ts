@@ -4,10 +4,12 @@ import { VectorTile } from '../src/core-map/mvt'
 import {
   BytesSource,
   Compression,
+  decodeCompactDirectory,
   decodeDirectory,
   encodeDirectory,
   FetchSource,
   findTile,
+  findTileInCompactDirectory,
   parseHeader,
   PMTiles,
   PMTilesChangedError,
@@ -271,6 +273,35 @@ describe('PMTiles reader + writer', () => {
     fail = false
     expect((await archive.getHeader()).maxZoom).toBe(0)
   })
+
+  test('decodeCompactDirectory and locateTile resolve ranges without reading tile bytes', async () => {
+    const entries: Entry[] = [
+      { tileId: 10, offset: 5_000_000_000, length: 120, runLength: 3 },
+      { tileId: 20, offset: 5_000_000_120, length: 64, runLength: 0 },
+    ]
+    const compact = decodeCompactDirectory(encodeDirectory(entries))
+    expect(compact.count).toBe(2)
+    expect(findTileInCompactDirectory(compact, 12)).toEqual(entries[0])
+    expect(findTileInCompactDirectory(compact, 15)).toBeUndefined()
+    expect(findTileInCompactDirectory(compact, 25)).toEqual(entries[1])
+
+    const bytes = await writePMTiles(pyramid(2), { tileType: TileType.Mvt })
+    let reads = 0
+    const archive = new PMTiles({
+      getKey: () => 'counting',
+      getBytes: async (offset, length) => {
+        reads++
+        return { data: bytes.subarray(offset, offset + length) }
+      },
+    })
+    const located = await archive.locateTile(2, 1, 1)
+    expect(located).toBeDefined()
+    expect(reads).toBe(1) // only the root fetch — tile bytes were not read
+    const tile = await archive.readLocatedTile(located!)
+    expect(tile?.offset).toBe(located!.offset)
+    expect(tile?.data.length).toBe(located!.length)
+    expect(reads).toBe(2)
+  })
 })
 
 describe('FetchSource', () => {
@@ -299,7 +330,11 @@ describe('FetchSource', () => {
 
   test('copes with a host that ignores Range', async () => {
     const state = { bytes: await writePMTiles(pyramid(1), { tileType: TileType.Mvt }), etag: '"v1"', ignoreRange: true }
-    const archive = new PMTiles(new FetchSource('https://static.example/a.pmtiles', { fetch: host(state).fetch }))
+    const source = new FetchSource('https://static.example/a.pmtiles', { fetch: host(state).fetch })
+    const slice = await source.getBytes(0, 16)
+    expect(slice.data.byteLength).toBe(16)
+    expect(slice.data.buffer.byteLength).toBe(16) // must not pin the whole archive buffer
+    const archive = new PMTiles(source)
     expect(tileName((await archive.getTileData(1, 1, 0))!)).toBe('1/1/0')
   })
 

@@ -127,7 +127,8 @@ export class FetchSource implements Source {
         throw new Error(`PMTiles: ${this.url} ignores HTTP Range requests; serve it from a host that supports them`)
       }
       const whole = new Uint8Array(await response.arrayBuffer())
-      return { data: whole.subarray(offset, offset + length), etag: responseEtag }
+      // Copy just the requested slice so a small range doesn't pin a 64 MiB ArrayBuffer.
+      return { data: whole.slice(offset, offset + length), etag: responseEtag }
     }
 
     await response.body?.cancel()
