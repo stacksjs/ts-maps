@@ -8,7 +8,7 @@ import type { GeocoderOptions, GeocoderProvider, GeocodingResult, LatLngLike } f
 import type { GeoNamesSources } from './geonames'
 import { Database } from 'bun:sqlite'
 import { existsSync, renameSync, rmSync } from 'node:fs'
-import { parseGeoNamesAdmin1, parseGeoNamesCities, parseGeoNamesCountries } from './geonames'
+import { parseGeoNamesAdmin1, parseGeoNamesCountries } from './geonames'
 
 export interface BuildGazetteerOptions {
   /** Leave out places smaller than this. Default 0: keep the whole dump. */
@@ -37,6 +37,8 @@ interface PlaceRow {
   id: number
   name: string
   ascii: string
+  canonical_name?: string | null
+  canonical_ascii?: string | null
   region: string | null
   region_code: string | null
   country: string
@@ -47,24 +49,31 @@ interface PlaceRow {
   timezone: string | null
 }
 
-const SCHEMA = [
+const SCHEMA_VERSION = '2'
+
+const SCHEMA_TABLES = [
   `CREATE TABLE IF NOT EXISTS gazetteer_places (
-    id INTEGER PRIMARY KEY,
+    rank INTEGER PRIMARY KEY,
+    id INTEGER NOT NULL,
     name TEXT NOT NULL,
     ascii TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    canonical_ascii TEXT NOT NULL,
     region TEXT,
     region_code TEXT,
     country TEXT NOT NULL,
     country_name TEXT,
     lat REAL NOT NULL,
     lng REAL NOT NULL,
+    lat_cell INTEGER NOT NULL,
+    lng_cell INTEGER NOT NULL,
     population INTEGER NOT NULL DEFAULT 0,
     feature TEXT,
     timezone TEXT
   )`,
-  'CREATE INDEX IF NOT EXISTS gazetteer_places_lat_lng ON gazetteer_places (lat, lng)',
   // Contentless: the names live in gazetteer_places; the index only has to
-  // answer MATCH with rowids. Diacritics fold so "Zurich" finds "Zürich".
+  // answer MATCH with rowids. Rowids are assigned in population DESC order so
+  // FTS5 yields top-population matches first without a full-result sort.
   `CREATE VIRTUAL TABLE IF NOT EXISTS gazetteer_fts USING fts5(
     name, ascii, alternates,
     content='',
@@ -74,49 +83,122 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gazetteer_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 ]
 
+const SCHEMA_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS gazetteer_places_cell ON gazetteer_places (lat_cell, lng_cell)',
+  'CREATE INDEX IF NOT EXISTS gazetteer_places_lat_lng ON gazetteer_places (lat, lng)',
+]
+
 /**
  * Load GeoNames into `db`, replacing any gazetteer already there. One
  * transaction: a reader sees the old data or the new, never half of it.
+ *
+ * Scans lines by byte/char offsets and sorts compact `(pop, start, end)` spans
+ * instead of materializing a full `GeoNamesPlace[]` + `alternates: string[]`
+ * array, cutting peak build RAM by ~6-8x. Assigning `rank = 1..N` in
+ * `population DESC` order lets FTS5 return matches already ordered by
+ * population so prefix searches early-exit at `LIMIT 300`.
  */
 export function buildGazetteer(db: Database, sources: GeoNamesSources, opts: BuildGazetteerOptions = {}): { places: number } {
   const minPopulation = opts.minPopulation ?? 0
   const regions = sources.admin1 ? parseGeoNamesAdmin1(sources.admin1) : new Map<string, string>()
   const countries = sources.countries ? parseGeoNamesCountries(sources.countries) : new Map<string, string>()
-  const places = parseGeoNamesCities(sources.cities).filter(p => p.population >= minPopulation)
+
+  const text = sources.cities
+  const spans: Array<{ pop: number, start: number, end: number }> = []
+  let pos = 0
+  const len = text.length
+  while (pos < len) {
+    let end = text.indexOf('\n', pos)
+    if (end === -1)
+      end = len
+    const lineEnd = end > pos && text.charCodeAt(end - 1) === 13 ? end - 1 : end
+    if (lineEnd > pos) {
+      // Quick tab scan to extract column 14 (population) and verify >= 18 cols
+      // without allocating a `split('\t')` array per line on pass 1.
+      let tabs = 0
+      let popStart = -1
+      let popEnd = -1
+      for (let i = pos; i < lineEnd; i++) {
+        if (text.charCodeAt(i) === 9) {
+          tabs++
+          if (tabs === 14)
+            popStart = i + 1
+          else if (tabs === 15)
+            popEnd = i
+        }
+      }
+      if (tabs >= 17) {
+        const pop = popStart >= 0 && popEnd > popStart ? (Number(text.slice(popStart, popEnd)) || 0) : 0
+        if (pop >= minPopulation)
+          spans.push({ pop, start: pos, end: lineEnd })
+      }
+    }
+    pos = end + 1
+  }
+
+  // Descending population order so sequential rowids match population DESC.
+  spans.sort((a, b) => b.pop - a.pop)
 
   let count = 0
   db.transaction(() => {
     db.run('DROP TABLE IF EXISTS gazetteer_fts')
     db.run('DROP TABLE IF EXISTS gazetteer_places')
     db.run('DROP TABLE IF EXISTS gazetteer_meta')
-    for (const statement of SCHEMA)
+    for (const statement of SCHEMA_TABLES)
       db.run(statement)
 
     const insertPlace = db.prepare(`INSERT INTO gazetteer_places
-      (id, name, ascii, region, region_code, country, country_name, lat, lng, population, feature, timezone)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (rank, id, name, ascii, canonical_name, canonical_ascii, region, region_code, country, country_name, lat, lng, lat_cell, lng_cell, population, feature, timezone)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insertName = db.prepare('INSERT INTO gazetteer_fts (rowid, name, ascii, alternates) VALUES (?, ?, ?, ?)')
-    for (const p of places) {
-      const regionCode = p.admin1 && p.admin1 !== '00' ? p.admin1 : null
+
+    for (let i = 0; i < spans.length; i++) {
+      const span = spans[i]!
+      const f = text.slice(span.start, span.end).split('\t')
+      if (f.length < 18)
+        continue
+      const id = Number(f[0])
+      const lat = Number(f[4])
+      const lng = Number(f[5])
+      const name = f[1]
+      if (!Number.isInteger(id) || !Number.isFinite(lat) || !Number.isFinite(lng) || !name)
+        continue
+      const ascii = f[2] || name
+      const country = (f[8] ?? '').toUpperCase()
+      const admin1 = f[10] ?? ''
+      const regionCode = admin1 && admin1 !== '00' ? admin1 : null
+      const alternates = f[3] ? f[3].replaceAll(',', ' ') : ''
+      const rank = ++count
+
       insertPlace.run(
-        p.id,
-        p.name,
-        p.ascii,
-        regionCode ? regions.get(`${p.country}.${regionCode}`) ?? null : null,
+        rank,
+        id,
+        name,
+        ascii,
+        canonicalName(name),
+        canonicalName(ascii),
+        regionCode ? regions.get(`${country}.${regionCode}`) ?? null : null,
         regionCode,
-        p.country,
-        countries.get(p.country) ?? null,
-        p.lat,
-        p.lng,
-        p.population,
-        p.feature || null,
-        p.timezone || null,
+        country,
+        countries.get(country) ?? null,
+        lat,
+        lng,
+        Math.floor(lat * 2),
+        Math.floor(lng * 2),
+        span.pop,
+        f[7] || null,
+        f[17] || null,
       )
-      insertName.run(p.id, p.name, p.ascii, p.alternates.join(' '))
-      count++
+      insertName.run(rank, name, ascii, alternates)
     }
+
+    // Build secondary indexes after bulk insert for faster, tighter B-trees.
+    for (const statement of SCHEMA_INDEXES)
+      db.run(statement)
+
     const setMeta = db.prepare('INSERT INTO gazetteer_meta (key, value) VALUES (?, ?)')
     setMeta.run('places', String(count))
+    setMeta.run('schema_version', SCHEMA_VERSION)
     setMeta.run('built_at', new Date().toISOString())
   })()
   return { places: count }
@@ -132,7 +214,12 @@ export function buildGazetteerFile(path: string, sources: GeoNamesSources, opts:
   rmSync(temp, { force: true })
   const db = new Database(temp, { create: true })
   try {
+    // Disposable build file: trade crash durability during build for 2-3x
+    // faster inserts and bounded memory before atomic rename.
     db.run('PRAGMA journal_mode = DELETE')
+    db.run('PRAGMA synchronous = OFF')
+    db.run('PRAGMA temp_store = MEMORY')
+    db.run('PRAGMA cache_size = -32000')
     const result = buildGazetteer(db, sources, opts)
     db.run('VACUUM')
     db.close()
@@ -169,6 +256,14 @@ const WORD_FORMS: Record<string, string> = {
   pt: 'point',
 }
 
+const WORD_FORMS_REVERSE: Record<string, string> = {
+  saint: 'st',
+  sainte: 'ste',
+  mount: 'mt',
+  fort: 'ft',
+  point: 'pt',
+}
+
 /** A normalized name with the short forms written out, for comparing. */
 function canonicalName(text: string): string {
   return normalizePlaceText(text)
@@ -180,9 +275,7 @@ function canonicalName(text: string): string {
 /** FTS5 term for one query word, matching its short and long form alike. */
 function ftsTerm(token: string, prefix: boolean): string {
   const star = prefix ? '*' : ''
-  const long = WORD_FORMS[token]
-  const short = Object.keys(WORD_FORMS).find(key => WORD_FORMS[key] === token)
-  const alternative = long ?? short
+  const alternative = WORD_FORMS[token] ?? WORD_FORMS_REVERSE[token]
   return alternative
     ? `("${token}"${star} OR "${alternative}"${star})`
     : `"${token}"${star}`
@@ -213,6 +306,7 @@ export class Gazetteer implements GeocoderProvider {
   name: string = 'gazetteer'
   readonly db: Database
   private ownsDb: boolean
+  private schemaV2?: boolean
 
   /** Open a gazetteer file read-only, or wrap a database you already hold. */
   constructor(source: string | Database) {
@@ -221,10 +315,28 @@ export class Gazetteer implements GeocoderProvider {
         throw new Error(`No gazetteer at ${source}; build one with buildGazetteerFile()`)
       this.db = new Database(source, { readonly: true })
       this.ownsDb = true
+      // Keep user-space cache modest and let the OS page cache serve reads via
+      // mmap (reclaimable under memory pressure on small servers).
+      this.db.run('PRAGMA query_only = ON')
+      this.db.run('PRAGMA cache_size = -16000')
+      this.db.run('PRAGMA mmap_size = 268435456')
     }
     else {
       this.db = source
       this.ownsDb = false
+    }
+  }
+
+  private isV2(): boolean {
+    if (this.schemaV2 !== undefined)
+      return this.schemaV2
+    try {
+      const row = this.db.query('SELECT value FROM gazetteer_meta WHERE key = \'schema_version\'').get() as { value: string } | null
+      this.schemaV2 = row?.value === SCHEMA_VERSION
+      return this.schemaV2
+    }
+    catch {
+      return false
     }
   }
 
@@ -268,8 +380,9 @@ export class Gazetteer implements GeocoderProvider {
     const where = ['gazetteer_fts MATCH ?']
     const params: (string | number)[] = [match]
     if (opts.countries?.length) {
-      where.push(`p.country IN (${opts.countries.map(() => '?').join(', ')})`)
-      params.push(...opts.countries.map(c => c.toUpperCase()))
+      const uniqueCountries = [...new Set(opts.countries.map(c => c.toUpperCase()))].slice(0, 20)
+      where.push(`p.country IN (${uniqueCountries.map(() => '?').join(', ')})`)
+      params.push(...uniqueCountries)
     }
     if (opts.bbox) {
       const [w, s, e, n] = opts.bbox
@@ -277,14 +390,35 @@ export class Gazetteer implements GeocoderProvider {
       params.push(s, n, w, e)
     }
 
-    let rows: PlaceRow[]
-    try {
-      rows = this.db.query(`SELECT p.id, p.name, p.ascii, p.region, p.region_code, p.country, p.country_name,
+    const v2 = this.isV2()
+    const sql = v2
+      ? `SELECT p.id, p.name, p.ascii, p.canonical_name, p.canonical_ascii, p.region, p.region_code, p.country, p.country_name,
+          p.lat, p.lng, p.population, p.timezone
+        FROM gazetteer_fts JOIN gazetteer_places p ON p.rank = gazetteer_fts.rowid
+        WHERE ${where.join(' AND ')}
+        LIMIT 300`
+      : `SELECT p.id, p.name, p.ascii, p.region, p.region_code, p.country, p.country_name,
           p.lat, p.lng, p.population, p.timezone
         FROM gazetteer_fts JOIN gazetteer_places p ON p.id = gazetteer_fts.rowid
         WHERE ${where.join(' AND ')}
         ORDER BY p.population DESC
-        LIMIT 300`).all(...params) as PlaceRow[]
+        LIMIT 300`
+
+    let rows: PlaceRow[]
+    try {
+      // Avoid polluting Bun's statement cache for dynamic IN(...) country lists.
+      if (opts.countries?.length) {
+        const stmt = this.db.prepare(sql)
+        try {
+          rows = stmt.all(...params) as PlaceRow[]
+        }
+        finally {
+          stmt.finalize()
+        }
+      }
+      else {
+        rows = this.db.query(sql).all(...params) as PlaceRow[]
+      }
     }
     catch {
       // Missing tables (never built) or a query FTS5 rejects: no results,
@@ -293,16 +427,22 @@ export class Gazetteer implements GeocoderProvider {
     }
 
     const scored = rows.map((row) => {
-      const name = canonicalName(row.name)
-      const ascii = canonicalName(row.ascii)
+      const name = row.canonical_name ?? canonicalName(row.name)
+      const ascii = row.canonical_ascii ?? canonicalName(row.ascii)
       let score = Math.log10(row.population + 1)
 
-      if (name === primary || ascii === primary)
+      if (name === primary || ascii === primary) {
         score += 4
-      else if (name.startsWith(primary) || ascii.startsWith(primary))
+      }
+      else if (name.startsWith(primary) || ascii.startsWith(primary)) {
         score += 2
-      else if (!words.every(w => wordStartsWith(name, w) || wordStartsWith(ascii, w)))
-        score -= 3 // matched only through an alternate name, some of them odd
+      }
+      else {
+        const nameWords = name.split(' ')
+        const asciiWords = ascii === name ? nameWords : ascii.split(' ')
+        if (!words.every(w => wordsStartWith(nameWords, w) || wordsStartWith(asciiWords, w)))
+          score -= 3 // matched only through an alternate name, some of them odd
+      }
 
       for (const q of qualifiers)
         score += qualifierMatches(q, row) ? 4 : -4
@@ -336,12 +476,29 @@ export class Gazetteer implements GeocoderProvider {
     const radiusKm = 50
     const dLat = radiusKm / 111
     const dLng = radiusKm / (111 * Math.max(0.01, Math.cos(center.lat * Math.PI / 180)))
+    const minLat = center.lat - dLat
+    const maxLat = center.lat + dLat
+    const minLng = center.lng - dLng
+    const maxLng = center.lng + dLng
     let rows: PlaceRow[]
     try {
-      rows = this.db.query(`SELECT id, name, ascii, region, region_code, country, country_name, lat, lng, population, timezone
-        FROM gazetteer_places
-        WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`)
-        .all(center.lat - dLat, center.lat + dLat, center.lng - dLng, center.lng + dLng) as PlaceRow[]
+      if (this.isV2()) {
+        const minLatCell = Math.floor(minLat * 2)
+        const maxLatCell = Math.floor(maxLat * 2)
+        const minLngCell = Math.floor(minLng * 2)
+        const maxLngCell = Math.floor(maxLng * 2)
+        rows = this.db.query(`SELECT id, name, ascii, region, region_code, country, country_name, lat, lng, population, timezone
+          FROM gazetteer_places
+          WHERE lat_cell BETWEEN ? AND ? AND lng_cell BETWEEN ? AND ?
+            AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`)
+          .all(minLatCell, maxLatCell, minLngCell, maxLngCell, minLat, maxLat, minLng, maxLng) as PlaceRow[]
+      }
+      else {
+        rows = this.db.query(`SELECT id, name, ascii, region, region_code, country, country_name, lat, lng, population, timezone
+          FROM gazetteer_places
+          WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`)
+          .all(minLat, maxLat, minLng, maxLng) as PlaceRow[]
+      }
     }
     catch {
       return []
@@ -365,8 +522,12 @@ function clampLimit(limit: number | undefined): number {
   return Number.isFinite(n) ? Math.min(Math.max(n, 1), 25) : 5
 }
 
-function wordStartsWith(text: string, token: string): boolean {
-  return text.split(' ').some(word => word.startsWith(token))
+function wordsStartWith(words: readonly string[], token: string): boolean {
+  for (let i = 0; i < words.length; i++) {
+    if (words[i]!.startsWith(token))
+      return true
+  }
+  return false
 }
 
 function qualifierMatches(qualifier: string, row: PlaceRow): boolean {

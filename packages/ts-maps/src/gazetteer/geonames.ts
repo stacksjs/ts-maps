@@ -51,6 +51,7 @@ export interface DownloadGeoNamesOptions {
 }
 
 const DEFAULT_BASE_URL = 'https://download.geonames.org/export/dump'
+const TEXT_DECODER = new TextDecoder()
 
 /** Fetch a populated-places dump plus the admin1 and country name tables. */
 export async function downloadGeoNames(opts: DownloadGeoNamesOptions = {}): Promise<GeoNamesSources> {
@@ -70,11 +71,10 @@ export async function downloadGeoNames(opts: DownloadGeoNamesOptions = {}): Prom
     fetchBytes('admin1CodesASCII.txt'),
     fetchBytes('countryInfo.txt'),
   ])
-  const decoder = new TextDecoder()
   return {
-    cities: decoder.decode(readZipEntry(zip, `${dataset}.txt`)),
-    admin1: decoder.decode(admin1),
-    countries: decoder.decode(countries),
+    cities: TEXT_DECODER.decode(readZipEntry(zip, `${dataset}.txt`)),
+    admin1: TEXT_DECODER.decode(admin1),
+    countries: TEXT_DECODER.decode(countries),
   }
 }
 
@@ -156,7 +156,6 @@ export function readZipEntry(zip: Uint8Array, name: string): Uint8Array {
 
   const entries = u16(eocd + 10)
   let at = u32(eocd + 16)
-  const decoder = new TextDecoder()
   for (let i = 0; i < entries; i++) {
     if (u32(at) !== 0x02014B50)
       throw new Error('Corrupt zip central directory')
@@ -166,7 +165,7 @@ export function readZipEntry(zip: Uint8Array, name: string): Uint8Array {
     const extraLength = u16(at + 30)
     const commentLength = u16(at + 32)
     const localOffset = u32(at + 42)
-    const entryName = decoder.decode(zip.subarray(at + 46, at + 46 + nameLength))
+    const entryName = TEXT_DECODER.decode(zip.subarray(at + 46, at + 46 + nameLength))
     if (entryName === name) {
       if (u32(localOffset) !== 0x04034B50)
         throw new Error('Corrupt zip local header')
@@ -174,8 +173,10 @@ export function readZipEntry(zip: Uint8Array, name: string): Uint8Array {
       const data = zip.subarray(start, start + compressedSize)
       if (method === 0)
         return data
-      if (method === 8)
-        return new Uint8Array(inflateRawSync(data))
+      if (method === 8) {
+        const inflated = inflateRawSync(data)
+        return new Uint8Array(inflated.buffer, inflated.byteOffset, inflated.byteLength)
+      }
       throw new Error(`Unsupported zip compression method ${method}`)
     }
     at += 46 + nameLength + extraLength + commentLength
