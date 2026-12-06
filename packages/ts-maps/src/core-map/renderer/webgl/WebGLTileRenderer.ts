@@ -104,11 +104,19 @@ export class WebGLTileRenderer {
   _fillExtrusion: FillExtrusionProgram | null
   _sky: SkyProgram | null
   _buffers: WebGLBuffer[]
+  _scratchVbo: WebGLBuffer | null
+  _scratchIbo: WebGLBuffer | null
+  _unitQuadVbo: WebGLBuffer | null
+  _activeProgram: WebGLProgram | null
 
   constructor(canvas: HTMLCanvasElement) {
     this.ctx = new GLContext(canvas)
     this._projection = new Float32Array(16)
     this._buffers = []
+    this._scratchVbo = null
+    this._scratchIbo = null
+    this._unitQuadVbo = null
+    this._activeProgram = null
 
     // Default projection: identity. Callers should overwrite via
     // `setProjectionMatrix` before drawing.
@@ -148,9 +156,56 @@ export class WebGLTileRenderer {
         gl.deleteProgram(this._sky.program)
     }
     this._buffers.length = 0
+    this._scratchVbo = null
+    this._scratchIbo = null
+    this._unitQuadVbo = null
+    this._activeProgram = null
     this._fillExtrusion = null
     this._sky = null
     this.ctx.dispose()
+  }
+
+  private _useProgram(program: WebGLProgram): void {
+    if (this._activeProgram !== program) {
+      this.ctx.gl.useProgram(program)
+      this._activeProgram = program
+    }
+  }
+
+  private _uploadScratchVbo(data: Float32Array): WebGLBuffer {
+    const gl = this.ctx.gl
+    let buf = this._scratchVbo
+    if (!buf) {
+      buf = gl.createBuffer()!
+      this._scratchVbo = buf
+      this._buffers.push(buf)
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW ?? gl.STATIC_DRAW)
+    return buf
+  }
+
+  private _getUnitQuadVbo(): WebGLBuffer {
+    let buf = this._unitQuadVbo
+    if (!buf) {
+      buf = this.ctx.createBuffer(UNIT_QUAD_VERTS)
+      this._unitQuadVbo = buf
+      this._buffers.push(buf)
+    }
+    return buf
+  }
+
+  private _uploadScratchIbo(indices: Uint32Array): WebGLBuffer {
+    const gl = this.ctx.gl
+    let buf = this._scratchIbo
+    if (!buf) {
+      buf = gl.createBuffer()!
+      this._scratchIbo = buf
+      this._buffers.push(buf)
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW ?? gl.STATIC_DRAW)
+    return buf
   }
 
   // -------------------------------------------------------------------------
@@ -164,21 +219,17 @@ export class WebGLTileRenderer {
     const gl = this.ctx.gl
     const prog = this._fill
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     if (prog.u_matrix)
       gl.uniformMatrix4fv(prog.u_matrix, false, this._projection)
     if (prog.u_color)
       gl.uniform4f(prog.u_color, color[0], color[1], color[2], color[3])
 
-    const buf = this.ctx.createBuffer(triangles)
-    this._buffers.push(buf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    this._uploadScratchVbo(triangles)
     gl.enableVertexAttribArray(prog.a_position)
     gl.vertexAttribPointer(prog.a_position, 2, gl.FLOAT, false, 0, 0)
 
     gl.drawArrays(gl.TRIANGLES, 0, triangles.length / 2)
-
-    this._disposeBuffer(buf)
   }
 
   drawLine(linestrip: Float32Array, options: LineOptions): void {
@@ -192,7 +243,7 @@ export class WebGLTileRenderer {
     const gl = this.ctx.gl
     const prog = this._line
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     if (prog.u_matrix)
       gl.uniformMatrix4fv(prog.u_matrix, false, this._projection)
     if (prog.u_color)
@@ -200,9 +251,7 @@ export class WebGLTileRenderer {
     if (prog.u_width)
       gl.uniform1f(prog.u_width, options.width)
 
-    const buf = this.ctx.createBuffer(verts)
-    this._buffers.push(buf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    this._uploadScratchVbo(verts)
 
     // Stride: 5 float32 per vertex = 2 (pos) + 2 (normal) + 1 (progress).
     const stride = 5 * 4
@@ -214,8 +263,6 @@ export class WebGLTileRenderer {
     gl.vertexAttribPointer(prog.a_progress, 1, gl.FLOAT, false, stride, 16)
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, verts.length / 5)
-
-    this._disposeBuffer(buf)
   }
 
   drawCircles(centers: Float32Array, options: CircleOptions): void {
@@ -225,7 +272,7 @@ export class WebGLTileRenderer {
     const gl = this.ctx.gl
     const prog = this._circle
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     if (prog.u_matrix)
       gl.uniformMatrix4fv(prog.u_matrix, false, this._projection)
     if (prog.u_color)
@@ -381,22 +428,10 @@ export class WebGLTileRenderer {
     if (prog.u_horizon_blend)
       gl.uniform1f(prog.u_horizon_blend, horizonBlend)
 
-    const quad = new Float32Array([
-      -1, -1,
-      1, -1,
-      -1, 1,
-      -1, 1,
-      1, -1,
-      1, 1,
-    ])
-    const buf = this.ctx.createBuffer(quad)
-    this._buffers.push(buf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._getUnitQuadVbo())
     gl.enableVertexAttribArray(prog.a_position)
     gl.vertexAttribPointer(prog.a_position, 2, gl.FLOAT, false, 0, 0)
     gl.drawArrays(gl.TRIANGLES, 0, 6)
-
-    this._disposeBuffer(buf)
   }
 
   // ---------------------------------------------------------------------
@@ -419,7 +454,7 @@ export class WebGLTileRenderer {
     const prog = this._fillExtrusion ?? (this._fillExtrusion = this._buildFillExtrusionProgram())
     const gl = this.ctx.gl
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     const proj = projectionMatrix ?? this._projection
     if (prog.u_matrix)
       gl.uniformMatrix4fv(prog.u_matrix, false, proj)
@@ -428,9 +463,7 @@ export class WebGLTileRenderer {
     if (prog.u_opacity)
       gl.uniform1f(prog.u_opacity, opacity)
 
-    const vbo = this.ctx.createBuffer(positions)
-    this._buffers.push(vbo)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
+    this._uploadScratchVbo(positions)
 
     const stride = 6 * 4
     gl.enableVertexAttribArray(prog.a_position)
@@ -438,15 +471,11 @@ export class WebGLTileRenderer {
     gl.enableVertexAttribArray(prog.a_normal)
     gl.vertexAttribPointer(prog.a_normal, 3, gl.FLOAT, false, stride, 12)
 
-    const ibo = gl.createBuffer()!
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+    this._uploadScratchIbo(indices)
 
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0)
 
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null)
-    gl.deleteBuffer(ibo)
-    this._disposeBuffer(vbo)
 
     return indices.length
   }
@@ -454,25 +483,12 @@ export class WebGLTileRenderer {
   _drawCirclesInstanced(prog: CircleProgram, centers: Float32Array): void {
     const gl = this.ctx.gl
 
-    // Unit quad corners in [-1, 1] space, two triangles.
-    const quad = new Float32Array([
-      -1, -1,
-      1, -1,
-      -1, 1,
-      -1, 1,
-      1, -1,
-      1, 1,
-    ])
-    const quadBuf = this.ctx.createBuffer(quad)
-    this._buffers.push(quadBuf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._getUnitQuadVbo())
     gl.enableVertexAttribArray(prog.a_offset)
     gl.vertexAttribPointer(prog.a_offset, 2, gl.FLOAT, false, 0, 0)
     gl.vertexAttribDivisor(prog.a_offset, 0)
 
-    const centerBuf = this.ctx.createBuffer(centers)
-    this._buffers.push(centerBuf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, centerBuf)
+    this._uploadScratchVbo(centers)
     gl.enableVertexAttribArray(prog.a_center)
     gl.vertexAttribPointer(prog.a_center, 2, gl.FLOAT, false, 0, 0)
     gl.vertexAttribDivisor(prog.a_center, 1)
@@ -480,22 +496,12 @@ export class WebGLTileRenderer {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, centers.length / 2)
 
     gl.vertexAttribDivisor(prog.a_center, 0)
-    this._disposeBuffer(quadBuf)
-    this._disposeBuffer(centerBuf)
   }
 
   _drawCirclesBatched(prog: CircleProgram, centers: Float32Array): void {
     const gl = this.ctx.gl
     const count = centers.length / 2
     const verts = new Float32Array(count * 6 * 4) // 6 vtx * (2 center + 2 offset)
-    const quadCorners = [
-      -1, -1,
-      1, -1,
-      -1, 1,
-      -1, 1,
-      1, -1,
-      1, 1,
-    ]
 
     for (let i = 0; i < count; i++) {
       const cx = centers[i * 2] as number
@@ -504,14 +510,12 @@ export class WebGLTileRenderer {
         const off = (i * 6 + v) * 4
         verts[off] = cx
         verts[off + 1] = cy
-        verts[off + 2] = quadCorners[v * 2] as number
-        verts[off + 3] = quadCorners[v * 2 + 1] as number
+        verts[off + 2] = UNIT_QUAD_VERTS[v * 2] as number
+        verts[off + 3] = UNIT_QUAD_VERTS[v * 2 + 1] as number
       }
     }
 
-    const buf = this.ctx.createBuffer(verts)
-    this._buffers.push(buf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    this._uploadScratchVbo(verts)
     const stride = 4 * 4
     gl.enableVertexAttribArray(prog.a_center)
     gl.vertexAttribPointer(prog.a_center, 2, gl.FLOAT, false, stride, 0)
@@ -519,8 +523,6 @@ export class WebGLTileRenderer {
     gl.vertexAttribPointer(prog.a_offset, 2, gl.FLOAT, false, stride, 8)
 
     gl.drawArrays(gl.TRIANGLES, 0, count * 6)
-
-    this._disposeBuffer(buf)
   }
 
   // -------------------------------------------------------------------------
@@ -613,12 +615,22 @@ export class WebGLTileRenderer {
 // fragment shader uses |progress| for the AA feather.
 // ---------------------------------------------------------------------------
 
+const UNIT_QUAD_VERTS = new Float32Array([
+  -1, -1,
+  1, -1,
+  -1, 1,
+  -1, 1,
+  1, -1,
+  1, 1,
+])
+
 function tessellateLine(linestrip: Float32Array): Float32Array {
   const n = linestrip.length / 2
   if (n < 2)
     return new Float32Array(0)
 
-  const out: number[] = []
+  const out = new Float32Array(n * 10)
+  let o = 0
 
   for (let i = 0; i < n; i++) {
     const x = linestrip[i * 2] as number
@@ -628,24 +640,20 @@ function tessellateLine(linestrip: Float32Array): Float32Array {
     let tx = 0
     let ty = 0
     if (i > 0) {
-      const px = linestrip[(i - 1) * 2] as number
-      const py = linestrip[(i - 1) * 2 + 1] as number
-      const dx = x - px
-      const dy = y - py
-      const len = Math.hypot(dx, dy) || 1
+      const dx = x - (linestrip[(i - 1) * 2] as number)
+      const dy = y - (linestrip[(i - 1) * 2 + 1] as number)
+      const len = Math.sqrt(dx * dx + dy * dy) || 1
       tx += dx / len
       ty += dy / len
     }
     if (i < n - 1) {
-      const nx = linestrip[(i + 1) * 2] as number
-      const ny = linestrip[(i + 1) * 2 + 1] as number
-      const dx = nx - x
-      const dy = ny - y
-      const len = Math.hypot(dx, dy) || 1
+      const dx = (linestrip[(i + 1) * 2] as number) - x
+      const dy = (linestrip[(i + 1) * 2 + 1] as number) - y
+      const len = Math.sqrt(dx * dx + dy * dy) || 1
       tx += dx / len
       ty += dy / len
     }
-    const tlen = Math.hypot(tx, ty) || 1
+    const tlen = Math.sqrt(tx * tx + ty * ty) || 1
     tx /= tlen
     ty /= tlen
 
@@ -653,9 +661,18 @@ function tessellateLine(linestrip: Float32Array): Float32Array {
     const nx = -ty
     const ny = tx
 
-    out.push(x, y, nx, ny, 1)
-    out.push(x, y, -nx, -ny, -1)
+    out[o++] = x
+    out[o++] = y
+    out[o++] = nx
+    out[o++] = ny
+    out[o++] = 1
+
+    out[o++] = x
+    out[o++] = y
+    out[o++] = -nx
+    out[o++] = -ny
+    out[o++] = -1
   }
 
-  return new Float32Array(out)
+  return out
 }
