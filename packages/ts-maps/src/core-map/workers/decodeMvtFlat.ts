@@ -203,14 +203,18 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     return out
   }
 
+  let dataView: DataView | null = null
+
   function readDouble(): number {
     if (pos + 8 > len) {
       pos = len
       return 0
     }
-    const view = new DataView(buf.buffer, buf.byteOffset + pos, 8)
+    if (!dataView)
+      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    const v = dataView.getFloat64(pos, true)
     pos += 8
-    return view.getFloat64(0, true)
+    return v
   }
 
   function readFloat(): number {
@@ -218,9 +222,11 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       pos = len
       return 0
     }
-    const view = new DataView(buf.buffer, buf.byteOffset + pos, 4)
+    if (!dataView)
+      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    const v = dataView.getFloat32(pos, true)
     pos += 4
-    return view.getFloat32(0, true)
+    return v
   }
 
   /** Step over a field whose contents we don't need. */
@@ -335,9 +341,16 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     const types = new Uint8Array(count)
     const tagStart = new Uint32Array(count + 1)
     const ringStart = new Uint32Array(count + 1)
-    const tags: number[] = []
-    const ringOffset: number[] = [0]
-    const coords: number[] = []
+
+    // Growable typed arrays avoid intermediate JS `number[]` boxing (8 B/elem)
+    // plus a second full copy into typed arrays at the end of every layer.
+    let tagsBuf = new Uint32Array(Math.max(16, count * 4))
+    let tagsLen = 0
+    let ringBuf = new Uint32Array(Math.max(16, count + 1))
+    ringBuf[0] = 0
+    let ringLen = 1
+    let coordsBuf = new Int32Array(Math.max(32, count * 8))
+    let coordsLen = 0
 
     for (let f = 0; f < count; f++) {
       const start = featureRanges[f * 2]
@@ -345,8 +358,8 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       pos = start
 
       ids[f] = Number.NaN
-      tagStart[f] = tags.length
-      ringStart[f] = ringOffset.length - 1
+      tagStart[f] = tagsLen
+      ringStart[f] = ringLen - 1
 
       let geometryStart = -1
       let geometryEnd = -1
@@ -361,8 +374,14 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         }
         else if (gtag === 2) {
           const tagsEnd = Math.min(readVarint() + pos, end, len)
-          while (pos < tagsEnd && pos < len)
-            tags.push(readVarint())
+          while (pos < tagsEnd && pos < len) {
+            if (tagsLen >= tagsBuf.length) {
+              const next = new Uint32Array(tagsBuf.length * 2)
+              next.set(tagsBuf)
+              tagsBuf = next
+            }
+            tagsBuf[tagsLen++] = readVarint()
+          }
         }
         else if (gtag === 3) {
           types[f] = readVarint()
@@ -413,8 +432,14 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
           y += (zy >> 1) ^ (-(zy & 1))
 
           if (cmd === 1) {
-            if (inRing)
-              ringOffset.push(coords.length / 2)
+            if (inRing) {
+              if (ringLen >= ringBuf.length) {
+                const next = new Uint32Array(ringBuf.length * 2)
+                next.set(ringBuf)
+                ringBuf = next
+              }
+              ringBuf[ringLen++] = coordsLen >> 1
+            }
             inRing = true
             ringPoints = 0
           }
@@ -429,12 +454,24 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
             ringFirstX = x
             ringFirstY = y
           }
-          coords.push(x, y)
+          if (coordsLen + 2 > coordsBuf.length) {
+            const next = new Int32Array(coordsBuf.length * 2)
+            next.set(coordsBuf)
+            coordsBuf = next
+          }
+          coordsBuf[coordsLen++] = x
+          coordsBuf[coordsLen++] = y
           ringPoints++
         }
         else if (cmd === 7) {
           if (inRing && ringPoints > 0) {
-            coords.push(ringFirstX, ringFirstY)
+            if (coordsLen + 2 > coordsBuf.length) {
+              const next = new Int32Array(coordsBuf.length * 2)
+              next.set(coordsBuf)
+              coordsBuf = next
+            }
+            coordsBuf[coordsLen++] = ringFirstX
+            coordsBuf[coordsLen++] = ringFirstY
             ringPoints++
           }
         }
@@ -443,19 +480,30 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         }
       }
 
-      if (inRing)
-        ringOffset.push(coords.length / 2)
+      if (inRing) {
+        if (ringLen >= ringBuf.length) {
+          const next = new Uint32Array(ringBuf.length * 2)
+          next.set(ringBuf)
+          ringBuf = next
+        }
+        ringBuf[ringLen++] = coordsLen >> 1
+      }
 
       if (length > 0)
         throw new Error(`Truncated geometry: ${length} coordinate pair(s) missing`)
     }
 
-    tagStart[count] = tags.length
-    ringStart[count] = ringOffset.length - 1
+    tagStart[count] = tagsLen
+    ringStart[count] = ringLen - 1
     pos = layerEnd
 
     if (name.length === 0)
       continue
+
+    // Trim oversized slack (> 4 KiB) before transferring buffers across threads.
+    const tags = tagsBuf.length - tagsLen > 1024 ? tagsBuf.slice(0, tagsLen) : tagsBuf.subarray(0, tagsLen)
+    const ringOffset = ringBuf.length - ringLen > 1024 ? ringBuf.slice(0, ringLen) : ringBuf.subarray(0, ringLen)
+    const coords = coordsBuf.length - coordsLen > 1024 ? coordsBuf.slice(0, coordsLen) : coordsBuf.subarray(0, coordsLen)
 
     layers.push({
       name,
@@ -466,10 +514,10 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       ids,
       types,
       tagStart,
-      tags: new Uint32Array(tags),
+      tags,
       ringStart,
-      ringOffset: new Uint32Array(ringOffset),
-      coords: new Int32Array(coords),
+      ringOffset,
+      coords,
     })
   }
 
