@@ -246,4 +246,20 @@ describe('decodeMvtFlat', () => {
     expect(() => tile.layers.a.feature(1)).toThrow('out of bounds')
     expect(() => tile.layers.a.feature(-1)).toThrow('out of bounds')
   })
+
+  test('clamps out-of-bounds layerEnd, featureEnd, tagsEnd, and geometryEnd on truncated PBFs without spinning', () => {
+    // 1. Layer length claims 9999 bytes on a tiny buffer
+    const hugeLayer = new Uint8Array([0x1A, 0xFF, 0x4E, 0x0A, 0x01, 0x61])
+    expect(() => decodeMvtFlat(hugeLayer)).not.toThrow()
+
+    // 2. Feature length, tags length, and geometry length all overshoot buffer end
+    // Layer tag=3 wire=2 (0x1a), len=100; name="x" (0x0a 0x01 0x78); feature tag=2 wire=2 (0x12), len=100; tags tag=2 wire=2 (0x12), len=100
+    const hugeTags = new Uint8Array([0x1A, 0x64, 0x0A, 0x01, 0x78, 0x12, 0x64, 0x12, 0x64, 0x00])
+    const decodedTags = decodeMvtFlat(hugeTags)
+    expect(decodedTags.layers.length).toBe(1)
+
+    // 3. Truncated geometry claiming 50 MoveTo pairs with no coordinate bytes left
+    const truncGeom = new Uint8Array([0x1A, 0x64, 0x0A, 0x01, 0x78, 0x12, 0x64, 0x22, 0x64, 0x91, 0x03])
+    expect(() => decodeMvtFlat(truncGeom)).toThrow('Truncated geometry')
+  })
 })

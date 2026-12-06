@@ -30,6 +30,7 @@ export interface WorkerPoolOptions {
 }
 
 interface PendingTask {
+  worker: Worker
   resolve: (value: unknown) => void
   reject: (reason: unknown) => void
 }
@@ -189,6 +190,7 @@ export class WorkerPool {
   declare _pending: Map<number, PendingTask>
   declare _rr: number
   declare _usable: boolean
+  declare _refs: number
 
   constructor(opts?: WorkerPoolOptions) {
     this._size = Math.max(1, opts?.size ?? 2)
@@ -197,6 +199,7 @@ export class WorkerPool {
     this._nextId = 1
     this._pending = new Map()
     this._rr = 0
+    this._refs = 0
     this._usable = this._canUseWorkers()
 
     if (this._usable)
@@ -205,6 +208,25 @@ export class WorkerPool {
 
   size(): number {
     return this._usable ? this._workers.length : 0
+  }
+
+  /** Increment active owner count for shared pool lifecycle management. */
+  retain(): this {
+    this._refs++
+    return this
+  }
+
+  /** Decrement active owner count and shut down the pool once no owners remain. */
+  async release(): Promise<void> {
+    if (this._refs > 0)
+      this._refs--
+    if (this._refs === 0)
+      await this.shutdown()
+  }
+
+  /** Current reference count for shared owners. */
+  refCount(): number {
+    return this._refs
   }
 
   _canUseWorkers(): boolean {
@@ -235,7 +257,8 @@ export class WorkerPool {
       try {
         const w = new g.Worker(url) as Worker
         w.onmessage = (e: MessageEvent) => this._onMessage(e)
-        w.onerror = () => { /* individual errors surface via the pending task */ }
+        w.onerror = (e: Event) => this._onWorkerError(w, e)
+        w.onmessageerror = (e: Event) => this._onWorkerError(w, e)
         this._workers.push(w)
       }
       catch {
@@ -251,6 +274,35 @@ export class WorkerPool {
         }
         return
       }
+    }
+  }
+
+  _onWorkerError(worker: Worker, event?: Event): void {
+    const message = (event as ErrorEvent | undefined)?.message || 'worker error'
+    const err = new Error(message)
+    this._usable = false
+
+    const toTerminate = new Set<Worker>(this._workers)
+    toTerminate.add(worker)
+    this._workers = []
+    for (const w of toTerminate) {
+      try {
+        w.terminate()
+      }
+      catch {
+        // Ignore termination failures on already-dead workers.
+      }
+    }
+
+    const g = globalThis as any
+    if (this._blobUrl && typeof g.URL?.revokeObjectURL === 'function') {
+      g.URL.revokeObjectURL(this._blobUrl)
+      this._blobUrl = undefined
+    }
+
+    for (const [id, pending] of this._pending) {
+      this._pending.delete(id)
+      pending.reject(err)
     }
   }
 
@@ -280,6 +332,7 @@ export class WorkerPool {
 
     return await new Promise<R>((resolve, reject) => {
       this._pending.set(id, {
+        worker,
         resolve: resolve as (v: unknown) => void,
         reject,
       })

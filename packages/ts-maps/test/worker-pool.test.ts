@@ -85,4 +85,90 @@ describe('WorkerPool', () => {
     await pool.shutdown()
     expect(pool.size()).toBe(0)
   })
+
+  test('worker onerror terminates worker, rejects pending jobs, marks pool unusable, and falls back to main thread', async () => {
+    const terminated: number[] = []
+    const revoked: string[] = []
+    let workerId = 0
+    const instances: any[] = []
+
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    ;(URL as any).createObjectURL = () => 'blob:fake-worker-url'
+    ;(URL as any).revokeObjectURL = (url: string) => { revoked.push(url) }
+    ;(globalThis as any).Worker = class FakeWorker {
+      id = ++workerId
+      onmessage: ((e: MessageEvent) => void) | null = null
+      onerror: ((e: Event) => void) | null = null
+      onmessageerror: ((e: Event) => void) | null = null
+      constructor(_url: string) {
+        instances.push(this)
+      }
+      postMessage(_msg: any): void {
+        // Trigger CSP/load error asynchronously instead of replying.
+        queueMicrotask(() => {
+          this.onerror?.({ message: 'CSP blocked blob worker' } as ErrorEvent)
+        })
+      }
+      terminate(): void {
+        terminated.push(this.id)
+      }
+    }
+
+    try {
+      registerWorkerHandler<number, number>('triple', ({ payload }) => payload * 3)
+      const pool = new WorkerPool({ size: 2 })
+      expect(pool.size()).toBe(2)
+
+      await expect(pool.run<number, number>({ type: 'triple', payload: 7 }))
+        .rejects.toThrow('CSP blocked blob worker')
+
+      expect(pool.size()).toBe(0)
+      expect(terminated.length).toBe(2)
+      expect(revoked).toEqual(['blob:fake-worker-url'])
+
+      // Subsequent calls transparently fall back to main-thread execution.
+      const fallbackResult = await pool.run<number, number>({ type: 'triple', payload: 7 })
+      expect(fallbackResult).toBe(21)
+    }
+    finally {
+      ;(URL as any).createObjectURL = origCreate
+      ;(URL as any).revokeObjectURL = origRevoke
+    }
+  })
+
+  test('retain and release ref-count shuts down workers and revokes blob URL at zero refs', async () => {
+    let terminated = 0
+    const revoked: string[] = []
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    ;(URL as any).createObjectURL = () => 'blob:refcount-worker'
+    ;(URL as any).revokeObjectURL = (url: string) => { revoked.push(url) }
+    ;(globalThis as any).Worker = class FakeWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null
+      onerror: ((e: Event) => void) | null = null
+      postMessage(): void {}
+      terminate(): void { terminated++ }
+    }
+
+    try {
+      const pool = new WorkerPool({ size: 1 })
+      pool.retain().retain()
+      expect(pool.refCount()).toBe(2)
+
+      await pool.release()
+      expect(pool.refCount()).toBe(1)
+      expect(terminated).toBe(0)
+      expect(revoked).toEqual([])
+
+      await pool.release()
+      expect(pool.refCount()).toBe(0)
+      expect(terminated).toBe(1)
+      expect(revoked).toEqual(['blob:refcount-worker'])
+    }
+    finally {
+      ;(URL as any).createObjectURL = origCreate
+      ;(URL as any).revokeObjectURL = origRevoke
+    }
+  })
 })

@@ -83,21 +83,23 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null
 
   function readVarint(isSigned?: boolean): number {
+    if (pos >= len)
+      return 0
     let byte = buf[pos++]
     let value = byte & 0x7F
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= len)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 7
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= len)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 14
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= len)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 21
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= len)
       return value
 
     // Past 28 bits a varint no longer fits the 32-bit shift space, so the
@@ -109,17 +111,21 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     byte = buf[pos++]
     value |= (byte & 0x0F) << 28
     high = (byte & 0x70) >> 4
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= len)
       return toNum(value, high, isSigned === true)
 
     const shifts = [3, 10, 17, 24]
     for (const shift of shifts) {
+      if (pos >= len)
+        return toNum(value, high, isSigned === true)
       byte = buf[pos++]
       high |= (byte & 0x7F) << shift
       if (byte < 0x80)
         return toNum(value, high, isSigned === true)
     }
 
+    if (pos >= len)
+      return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x01) << 31
     if (byte < 0x80)
@@ -152,8 +158,9 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   }
 
   function readString(end: number): string {
-    const slice = buf.subarray(pos, end)
-    pos = end
+    const clampedEnd = Math.min(end, len)
+    const slice = buf.subarray(pos, clampedEnd)
+    pos = clampedEnd
     if (textDecoder)
       return textDecoder.decode(slice)
     let out = ''
@@ -163,12 +170,20 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   }
 
   function readDouble(): number {
+    if (pos + 8 > len) {
+      pos = len
+      return 0
+    }
     const view = new DataView(buf.buffer, buf.byteOffset + pos, 8)
     pos += 8
     return view.getFloat64(0, true)
   }
 
   function readFloat(): number {
+    if (pos + 4 > len) {
+      pos = len
+      return 0
+    }
     const view = new DataView(buf.buffer, buf.byteOffset + pos, 4)
     pos += 4
     return view.getFloat32(0, true)
@@ -177,16 +192,16 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   /** Step over a field whose contents we don't need. */
   function skip(wireType: number): void {
     if (wireType === 0) {
-      while (buf[pos++] >= 0x80) { /* varint continuation */ }
+      while (pos < len && buf[pos++] >= 0x80) { /* varint continuation */ }
     }
     else if (wireType === 2) {
-      pos = readVarint() + pos
+      pos = Math.min(readVarint() + pos, len)
     }
     else if (wireType === 5) {
-      pos += 4
+      pos = Math.min(pos + 4, len)
     }
     else if (wireType === 1) {
-      pos += 8
+      pos = Math.min(pos + 8, len)
     }
     else {
       throw new Error(`Unimplemented wire type: ${wireType}`)
@@ -194,9 +209,9 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   }
 
   function readValue(): string | number | boolean | null {
-    const end = readVarint() + pos
+    const end = Math.min(readVarint() + pos, len)
     let value: string | number | boolean | null = null
-    while (pos < end) {
+    while (pos < end && pos < len) {
       const key = readVarint()
       const tag = key >> 3
       const wire = key & 0x7
@@ -241,17 +256,17 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       continue
     }
 
-    const layerEnd = readVarint() + pos
+    const layerEnd = Math.min(readVarint() + pos, len)
     let name = ''
     let version = 1
     let extent = 4096
     const keys: string[] = []
     const values: Array<string | number | boolean | null> = []
     // Feature bodies are scanned in a second pass so the shared tables are
-    // complete first — a tile is free to emit them after the features.
+    // complete first; a tile is free to emit them after the features.
     const featureRanges: number[] = []
 
-    while (pos < layerEnd) {
+    while (pos < layerEnd && pos < len) {
       const fkey = readVarint()
       const ftag = fkey >> 3
       const fwire = fkey & 0x7
@@ -272,7 +287,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         values.push(readValue())
       }
       else if (ftag === 2) {
-        const featureEnd = readVarint() + pos
+        const featureEnd = Math.min(readVarint() + pos, layerEnd, len)
         featureRanges.push(pos, featureEnd)
         pos = featureEnd
       }
@@ -302,7 +317,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       let geometryStart = -1
       let geometryEnd = -1
 
-      while (pos < end) {
+      while (pos < end && pos < len) {
         const gkey = readVarint()
         const gtag = gkey >> 3
         const gwire = gkey & 0x7
@@ -311,15 +326,15 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
           ids[f] = readVarint()
         }
         else if (gtag === 2) {
-          const tagsEnd = readVarint() + pos
-          while (pos < tagsEnd)
+          const tagsEnd = Math.min(readVarint() + pos, end, len)
+          while (pos < tagsEnd && pos < len)
             tags.push(readVarint())
         }
         else if (gtag === 3) {
           types[f] = readVarint()
         }
         else if (gtag === 4) {
-          geometryEnd = readVarint() + pos
+          geometryEnd = Math.min(readVarint() + pos, end, len)
           geometryStart = pos
           pos = geometryEnd
         }
@@ -341,7 +356,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       let ringFirstY = 0
       let inRing = false
 
-      while (pos < geometryEnd) {
+      while (pos < geometryEnd && pos < len) {
         if (length <= 0) {
           const cmdLen = readVarint()
           cmd = cmdLen & 0x7
@@ -350,7 +365,15 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         length--
 
         if (cmd === 1 || cmd === 2) {
+          if (pos >= geometryEnd || pos >= len) {
+            length++
+            break
+          }
           const zx = readVarint()
+          if (pos >= geometryEnd || pos >= len) {
+            length++
+            break
+          }
           const zy = readVarint()
           x += (zx >> 1) ^ (-(zx & 1))
           y += (zy >> 1) ^ (-(zy & 1))
