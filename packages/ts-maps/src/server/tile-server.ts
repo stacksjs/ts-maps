@@ -27,6 +27,7 @@
 //   `404`, which tells a client to overzoom from the parent tile instead.
 // - **CORS** `*` by default: tiles are public data, read cross-origin.
 
+import type { PMTilesTile } from '../core-map/pmtiles/PMTiles'
 import type { Source } from '../core-map/pmtiles/sources'
 import type { OpenArchiveOptions } from './sources'
 import { compressionName } from '../core-map/pmtiles/compression'
@@ -120,6 +121,8 @@ const DEFAULT_UNVERSIONED_CACHE = 'public, max-age=3600, stale-while-revalidate=
 const DEFAULT_TILEJSON_CACHE = 'public, max-age=300'
 
 const TILE_PATH = /^\/(\d{1,2})\/(\d{1,8})\/(\d{1,8})\.([a-z]{3,4})$/
+const TEXT_ENCODER = new TextEncoder()
+const MAX_TILEJSON_CACHE = 16
 
 /** Extensions accepted per tile type; the first is the canonical one. */
 function extensionsFor(type: number): string[] {
@@ -223,7 +226,7 @@ export function createTileServer(options: TileServerOptions): TileServer {
   const respond = (request: Request, status: number, body: Uint8Array | string | null, extra: Record<string, string> = {}): Response => {
     const headers = headersFor(extra)
     if (body !== null && request.method === 'HEAD') {
-      headers.set('Content-Length', String(typeof body === 'string' ? new TextEncoder().encode(body).length : body.length))
+      headers.set('Content-Length', String(typeof body === 'string' ? TEXT_ENCODER.encode(body).length : body.length))
       return new Response(null, { status, headers })
     }
     return new Response(body as BodyInit | null, { status, headers })
@@ -231,6 +234,29 @@ export function createTileServer(options: TileServerOptions): TileServer {
 
   const tileJSON = (baseUrl?: string): Promise<TileJSON> =>
     buildTileJSON(archive, options.publicUrl ?? baseUrl ?? base, options)
+
+  // Memoize serialized TileJSON bytes per (archive version, origin) so repeat
+  // requests avoid rebuilding and re-stringifying the document.
+  const tileJSONBytesCache = new Map<string, Uint8Array>()
+  async function getTileJSONBytes(baseUrl: string): Promise<Uint8Array> {
+    const version = await archive.getVersion()
+    const resolvedBase = options.publicUrl ?? baseUrl
+    const key = `${version}:${resolvedBase}`
+    const cached = tileJSONBytesCache.get(key)
+    if (cached) {
+      tileJSONBytesCache.delete(key)
+      tileJSONBytesCache.set(key, cached)
+      return cached
+    }
+    const bytes = TEXT_ENCODER.encode(JSON.stringify(await buildTileJSON(archive, resolvedBase, options)))
+    tileJSONBytesCache.set(key, bytes)
+    while (tileJSONBytesCache.size > MAX_TILEJSON_CACHE)
+      tileJSONBytesCache.delete(tileJSONBytesCache.keys().next().value!)
+    return bytes
+  }
+
+  // Coalesce concurrent cold reads of the same archive range into one I/O.
+  const inFlightTiles = new Map<string, Promise<PMTilesTile | undefined>>()
 
   async function serveTile(request: Request, url: URL, z: number, x: number, y: number, ext: string): Promise<Response> {
     const [header, version] = await Promise.all([archive.getHeader(), archive.getVersion()])
@@ -249,15 +275,17 @@ export function createTileServer(options: TileServerOptions): TileServer {
     if (!tileInArchive(header, z, x, y))
       return respond(request, 404, 'Tile outside archive bounds', { ...plain, ...caching })
 
-    const tile = await archive.getTile(z, x, y, request.signal)
-    if (!tile)
+    // Resolve byte range from cached directories before reading tile bytes so
+    // `304 Not Modified` and passthrough `HEAD` perform zero tile I/O.
+    const located = await archive.locateTile(z, x, y)
+    if (!located)
       return respond(request, 204, null, caching)
 
     // Serve the stored encoding when the client takes it; inflate otherwise.
-    const coding = compressionName(tile.compression)
-    const compressed = tile.compression !== Compression.None && tile.compression !== Compression.Unknown
+    const coding = compressionName(located.compression)
+    const compressed = located.compression !== Compression.None && located.compression !== Compression.Unknown
     const passthrough = compressed && acceptsEncoding(request.headers.get('Accept-Encoding'), coding)
-    const etag = `"${version}-${tile.offset.toString(36)}-${tile.data.length.toString(36)}${passthrough ? `-${coding}` : ''}"`
+    const etag = `"${located.version}-${located.offset.toString(36)}-${located.length.toString(36)}${passthrough ? `-${coding}` : ''}"`
 
     const headers: Record<string, string> = {
       'Content-Type': tileTypeContentType(header.tileType),
@@ -269,6 +297,26 @@ export function createTileServer(options: TileServerOptions): TileServer {
 
     if (matchesEtag(request.headers.get('If-None-Match'), etag))
       return respond(request, 304, null, headers)
+
+    if (request.method === 'HEAD' && (passthrough || !compressed)) {
+      if (passthrough)
+        headers['Content-Encoding'] = coding
+      headers['Content-Length'] = String(located.length)
+      return new Response(null, { status: 200, headers: headersFor(headers) })
+    }
+
+    const flightKey = `${located.version}:${located.offset}:${located.length}`
+    let reading = inFlightTiles.get(flightKey)
+    if (!reading) {
+      reading = archive.readLocatedTile(located).finally(() => {
+        if (inFlightTiles.get(flightKey) === reading)
+          inFlightTiles.delete(flightKey)
+      })
+      inFlightTiles.set(flightKey, reading)
+    }
+    const tile = await reading
+    if (!tile)
+      return respond(request, 204, null, caching)
 
     if (passthrough) {
       headers['Content-Encoding'] = coding
@@ -300,7 +348,7 @@ export function createTileServer(options: TileServerOptions): TileServer {
 
     try {
       if (isTileJSON) {
-        const body = JSON.stringify(await tileJSON(`${url.origin}${base}`))
+        const body = await getTileJSONBytes(`${url.origin}${base}`)
         return respond(request, 200, body, { 'Content-Type': 'application/json', 'Cache-Control': tileJSONCacheControl })
       }
       const [, z, x, y, ext] = match!

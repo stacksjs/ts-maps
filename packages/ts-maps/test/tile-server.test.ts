@@ -225,6 +225,40 @@ describe('over a real socket', () => {
   })
 })
 
+describe('zero-I/O conditional and HEAD responses', () => {
+  test('answers 304 and passthrough HEAD from directories without reading tile bytes', async () => {
+    const bytes = await writePMTiles(fixtureTiles('v1'), { tileType: TileType.Mvt, metadata, bounds: [-123, 37, -122, 38.5] })
+    let reads = 0
+    const counting = createTileServer({
+      archive: {
+        getKey: () => 'counting',
+        getBytes: async (offset, length) => {
+          reads++
+          return { data: bytes.subarray(offset, offset + length) }
+        },
+      },
+    })
+
+    // HEAD with gzip passthrough: only root directory read (1), no tile-byte read.
+    const head = await counting.fetch(new Request(`http://maps.test/5/${x5}/${y5}.pbf`, {
+      method: 'HEAD',
+      headers: { 'Accept-Encoding': 'gzip' },
+    }))
+    expect(head.status).toBe(200)
+    expect(head.headers.get('Content-Encoding')).toBe('gzip')
+    expect(Number(head.headers.get('Content-Length'))).toBeGreaterThan(0)
+    expect(reads).toBe(1)
+
+    // 304 with matching ETag: still zero tile-byte reads.
+    const etag = head.headers.get('ETag')!
+    const notModified = await counting.fetch(new Request(`http://maps.test/5/${x5}/${y5}.pbf`, {
+      headers: { 'Accept-Encoding': 'gzip', 'If-None-Match': etag },
+    }))
+    expect(notModified.status).toBe(304)
+    expect(reads).toBe(1)
+  })
+})
+
 describe('acceptsEncoding', () => {
   test('follows q-values and wildcards', () => {
     expect(acceptsEncoding('gzip, deflate, br', 'gzip')).toBe(true)

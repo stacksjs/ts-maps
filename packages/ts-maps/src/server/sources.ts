@@ -57,7 +57,8 @@ export class FileSource implements Source {
     if (etag && etag !== file.etag)
       throw new PMTilesChangedError(this.path)
     const wanted = Math.max(0, Math.min(length, file.size - offset))
-    const buffer = new Uint8Array(wanted)
+    // Avoid zero-filling the full tile buffer before `pread` overwrites it.
+    const buffer = Buffer.allocUnsafe(wanted)
     let read = 0
     // `read` may return short; loop until the range is filled or EOF.
     while (read < wanted) {
@@ -66,7 +67,7 @@ export class FileSource implements Source {
         break
       read += bytesRead
     }
-    return { data: buffer.subarray(0, read), etag: file.etag }
+    return { data: new Uint8Array(buffer.buffer, buffer.byteOffset, read), etag: file.etag }
   }
 
   async close(): Promise<void> {
@@ -100,8 +101,10 @@ export class FileSource implements Source {
     })()
     this.state = next
     next.catch(() => {
-      if (this.state === next)
-        this.state = undefined
+      if (this.state === next) {
+        // Restore the previous open handle instead of leaking its FD on transient stat() errors.
+        this.state = previous
+      }
     })
     return next
   }
@@ -133,8 +136,10 @@ export class S3Source implements Source {
     return this.key
   }
 
-  async getBytes(offset: number, length: number): Promise<RangeResponse> {
+  async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<RangeResponse> {
+    signal?.throwIfAborted()
     const data = new Uint8Array(await this.file.slice(offset, offset + length).arrayBuffer())
+    signal?.throwIfAborted()
     return { data }
   }
 }
