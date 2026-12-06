@@ -136,20 +136,21 @@ export class WebGLTileRenderer {
 
   destroy(): void {
     const gl = this.ctx.gl
-    for (const buf of this._buffers)
-      gl.deleteBuffer(buf)
+    if (!this.ctx.isLost()) {
+      for (const buf of this._buffers)
+        gl.deleteBuffer(buf)
+      gl.deleteProgram(this._fill.program)
+      gl.deleteProgram(this._line.program)
+      gl.deleteProgram(this._circle.program)
+      if (this._fillExtrusion)
+        gl.deleteProgram(this._fillExtrusion.program)
+      if (this._sky)
+        gl.deleteProgram(this._sky.program)
+    }
     this._buffers.length = 0
-    gl.deleteProgram(this._fill.program)
-    gl.deleteProgram(this._line.program)
-    gl.deleteProgram(this._circle.program)
-    if (this._fillExtrusion) {
-      gl.deleteProgram(this._fillExtrusion.program)
-      this._fillExtrusion = null
-    }
-    if (this._sky) {
-      gl.deleteProgram(this._sky.program)
-      this._sky = null
-    }
+    this._fillExtrusion = null
+    this._sky = null
+    this.ctx.dispose()
   }
 
   // -------------------------------------------------------------------------

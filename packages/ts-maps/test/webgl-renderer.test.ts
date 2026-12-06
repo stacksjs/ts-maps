@@ -281,4 +281,46 @@ describe('WebGLTileRenderer', () => {
     expect(threw!.message).toContain('shader compile failed')
     expect(threw!.message).toContain('#version 300 es')
   })
+
+  test('destroy() calls WEBGL_lose_context and zeroes canvas dimensions', () => {
+    const gl = createStubGL()
+    let lostCalls = 0
+    gl.getExtension = spy((name: string) => {
+      if (name === 'WEBGL_lose_context')
+        return { loseContext: () => { lostCalls++ } }
+      return null
+    })
+    const canvas = stubCanvas(gl)
+    canvas.width = 512
+    canvas.height = 512
+
+    const renderer = new WebGLTileRenderer(canvas)
+    renderer.destroy()
+
+    expect(lostCalls).toBe(1)
+    expect(canvas.width).toBe(0)
+    expect(canvas.height).toBe(0)
+    expect(renderer.ctx.isLost()).toBe(true)
+  })
+
+  test('GLContext handles webglcontextlost and webglcontextrestored events', () => {
+    const gl = createStubGL()
+    const canvas = stubCanvas(gl)
+    const renderer = new WebGLTileRenderer(canvas)
+
+    expect(renderer.ctx.isLost()).toBe(false)
+
+    let prevented = false
+    const lostEv = new Event('webglcontextlost', { cancelable: true })
+    lostEv.preventDefault = () => { prevented = true }
+    canvas.dispatchEvent(lostEv)
+
+    expect(prevented).toBe(true)
+    expect(renderer.ctx.isLost()).toBe(true)
+
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    expect(renderer.ctx.isLost()).toBe(false)
+
+    renderer.destroy()
+  })
 })

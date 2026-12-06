@@ -167,8 +167,13 @@ export class SymbolOverlay {
       return
 
     const size = map.getSize?.()
-    if (size && (canvas.width !== Math.round(size.x * this._ratio) || canvas.height !== Math.round(size.y * this._ratio)))
+    const liveRatio = this._pixelRatio()
+    if (
+      liveRatio !== this._ratio
+      || (size && (canvas.width !== Math.max(1, Math.round(size.x * liveRatio)) || canvas.height !== Math.max(1, Math.round(size.y * liveRatio))))
+    ) {
       this._resize()
+    }
 
     const ctx = canvas.getContext('2d')
     if (!ctx)

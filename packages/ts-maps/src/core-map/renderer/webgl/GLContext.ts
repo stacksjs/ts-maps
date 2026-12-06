@@ -14,14 +14,20 @@ export interface GLContextOptions {
   alpha?: boolean
   premultipliedAlpha?: boolean
   antialias?: boolean
+  onContextLost?: () => void
+  onContextRestored?: () => void
 }
 
 export class GLContext {
   gl: WebGL2RenderingContext
   canvas: HTMLCanvasElement
+  lost: boolean
+  _onContextLost: (event: Event) => void
+  _onContextRestored: () => void
 
   constructor(canvas: HTMLCanvasElement, opts?: GLContextOptions) {
     this.canvas = canvas
+    this.lost = false
     const attrs: WebGLContextAttributes = {
       alpha: opts?.alpha ?? true,
       premultipliedAlpha: opts?.premultipliedAlpha ?? true,
@@ -34,9 +40,43 @@ export class GLContext {
       throw new WebGLUnsupportedError()
     this.gl = ctx
 
-    // Standard premultiplied alpha blending — matches Canvas2D's default.
+    this._onContextLost = (event: Event) => {
+      event.preventDefault?.()
+      this.lost = true
+      opts?.onContextLost?.()
+    }
+    this._onContextRestored = () => {
+      this.lost = false
+      opts?.onContextRestored?.()
+    }
+    canvas.addEventListener?.('webglcontextlost', this._onContextLost)
+    canvas.addEventListener?.('webglcontextrestored', this._onContextRestored)
+
+    // Standard premultiplied alpha blending to match Canvas2D's default.
     this.gl.enable(this.gl.BLEND)
     this.gl.blendFunc(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA)
+  }
+
+  isLost(): boolean {
+    if (this.lost)
+      return true
+    return typeof this.gl.isContextLost === 'function' && this.gl.isContextLost()
+  }
+
+  dispose(): void {
+    this.canvas.removeEventListener?.('webglcontextlost', this._onContextLost)
+    this.canvas.removeEventListener?.('webglcontextrestored', this._onContextRestored)
+    if (!this.isLost()) {
+      try {
+        this.gl.getExtension?.('WEBGL_lose_context')?.loseContext()
+      }
+      catch {
+        // Ignore extension errors on stubbed or already-released contexts.
+      }
+    }
+    this.lost = true
+    this.canvas.width = 0
+    this.canvas.height = 0
   }
 
   compileProgram(vertSrc: string, fragSrc: string): WebGLProgram {

@@ -4,6 +4,7 @@ import { Map } from '../src/core-map/map/Map'
 import { Pbf } from '../src/core-map/proto/Pbf'
 import { VectorTileMapLayer } from '../src/core-map'
 import { CollisionIndex } from '../src/core-map/symbols/CollisionIndex'
+import { SymbolOverlay } from '../src/core-map/symbols/SymbolOverlay'
 
 // ---------------------------------------------------------------------------
 // Fixture helpers — fabricate a single-point MVT tile via Pbf writer. Mirrors
@@ -246,5 +247,40 @@ describe('VectorTileMapLayer: symbol layers', () => {
     const a = layer.getIconAtlas()
     const b = layer.getIconAtlas()
     expect(a).toBe(b)
+  })
+})
+
+describe('SymbolOverlay live DPR detection', () => {
+  test('redraw() detects live devicePixelRatio changes and resizes the backing canvas', () => {
+    const container = createContainer()
+    const map = new Map(container, { center: [0, 0], zoom: 4 })
+    stampSize(map, 400, 300)
+
+    const origDpr = (window as any).devicePixelRatio
+    try {
+      ;(window as any).devicePixelRatio = 1
+      const overlay = new SymbolOverlay(map, {
+        drawSymbols: () => false,
+        createCollisionIndex: () => new CollisionIndex(),
+      })
+
+      expect(overlay._ratio).toBe(1)
+      expect(overlay.canvas!.width).toBe(400)
+      expect(overlay.canvas!.height).toBe(300)
+
+      // Simulate moving the browser window onto a Retina display without changing CSS size.
+      ;(window as any).devicePixelRatio = 2
+      overlay.redraw()
+
+      expect(overlay._ratio).toBe(2)
+      expect(overlay.canvas!.width).toBe(800)
+      expect(overlay.canvas!.height).toBe(600)
+      overlay.remove()
+    }
+    finally {
+      ;(window as any).devicePixelRatio = origDpr
+      map.remove()
+      container.remove()
+    }
   })
 })
