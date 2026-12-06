@@ -122,7 +122,12 @@ export class R2Source implements Source {
       const response = new Response(data, {
         headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': DIRECTORY_CACHE_CONTROL },
       })
-      this.pending.push(this.cache!.put(cacheKey, response).catch(() => {}))
+      const write = this.cache!.put(cacheKey, response).catch(() => {})
+      // Bound pending writes so direct callers that don't drain via takePending()
+      // cannot accumulate promises unboundedly across requests.
+      if (this.pending.length >= 64)
+        this.pending.shift()
+      this.pending.push(write)
     }
     return { data, etag: object.etag }
   }

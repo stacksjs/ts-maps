@@ -29,7 +29,7 @@
 import type { ExecutionContext, R2Bucket, R2Object, R2ObjectBody, R2Range, WorkerCache } from './types'
 import { compressionName } from '../core-map/pmtiles/compression'
 import { Compression, TileType, tileTypeContentType } from '../core-map/pmtiles/header'
-import { matchesEtag, tileInArchive } from '../core-map/pmtiles/http'
+import { acceptsEncoding, matchesEtag, tileInArchive } from '../core-map/pmtiles/http'
 import { PMTiles } from '../core-map/pmtiles/PMTiles'
 import { isPMTilesUrl, pmtilesArchiveUrl } from '../core-map/pmtiles/protocol'
 import { PMTILES_MAX_ZOOM } from '../core-map/pmtiles/tileid'
@@ -166,18 +166,27 @@ const DEFAULT_TILE_CACHE = 'public, max-age=31536000, immutable'
 const DEFAULT_TILEJSON_CACHE = 'public, max-age=60'
 const NO_STORE = 'no-store'
 
-/** Archives an isolate keeps open. Each holds its header and up to 64 leaf directories. */
-const MAX_OPEN_ARCHIVES = 8
+/**
+ * Archives an isolate keeps open. Each holds its header and up to
+ * `DIRECTORY_CACHE_SIZE` compact leaf directories (~3-5 MB per planet archive),
+ * keeping isolate memory comfortably inside Cloudflare Workers' 128 MB cap.
+ */
+const MAX_OPEN_ARCHIVES = 3
+const DIRECTORY_CACHE_SIZE = 20
 
 /** `/<archive key>/{z}/{x}/{y}.pbf`; the key may itself contain slashes. */
-const TILE_PATH = /^\/(.+)\/(\d+)\/(\d+)\/(\d+)\.pbf$/
+const TILE_PATH = /^\/(.+)\/(\d{1,2})\/(\d{1,8})\/(\d{1,8})\.pbf$/
 
+const CORS_ORIGIN = '*'
+const CORS_EXPOSE = 'ETag, Content-Range, Content-Length, Accept-Ranges, Content-Encoding'
 const CORS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Expose-Headers': 'ETag, Content-Range, Content-Length, Accept-Ranges, Content-Encoding',
+  'Access-Control-Allow-Origin': CORS_ORIGIN,
+  'Access-Control-Expose-Headers': CORS_EXPOSE,
 }
 
 const TEXT = 'text/plain; charset=utf-8'
+const TEXT_ENCODER = new TextEncoder()
+const EMPTY_BYTES = new Uint8Array(0)
 
 /**
  * `encodeBody: 'manual'` is how a Worker returns bytes that are *already*
@@ -189,8 +198,8 @@ type WorkerResponseInit = ResponseInit & { encodeBody?: 'automatic' | 'manual' }
 
 function respond(status: number, body: BodyInit | null, headers: Record<string, string> | Headers = {}, manual = false): Response {
   const all = new Headers(headers)
-  for (const [key, value] of Object.entries(CORS))
-    all.set(key, value)
+  all.set('Access-Control-Allow-Origin', CORS_ORIGIN)
+  all.set('Access-Control-Expose-Headers', CORS_EXPOSE)
   const init: WorkerResponseInit = { status, headers: all }
   if (manual)
     init.encodeBody = 'manual'
@@ -234,10 +243,10 @@ function keepAttribution(next: TileJSONDocument, published: unknown, replace: bo
   return { ...next, attribution: given ? `${given} ${published}` : published }
 }
 
-function forCache(response: Response, bytes?: number): Response {
+function forCache(response: Response, bytes?: number, rawBody?: Uint8Array | null): Response {
   const headers = new Headers(response.headers)
   const encoding = headers.get('Content-Encoding')
-  if (!encoding && bytes === undefined)
+  if (!encoding && bytes === undefined && rawBody === undefined)
     return response
   if (encoding) {
     headers.delete('Content-Encoding')
@@ -245,7 +254,8 @@ function forCache(response: Response, bytes?: number): Response {
   }
   if (bytes !== undefined)
     headers.set(STORED_BYTES, String(bytes))
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  const body = rawBody !== undefined ? (rawBody as Uint8Array<ArrayBuffer> | null) : response.body
+  return new Response(body, { status: response.status, statusText: response.statusText, headers })
 }
 
 /** The body size a cached copy recorded, then the header taken off. */
@@ -277,8 +287,7 @@ function fromCache(request: Request, hit: Response): Response {
     return hit
   const headers = new Headers(hit.headers)
   headers.delete(STORED_ENCODING)
-  const accepted = (request.headers.get('Accept-Encoding') ?? '').toLowerCase().split(',').map(part => part.split(';')[0]!.trim())
-  if (accepted.includes(encoding) || accepted.includes('*')) {
+  if (acceptsEncoding(request.headers.get('Accept-Encoding'), encoding)) {
     headers.set('Content-Encoding', encoding)
     return new Response(hit.body, { status: hit.status, headers, encodeBody: 'manual' } as WorkerResponseInit)
   }
@@ -401,6 +410,7 @@ function objectHeaders(object: R2Object): Headers {
 export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   const binding = options.binding ?? 'TILES'
   const tilejsonKey = (options.tilejsonKey ?? 'tiles.json').replace(/^\/+/, '')
+  const tilejsonPath = `/${tilejsonKey}`
   const tileCacheControl = options.tileCacheControl ?? DEFAULT_TILE_CACHE
   const tilejsonCacheControl = options.tilejsonCacheControl ?? DEFAULT_TILEJSON_CACHE
 
@@ -426,18 +436,18 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       archives.set(key, open)
       return open
     }
-    const source = new R2Source(bucket, key, { cache: defaultCache(), cacheKeyPrefix: `${options.cacheOrigin?.replace(/\/$/, '') ?? origin}/__pmtiles` })
+    const source = new R2Source(bucket, key, { cache: defaultCache(), cacheKeyPrefix: `${tileCacheOrigin ?? origin}/__pmtiles` })
     // No `revalidate`: builds are published under new keys, and an archive
     // overwritten in place anyway is caught by the ETag precondition on
     // every directory and tile read.
-    const opened = { archive: new PMTiles(source), source }
+    const opened = { archive: new PMTiles(source, { directoryCacheSize: DIRECTORY_CACHE_SIZE }), source }
     archives.set(key, opened)
     while (archives.size > MAX_OPEN_ARCHIVES)
       archives.delete(archives.keys().next().value!)
     return opened
   }
 
-  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number }> {
+  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number, rawBody?: Uint8Array | null, encoding?: string }> {
     const { archive, source } = openArchive(bucket, archiveKey, origin)
     try {
       const [header, version] = await Promise.all([archive.getHeader(), archive.getVersion()])
@@ -449,21 +459,22 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
 
       const tile = await archive.getTile(z, x, y)
       if (!tile)
-        return { response: respond(204, null, { 'Cache-Control': tileCacheControl }), cacheable: true, bytes: 0 }
+        return { response: respond(204, null, { 'Cache-Control': tileCacheControl }), cacheable: true, bytes: 0, rawBody: null }
 
       // Archives store tiles compressed (gzip, for every planetiler build).
       // Those bytes go out untouched: `Content-Encoding` says what they are
       // and `encodeBody: 'manual'` stops the runtime compressing them again.
       // Cloudflare inflates them itself for the rare client without gzip.
       const compressed = tile.compression !== Compression.None && tile.compression !== Compression.Unknown
+      const encoding = compressed ? compressionName(tile.compression) : undefined
       const headers: Record<string, string> = {
         'Content-Type': tileTypeContentType(header.tileType),
         'Cache-Control': tileCacheControl,
         'ETag': `"${version}-${tile.offset.toString(36)}-${tile.data.length.toString(36)}"`,
       }
-      if (compressed)
-        headers['Content-Encoding'] = compressionName(tile.compression)
-      return { response: respond(200, tile.data as Uint8Array<ArrayBuffer>, headers, compressed), cacheable: true, bytes: tile.data.length }
+      if (encoding)
+        headers['Content-Encoding'] = encoding
+      return { response: respond(200, tile.data as Uint8Array<ArrayBuffer>, headers, compressed), cacheable: true, bytes: tile.data.length, rawBody: tile.data, encoding }
     }
     catch (error) {
       if (!(error instanceof ArchiveNotFoundError))
@@ -481,6 +492,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   }
 
   const tileStore = options.tileStore
+  const tileStoreOrigin = tileStore?.origin.replace(/\/$/, '')
   const tileCacheOrigin = options.cacheOrigin?.replace(/\/$/, '')
   const tileStorePrefix = tileStore?.prefix ?? '_tiles/'
 
@@ -493,8 +505,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   async function fromTileStore(key: string): Promise<{ response: Response, bytes: number } | undefined> {
     let stored: Response
     try {
-      stored = await fetch(`${tileStore!.origin.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`, {
-        cf: { cacheEverything: true, cacheTtl: 31536000 },
+      stored = await fetch(`${tileStoreOrigin}/${key.split('/').map(encodeURIComponent).join('/')}`, {
+        // Never cache 404/5xx at the CDN tier: a first miss is written to R2
+        // right away and other colos must see it on their next fetch.
+        cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 31536000, '404': 0, '500-599': 0 } },
       } as RequestInit)
     }
     catch {
@@ -523,13 +537,12 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   }
 
   /** Write a tile cut from the archive back to the bucket for every other data center. */
-  async function storeTile(bucket: R2Bucket, key: string, response: Response): Promise<void> {
-    const bytes = new Uint8Array(await response.arrayBuffer())
+  async function storeTile(bucket: R2Bucket, key: string, bytes: Uint8Array, encoding?: string): Promise<void> {
     await bucket.put!(key, bytes, {
       httpMetadata: {
         contentType: 'application/vnd.mapbox-vector-tile',
         cacheControl: tileCacheControl,
-        ...(response.headers.get('Content-Encoding') ? { contentEncoding: response.headers.get('Content-Encoding')! } : {}),
+        ...(encoding ? { contentEncoding: encoding } : {}),
       },
     })
   }
@@ -570,11 +583,15 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       return { response: finish(request, response), event: event('store', bytes) }
     }
 
-    const { response, cacheable, bytes } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, ctx)
-    if (cache && cacheable)
-      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone(), metered(bytes))).catch(() => {}))
+    const { response, cacheable, bytes, rawBody, encoding } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, ctx)
+    if (cache && cacheable) {
+      const cacheCopy = rawBody !== undefined
+        ? forCache(response, metered(bytes), rawBody)
+        : forCache(response.clone(), metered(bytes))
+      ctx.waitUntil(cache.put(cacheKey, cacheCopy).catch(() => {}))
+    }
     if (tileStore && cacheable && bucket.put && (response.status === 200 || response.status === 204))
-      ctx.waitUntil(storeTile(bucket, storedKey, response.clone()).catch(() => {}))
+      ctx.waitUntil(storeTile(bucket, storedKey, rawBody ?? EMPTY_BYTES, encoding).catch(() => {}))
     return { response: finish(request, response), event: event('origin', bytes) }
   }
 
@@ -619,9 +636,9 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     if (options.tileJson)
       document = keepAttribution(options.tileJson(document, request), published, replace)
 
-    const body = JSON.stringify(document)
-    const bytes = new TextEncoder().encode(body).length
-    const response = respond(200, body, {
+    const encoded = TEXT_ENCODER.encode(JSON.stringify(document))
+    const bytes = encoded.byteLength
+    const response = respond(200, encoded as Uint8Array<ArrayBuffer>, {
       'Content-Type': 'application/json',
       'Cache-Control': tilejsonCacheControl,
       // Not the stored object's ETag: this is a different document (its tile
@@ -631,7 +648,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       'ETag': `W/"tilejson-${object.etag}"`,
     })
     if (cache)
-      ctx.waitUntil(cache.put(cacheKey, forCache(response.clone(), metered(bytes))).catch(() => {}))
+      ctx.waitUntil(cache.put(cacheKey, forCache(response, metered(bytes), encoded)).catch(() => {}))
     return { response: finish(request, response), event: event('origin', bytes) }
   }
 
@@ -716,6 +733,8 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
 
   const { authorize, onServed } = options
   const extraHeaders = options.allowHeaders ?? []
+  const extraHeadersLower = extraHeaders.map(h => h.toLowerCase())
+  const defaultPreflightAllowed = ['Range, If-Match, If-None-Match', ...extraHeaders].join(', ')
 
   /** Tell `onServed`, through `waitUntil`; its failures stay its own. */
   function report(served: Served, request: Request, url: URL, env: TileWorkerEnv, ctx: ExecutionContext, context: unknown): void {
@@ -732,9 +751,17 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
         // The headers the preflight names are allowed, as are the configured
         // ones (a key header); with neither, the conditional and range ones.
         const asked = request.headers.get('Access-Control-Request-Headers')
-        const named = (asked ?? '').toLowerCase().split(',').map(h => h.trim())
-        const extra = extraHeaders.filter(h => !named.includes(h.toLowerCase()))
-        const allowed = [asked ?? 'Range, If-Match, If-None-Match', ...extra].join(', ')
+        let allowed = defaultPreflightAllowed
+        if (asked) {
+          if (extraHeaders.length === 0) {
+            allowed = asked
+          }
+          else {
+            const named = asked.toLowerCase().split(',').map(h => h.trim())
+            const missing = extraHeaders.filter((_, i) => !named.includes(extraHeadersLower[i]!))
+            allowed = missing.length > 0 ? `${asked}, ${missing.join(', ')}` : asked
+          }
+        }
         return respond(204, null, {
           'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
           'Access-Control-Allow-Headers': allowed,
@@ -755,8 +782,9 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
         }
         const url = new URL(request.url)
         const bucket = bucketOf(env)
-        const tile = url.pathname === `/${tilejsonKey}` ? null : TILE_PATH.exec(url.pathname)
-        const served = url.pathname === `/${tilejsonKey}`
+        const isTileJson = url.pathname === tilejsonPath
+        const tile = isTileJson ? null : TILE_PATH.exec(url.pathname)
+        const served = isTileJson
           ? await serveTileJSON(request, url, bucket, ctx)
           : tile
             ? await serveTile(request, url, bucket, ctx, tile)
