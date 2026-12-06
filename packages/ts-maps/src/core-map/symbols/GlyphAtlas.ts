@@ -32,23 +32,141 @@ function applyTracking(ctx: CanvasRenderingContext2D, spacing?: number): boolean
   return true
 }
 
+let sharedGraphemeSegmenter: Intl.Segmenter | null | undefined
+
+function getGraphemeSegmenter(): Intl.Segmenter | null {
+  if (sharedGraphemeSegmenter === undefined) {
+    sharedGraphemeSegmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      : null
+  }
+  return sharedGraphemeSegmenter
+}
+
+/**
+ * Split text into user-perceived grapheme clusters using `Intl.Segmenter` when
+ * available, falling back to Unicode code-point iteration. Keeps combining
+ * diacritics, Hebrew/Arabic marks, and emoji sequences intact.
+ */
+export function segmentGraphemes(text: string): string[] {
+  if (!text)
+    return []
+  const segmenter = getGraphemeSegmenter()
+  if (segmenter) {
+    const out: string[] = []
+    for (const seg of segmenter.segment(text))
+      out.push(seg.segment)
+    return out
+  }
+  return Array.from(text)
+}
+
+function isRtlCodePoint(cp: number): boolean {
+  return (cp >= 0x0590 && cp <= 0x08FF)
+    || (cp >= 0xFB1D && cp <= 0xFDFF)
+    || (cp >= 0xFE70 && cp <= 0xFEFF)
+}
+
+function isStrongLtrCodePoint(cp: number): boolean {
+  return (cp >= 0x0030 && cp <= 0x0039)
+    || (cp >= 0x0041 && cp <= 0x005A)
+    || (cp >= 0x0061 && cp <= 0x007A)
+    || (cp >= 0x00C0 && cp <= 0x02B8)
+    || (cp >= 0x0370 && cp <= 0x052F)
+}
+
+function graphemeDirection(grapheme: string): 'rtl' | 'ltr' | 'neutral' {
+  for (const ch of grapheme) {
+    const cp = ch.codePointAt(0) ?? 0
+    if (isRtlCodePoint(cp))
+      return 'rtl'
+    if (isStrongLtrCodePoint(cp))
+      return 'ltr'
+  }
+  return 'neutral'
+}
+
+/**
+ * Reorder grapheme clusters into visual left-to-right order when RTL scripts
+ * (Arabic/Hebrew Unicode ranges) are present, keeping embedded LTR runs intact.
+ */
+export function orderVisualGraphemes(graphemes: string[]): string[] {
+  if (graphemes.length <= 1)
+    return graphemes
+
+  const dirs: Array<'rtl' | 'ltr' | 'neutral'> = new Array(graphemes.length)
+  let hasRtl = false
+  let baseDir: 'rtl' | 'ltr' | null = null
+
+  for (let i = 0; i < graphemes.length; i++) {
+    const dir = graphemeDirection(graphemes[i]!)
+    dirs[i] = dir
+    if (dir === 'rtl')
+      hasRtl = true
+    if (baseDir === null && dir !== 'neutral')
+      baseDir = dir
+  }
+
+  if (!hasRtl)
+    return graphemes
+
+  const resolvedBase: 'rtl' | 'ltr' = baseDir ?? 'rtl'
+  const resolved: Array<'rtl' | 'ltr'> = new Array(graphemes.length)
+  let i = 0
+  while (i < graphemes.length) {
+    const dir = dirs[i]!
+    if (dir !== 'neutral') {
+      resolved[i] = dir
+      i++
+      continue
+    }
+    const start = i
+    while (i < graphemes.length && dirs[i] === 'neutral')
+      i++
+    const prev = start > 0 ? resolved[start - 1] : undefined
+    const next = i < graphemes.length ? dirs[i] : undefined
+    const fill: 'rtl' | 'ltr' = (prev && prev === next) ? prev : resolvedBase
+    for (let j = start; j < i; j++)
+      resolved[j] = fill
+  }
+
+  const runs: Array<{ dir: 'rtl' | 'ltr', items: string[] }> = []
+  for (let idx = 0; idx < graphemes.length; idx++) {
+    const dir = resolved[idx]!
+    const last = runs[runs.length - 1]
+    if (last && last.dir === dir)
+      last.items.push(graphemes[idx]!)
+    else
+      runs.push({ dir, items: [graphemes[idx]!] })
+  }
+
+  for (const run of runs) {
+    if (run.dir === 'rtl')
+      run.items.reverse()
+  }
+  if (resolvedBase === 'rtl')
+    runs.reverse()
+
+  const out: string[] = []
+  for (const run of runs) {
+    for (const item of run.items)
+      out.push(item)
+  }
+  return out
+}
+
 /**
  * The width tracking adds to a run.
  *
  * Canvas puts the spacing after every glyph including the last, which is what
  * the browsers implementing `letterSpacing` do, so the count is the number of
- * code points rather than the gaps between them.
+ * grapheme clusters rather than the gaps between them.
  */
 function trackingWidth(text: string, spacing?: number): number {
   if (!spacing)
     return 0
 
-  let count = 0
-
-  for (const _ of text)
-    count++
-
-  return count * spacing
+  return segmentGraphemes(text).length * spacing
 }
 
 export interface GlyphMetrics {
@@ -147,8 +265,8 @@ export class GlyphAtlas {
   measure(text: string, style?: { italic?: boolean, bold?: boolean, family?: string }): { width: number, height: number } {
     let width = 0
     let height = 0
-    // Walk Unicode code points so surrogate pairs contribute as a single glyph.
-    for (const ch of text) {
+    // Walk grapheme clusters so combining diacritics and surrogate pairs stay intact.
+    for (const ch of segmentGraphemes(text)) {
       const cp = ch.codePointAt(0) ?? 0
       const g = this.getOrAddGlyph(cp, style)
       width += g.advance
@@ -159,8 +277,8 @@ export class GlyphAtlas {
   }
 
   /**
-   * Per-glyph advances at a given text size, walking code points so a
-   * surrogate pair counts once.
+   * Per-glyph advances at a given text size, walking grapheme clusters so
+   * combining diacritics stay intact and ordering RTL runs visually left-to-right.
    *
    * Line placement needs each glyph's own width to step along the geometry;
    * `measure` only reports the total.
@@ -168,20 +286,21 @@ export class GlyphAtlas {
   advances(text: string, size: number, style?: { italic?: boolean, bold?: boolean, family?: string, letterSpacing?: number }): Array<{ char: string, advance: number }> {
     const ctx = this._ctx
     const out: Array<{ char: string, advance: number }> = []
+    const graphemes = orderVisualGraphemes(segmentGraphemes(text))
+    const tracking = style?.letterSpacing ?? 0
 
     if (ctx) {
-      // Measured at the size it will be drawn at, with the same font — so the
+      // Measured at the size it will be drawn at, with the same font, so the
       // glyphs a line label steps along land exactly where the text engine
       // will put them. Scaling a 24px advance drifts, and a label a dozen
       // glyphs long drifts visibly.
       ctx.save()
       ctx.font = this.fontString(size, style)
-      const tracking = style?.letterSpacing ?? 0
 
       // Added per glyph rather than set on the context: these are measured one
-      // character at a time, and a context that spaces after every glyph would
+      // cluster at a time, and a context that spaces after every glyph would
       // report the tracking on each of them anyway.
-      for (const ch of text)
+      for (const ch of graphemes)
         out.push({ char: ch, advance: ctx.measureText(ch).width + tracking })
       ctx.restore()
       return out
@@ -189,10 +308,10 @@ export class GlyphAtlas {
 
     // No 2D context (a stubbed canvas): fall back to the atlas metrics.
     const scale = size / this._fontSize
-    for (const ch of text) {
+    for (const ch of graphemes) {
       const cp = ch.codePointAt(0) ?? 0
       const g = this.getOrAddGlyph(cp, style)
-      out.push({ char: ch, advance: g.advance * scale })
+      out.push({ char: ch, advance: g.advance * scale + tracking })
     }
     return out
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { GlyphAtlas } from '../src/core-map/symbols/GlyphAtlas'
+import { GlyphAtlas, orderVisualGraphemes, segmentGraphemes } from '../src/core-map/symbols/GlyphAtlas'
 
 describe('GlyphAtlas', () => {
   test('getOrAddGlyph caches per codepoint + style', () => {
@@ -71,5 +71,30 @@ describe('GlyphAtlas', () => {
     // Inside the glyph means past the 128 edge value.
     expect(centre).toBeGreaterThan(128)
     expect(corner).toBeLessThan(128)
+  })
+
+  test('keeps combining diacritics and grapheme clusters intact in segmentGraphemes and advances', () => {
+    const decomposed = 'Cafe\u0301'
+    expect(segmentGraphemes(decomposed)).toEqual(['C', 'a', 'f', 'e\u0301'])
+
+    const atlas = new GlyphAtlas({ fontSize: 24 })
+    const adv = atlas.advances(decomposed, 14)
+    expect(adv.map(a => a.char)).toEqual(['C', 'a', 'f', 'e\u0301'])
+  })
+
+  test('preserves visual order for Arabic and Hebrew RTL runs in advances', () => {
+    const hebrew = 'שלום'
+    expect(orderVisualGraphemes(segmentGraphemes(hebrew))).toEqual(['ם', 'ו', 'ל', 'ש'])
+
+    const arabic = 'شارع'
+    const atlas = new GlyphAtlas({ fontSize: 24 })
+    expect(atlas.advances(arabic, 14).map(a => a.char)).toEqual(['ع', 'ر', 'ا', 'ش'])
+
+    // Mixed RTL base with embedded LTR digits keeps digits LTR while reversing RTL text
+    expect(orderVisualGraphemes(segmentGraphemes('רחוב 42'))).toEqual(['4', '2', ' ', 'ב', 'ו', 'ח', 'ר'])
+
+    // Hebrew with combining vowel marks keeps marks attached to their base letters in visual order
+    const pointed = 'ש\u05B8לו\u05B9ם'
+    expect(orderVisualGraphemes(segmentGraphemes(pointed))).toEqual(['ם', 'ו\u05B9', 'ל', 'ש\u05B8'])
   })
 })

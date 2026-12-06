@@ -1,7 +1,7 @@
 export type { CollisionBox, CollisionIndexOptions } from './CollisionIndex'
 export { CollisionIndex } from './CollisionIndex'
 export type { GlyphAtlasOptions, GlyphMetrics } from './GlyphAtlas'
-export { GlyphAtlas } from './GlyphAtlas'
+export { GlyphAtlas, orderVisualGraphemes, segmentGraphemes } from './GlyphAtlas'
 export type { SpriteEntry } from './IconAtlas'
 export { IconAtlas } from './IconAtlas'
 export type { Glyph, GlyphRange, LoadGlyphsOptions } from './loadGlyphs'

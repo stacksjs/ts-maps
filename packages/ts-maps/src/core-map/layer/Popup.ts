@@ -24,6 +24,7 @@ export class Popup extends DivOverlay {
 
   onAdd(map: any): void {
     super.onAdd(map)
+    this._attachResizeObserver()
     map.fire('popupopen', { popup: this })
     if (this._source) {
       this._source.fire('popupopen', { popup: this }, true)
@@ -33,6 +34,10 @@ export class Popup extends DivOverlay {
   }
 
   onRemove(map: any): void {
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect()
+      this._resizeObserver = undefined
+    }
     super.onRemove(map)
     map.fire('popupclose', { popup: this })
     if (this._source) {
@@ -40,6 +45,21 @@ export class Popup extends DivOverlay {
       if (!(this._source instanceof Path))
       this._source.off('preclick', DomEvent.stopPropagation)
     }
+  }
+
+  _attachResizeObserver(): void {
+    if (!this.options!.trackResize || this._resizeObserver || !this._contentNode || typeof ResizeObserver !== 'function')
+      return
+    this._resizeObserver = new ResizeObserver((entries) => {
+      if (!this._map)
+        return
+      this._containerWidth = entries[0]?.contentRect?.width
+      this._containerHeight = entries[0]?.contentRect?.height
+      this._updateLayout()
+      this._updatePosition()
+      this._adjustPan()
+    })
+    this._resizeObserver.observe(this._contentNode)
   }
 
   getEvents(): Record<string, any> {
@@ -77,18 +97,7 @@ export class Popup extends DivOverlay {
       })
     }
 
-    if (this.options!.trackResize) {
-      this._resizeObserver = new ResizeObserver((entries) => {
-        if (!this._map)
-        return
-        this._containerWidth = entries[0]?.contentRect?.width
-        this._containerHeight = entries[0]?.contentRect?.height
-        this._updateLayout()
-        this._updatePosition()
-        this._adjustPan()
-      })
-      this._resizeObserver.observe(this._contentNode!)
-    }
+    this._attachResizeObserver()
   }
 
   _updateLayout(): void {
