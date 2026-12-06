@@ -83,12 +83,18 @@ export async function loadSprite(base: string, options: LoadSpriteOptions = {}):
   const wanted = (options.pixelRatio ?? 1) > 1 ? 2 : 1
 
   const attempt = async (ratio: number): Promise<LoadedSprite> => {
-    const response = await doFetch(spriteUrl(base, 'json', ratio), { signal: options.signal })
+    // Fetch the sprite JSON index and PNG bitmap in parallel so cold startup
+    // saves an entire network round-trip.
+    const indexPromise = doFetch(spriteUrl(base, 'json', ratio), { signal: options.signal })
+    const imagePromise = loadImage(spriteUrl(base, 'png', ratio))
+    // Avoid unhandled rejection if the index check throws first.
+    imagePromise.catch(() => {})
+
+    const response = await indexPromise
     if (!response.ok)
       throw new Error(`HTTP ${response.status} fetching sprite index for ${base}`)
 
-    const index = await response.json() as SpriteIndex
-    const image = await loadImage(spriteUrl(base, 'png', ratio))
+    const [index, image] = await Promise.all([response.json() as Promise<SpriteIndex>, imagePromise])
     return { index, image, pixelRatio: ratio }
   }
 

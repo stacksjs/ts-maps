@@ -86,30 +86,26 @@ export function offsetPixels(offset: unknown, textSize: number): Vec {
 export function rotatedBounds(x: number, y: number, width: number, height: number, angle: number, originX: number = x, originY: number = y): { minX: number, minY: number, maxX: number, maxY: number } {
   const cos = Math.cos(angle)
   const sin = Math.sin(angle)
-  const corners: Vec[] = [
-    { x, y },
-    { x: x + width, y },
-    { x: x + width, y: y + height },
-    { x, y: y + height },
-  ]
+  const dx0 = x - originX
+  const dy0 = y - originY
+  const dx1 = dx0 + width
+  const dy1 = dy0 + height
 
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
+  const x0 = originX + dx0 * cos - dy0 * sin
+  const y0 = originY + dx0 * sin + dy0 * cos
+  const x1 = originX + dx1 * cos - dy0 * sin
+  const y1 = originY + dx1 * sin + dy0 * cos
+  const x2 = originX + dx1 * cos - dy1 * sin
+  const y2 = originY + dx1 * sin + dy1 * cos
+  const x3 = originX + dx0 * cos - dy1 * sin
+  const y3 = originY + dx0 * sin + dy1 * cos
 
-  for (const corner of corners) {
-    const dx = corner.x - originX
-    const dy = corner.y - originY
-    const rx = originX + dx * cos - dy * sin
-    const ry = originY + dx * sin + dy * cos
-    if (rx < minX) minX = rx
-    if (ry < minY) minY = ry
-    if (rx > maxX) maxX = rx
-    if (ry > maxY) maxY = ry
+  return {
+    minX: Math.min(x0, x1, x2, x3),
+    minY: Math.min(y0, y1, y2, y3),
+    maxX: Math.max(x0, x1, x2, x3),
+    maxY: Math.max(y0, y1, y2, y3),
   }
-
-  return { minX, minY, maxX, maxY }
 }
 
 export interface PlacedGlyph {
@@ -147,7 +143,7 @@ export function lineLength(line: Vec[]): number {
   for (let i = 1; i < line.length; i++) {
     const dx = line[i]!.x - line[i - 1]!.x
     const dy = line[i]!.y - line[i - 1]!.y
-    total += Math.hypot(dx, dy)
+    total += Math.sqrt(dx * dx + dy * dy)
   }
   return total
 }
@@ -163,7 +159,7 @@ export function pointAtDistance(line: Vec[], distance: number): (Vec & { angle: 
     const b = line[i]!
     const dx = b.x - a.x
     const dy = b.y - a.y
-    const segment = Math.hypot(dx, dy)
+    const segment = Math.sqrt(dx * dx + dy * dy)
     if (segment === 0)
       continue
 
@@ -185,36 +181,97 @@ export function pointAtDistance(line: Vec[], distance: number): (Vec & { angle: 
  */
 export function placeGlyphsAlongLine(line: Vec[], options: LinePlacementOptions): PlacedGlyph[] | null {
   const { advances, start } = options
-  if (!advances.length || line.length < 2)
+  const count = advances.length
+  const lineLen = line.length
+  if (!count || lineLen < 2 || start < 0)
+    return null
+
+  let total = 0
+  for (let i = 0; i < count; i++)
+    total += advances[i]!
+
+  // Walk once to locate `start` and `start + total` — validates fit and
+  // resolves upright orientation without scanning the polyline from vertex 0
+  // for every glyph (O(V + G) instead of O(V * G)).
+  let startSeg = -1
+  let startTravelled = 0
+  let fromX = 0
+  let toX = 0
+  let foundEnd = false
+  let travelled = 0
+  const endDist = start + total
+
+  for (let i = 1; i < lineLen; i++) {
+    const a = line[i - 1]!
+    const b = line[i]!
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const seg = Math.sqrt(dx * dx + dy * dy)
+    if (seg === 0)
+      continue
+
+    const nextTravelled = travelled + seg
+    if (startSeg === -1 && nextTravelled >= start) {
+      startSeg = i
+      startTravelled = travelled
+      fromX = a.x + dx * ((start - travelled) / seg)
+    }
+    if (nextTravelled >= endDist) {
+      toX = a.x + dx * ((endDist - travelled) / seg)
+      foundEnd = true
+      break
+    }
+    travelled = nextTravelled
+  }
+
+  if (startSeg === -1 || !foundEnd)
     return null
 
   const maxAngle = ((options.maxAngle ?? 45) * Math.PI) / 180
-  const total = advances.reduce((sum, a) => sum + a, 0)
-  if (start + total > lineLength(line))
-    return null
+  const flip = options.keepUpright !== false && toX < fromX
 
-  // Direction is decided once, from the label's span as a whole: deciding per
-  // glyph would let a label flip halfway through a curve.
-  let flip = false
-  if (options.keepUpright !== false) {
-    const from = pointAtDistance(line, start)
-    const to = pointAtDistance(line, start + total)
-    if (from && to && to.x < from.x)
-      flip = true
-  }
-
-  const placed: PlacedGlyph[] = []
+  const placed: PlacedGlyph[] = new Array(count)
   let cursor = start
   let firstAngle: number | null = null
 
-  for (let i = 0; i < advances.length; i++) {
-    const index = flip ? advances.length - 1 - i : i
+  // Monotonic segment walker starting at `startSeg`.
+  let segIdx = startSeg
+  let segTravelled = startTravelled
+  let segA = line[segIdx - 1]!
+  let segB = line[segIdx]!
+  let segDx = segB.x - segA.x
+  let segDy = segB.y - segA.y
+  let segLength = Math.sqrt(segDx * segDx + segDy * segDy)
+  let segAngle = Number.NaN
+
+  for (let i = 0; i < count; i++) {
+    const index = flip ? count - 1 - i : i
     const advance = advances[index]!
-    const at = pointAtDistance(line, cursor + advance / 2)
-    if (!at)
+    const target = cursor + advance / 2
+
+    while (segTravelled + segLength < target) {
+      segTravelled += segLength
+      segIdx++
+      if (segIdx >= lineLen)
+        return null
+      segA = line[segIdx - 1]!
+      segB = line[segIdx]!
+      segDx = segB.x - segA.x
+      segDy = segB.y - segA.y
+      segLength = Math.sqrt(segDx * segDx + segDy * segDy)
+      segAngle = Number.NaN
+    }
+    if (segLength === 0)
       return null
 
-    const angle = flip ? at.angle + Math.PI : at.angle
+    if (Number.isNaN(segAngle))
+      segAngle = Math.atan2(segDy, segDx)
+
+    const t = (target - segTravelled) / segLength
+    const px = segA.x + segDx * t
+    const py = segA.y + segDy * t
+
+    const angle = flip ? segAngle + Math.PI : segAngle
     if (firstAngle === null) {
       firstAngle = angle
     }
@@ -230,16 +287,17 @@ export function placeGlyphsAlongLine(line: Vec[], options: LinePlacementOptions)
     // from the sample point taken at the glyph's centre.
     const cos = Math.cos(angle)
     const sin = Math.sin(angle)
-    placed.push({
-      x: at.x - cos * (advance / 2),
-      y: at.y - sin * (advance / 2),
+    const outIdx = flip ? count - 1 - i : i
+    placed[outIdx] = {
+      x: px - cos * (advance / 2),
+      y: py - sin * (advance / 2),
       angle,
       index,
-    })
+    }
     cursor += advance
   }
 
-  return flip ? placed.reverse() : placed
+  return placed
 }
 
 /**

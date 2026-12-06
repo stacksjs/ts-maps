@@ -42,6 +42,7 @@ export class IconAtlas {
   private _cursorY: number
   private _rowH: number
   private _sdfCache: Map<string, HTMLCanvasElement>
+  private _sdfFields: Map<string, Uint8ClampedArray>
 
   constructor() {
     this.canvas = document.createElement('canvas')
@@ -53,6 +54,7 @@ export class IconAtlas {
     this._cursorY = 0
     this._rowH = 0
     this._sdfCache = new Map()
+    this._sdfFields = new Map()
   }
 
   addSprite(entry: SpriteEntry, source: HTMLImageElement | HTMLCanvasElement | ImageData): void {
@@ -83,6 +85,8 @@ export class IconAtlas {
           dctx.putImageData(source, 0, 0)
           ctx.drawImage(detour, entry.x, entry.y, w, h, dx, dy, w, h)
         }
+        detour.width = 0
+        detour.height = 0
       }
       else {
         ctx.drawImage(source as HTMLImageElement | HTMLCanvasElement, entry.x, entry.y, w, h, dx, dy, w, h)
@@ -99,6 +103,7 @@ export class IconAtlas {
       sdf: entry.sdf,
     }
     this._sprites.set(entry.id, packed)
+    this._sdfFields.delete(entry.id)
 
     this._cursorX += w
     if (h > this._rowH)
@@ -171,8 +176,12 @@ export class IconAtlas {
     const key = `${entry.id}|${color}|${haloColor ?? ''}|${haloWidth}`
 
     const cached = this._sdfCache.get(key)
-    if (cached)
+    if (cached) {
+      // Refresh LRU recency so frequently drawn icons stay warm.
+      this._sdfCache.delete(key)
+      this._sdfCache.set(key, cached)
       return cached
+    }
 
     const w = entry.width
     const h = entry.height
@@ -184,17 +193,25 @@ export class IconAtlas {
     if (!octx || !src)
       return out
 
-    let field: ImageData
-    try {
-      field = src.getImageData(entry.x, entry.y, w, h)
-    }
-    catch {
-      // A tainted sheet cannot be read back. Nothing useful to draw.
-      return out
+    let fieldData = this._sdfFields.get(entry.id)
+    if (!fieldData) {
+      try {
+        fieldData = src.getImageData(entry.x, entry.y, w, h).data
+        if (this._sdfFields.size >= 256) {
+          const oldest = this._sdfFields.keys().next().value
+          if (oldest !== undefined)
+            this._sdfFields.delete(oldest)
+        }
+        this._sdfFields.set(entry.id, fieldData)
+      }
+      catch {
+        // A tainted sheet cannot be read back. Nothing useful to draw.
+        return out
+      }
     }
 
     const pixels = octx.createImageData(w, h)
-    pixels.data.set(renderSdfPixels(field.data, w, h, { color, haloColor, haloWidth }))
+    pixels.data.set(renderSdfPixels(fieldData, w, h, { color, haloColor, haloWidth }))
     octx.putImageData(pixels, 0, 0)
 
     // Evict oldest LRU entry (releasing its canvas backing store) instead of

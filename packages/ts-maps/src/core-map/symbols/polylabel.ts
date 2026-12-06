@@ -68,6 +68,43 @@ function cell(x: number, y: number, h: number, polygon: XY[][]): Cell {
   return { x, y, h, d, max: d + h * Math.SQRT2 }
 }
 
+function heapPush(heap: Cell[], item: Cell): void {
+  let i = heap.length
+  heap.push(item)
+  while (i > 0) {
+    const parent = (i - 1) >> 1
+    if (heap[parent]!.max >= item.max)
+      break
+    heap[i] = heap[parent]!
+    i = parent
+  }
+  heap[i] = item
+}
+
+function heapPop(heap: Cell[]): Cell {
+  const top = heap[0]!
+  const last = heap.pop()!
+  const len = heap.length
+  if (len > 0) {
+    let i = 0
+    while (true) {
+      const left = (i << 1) + 1
+      if (left >= len)
+        break
+      const right = left + 1
+      let largest = left
+      if (right < len && heap[right]!.max > heap[left]!.max)
+        largest = right
+      if (last.max >= heap[largest]!.max)
+        break
+      heap[i] = heap[largest]!
+      i = largest
+    }
+    heap[i] = last
+  }
+  return top
+}
+
 /** The pole of inaccessibility of one polygon (outer ring, then holes), to within `precision`. */
 export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): XY {
   const outer = polygon[0]
@@ -75,11 +112,12 @@ export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): X
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  for (const p of outer) {
-    minX = Math.min(minX, p.x)
-    minY = Math.min(minY, p.y)
-    maxX = Math.max(maxX, p.x)
-    maxY = Math.max(maxY, p.y)
+  for (let i = 0; i < outer.length; i++) {
+    const p = outer[i]!
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.x > maxX) maxX = p.x
+    if (p.y > maxY) maxY = p.y
   }
   const width = maxX - minX
   const height = maxY - minY
@@ -87,25 +125,27 @@ export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): X
   if (size === 0)
     return { x: minX, y: minY }
 
-  // Cells over the bounding box, finest-promising first. A sorted array
-  // stands in for a priority queue: polygons here have tens of vertices.
+  // Binary max-heap ordered by cell.max (O(log K) push/pop instead of sorting
+  // the entire queue on every iteration).
   const queue: Cell[] = []
   const h = size / 2
   for (let x = minX; x < maxX; x += size) {
     for (let y = minY; y < maxY; y += size)
-      queue.push(cell(x + h, y + h, h, polygon))
+      heapPush(queue, cell(x + h, y + h, h, polygon))
   }
 
   let best = cell(minX + width / 2, minY + height / 2, 0, polygon)
   for (let i = 0; i < 500 && queue.length; i++) {
-    queue.sort((a, b) => a.max - b.max)
-    const c = queue.pop()!
+    const c = heapPop(queue)
     if (c.d > best.d)
       best = c
     if (c.max - best.d <= precision)
       continue
     const half = c.h / 2
-    queue.push(cell(c.x - half, c.y - half, half, polygon), cell(c.x + half, c.y - half, half, polygon), cell(c.x - half, c.y + half, half, polygon), cell(c.x + half, c.y + half, half, polygon))
+    heapPush(queue, cell(c.x - half, c.y - half, half, polygon))
+    heapPush(queue, cell(c.x + half, c.y - half, half, polygon))
+    heapPush(queue, cell(c.x - half, c.y + half, half, polygon))
+    heapPush(queue, cell(c.x + half, c.y + half, half, polygon))
   }
   return { x: best.x, y: best.y }
 }
@@ -118,6 +158,7 @@ export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): X
  */
 export function polygonLabelPoints(rings: XY[][], precision: number = 1): Array<XY & { area: number }> {
   const polygons: XY[][][] = []
+  const areas: number[] = []
   let sign = 0
   for (const ring of rings) {
     const a = area(ring)
@@ -126,10 +167,13 @@ export function polygonLabelPoints(rings: XY[][], precision: number = 1): Array<
     // The first ring's winding is the outer one's.
     if (!sign)
       sign = Math.sign(a)
-    if (Math.sign(a) === sign)
+    if (Math.sign(a) === sign) {
       polygons.push([ring])
-    else
+      areas.push(Math.abs(a))
+    }
+    else {
       polygons[polygons.length - 1]?.push(ring)
+    }
   }
-  return polygons.map(p => ({ ...poleOfInaccessibility(p, precision), area: Math.abs(area(p[0]!)) }))
+  return polygons.map((p, idx) => ({ ...poleOfInaccessibility(p, precision), area: areas[idx]! }))
 }
