@@ -169,10 +169,18 @@ export class SVG extends Renderer {
   }
 
   static pointsToPath(rings: any[], closed?: boolean): string {
-    const str = rings.flatMap(points => [
-    ...points.map((p: any, j: number) => `${(j ? 'L' : 'M') + p.x} ${p.y}`),
-    closed ? 'z' : '',
-    ]).join('')
+    let str = ''
+    for (let i = 0; i < rings.length; i++) {
+      const points = rings[i]
+      const plen = points.length
+      if (!plen)
+        continue
+      str += `M${points[0].x} ${points[0].y}`
+      for (let j = 1; j < plen; j++)
+        str += `L${points[j].x} ${points[j].y}`
+      if (closed)
+        str += 'z'
+    }
     return str || 'M0 0'
   }
 }

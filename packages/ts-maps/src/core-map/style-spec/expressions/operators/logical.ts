@@ -193,7 +193,8 @@ export function registerLogicalOps(): void {
         path,
       )
     const input = compile(args[0], 'value', path.concat(1))
-    const branches: Array<{ labels: unknown[], val: CompiledExpression }> = []
+    const table = new Map<unknown, CompiledExpression>()
+    const all: CompiledExpression[] = [input]
     for (let i = 1; i < args.length - 1; i += 2) {
       const label = args[i]
       const labels = Array.isArray(label) ? label : [label]
@@ -205,24 +206,23 @@ export function registerLogicalOps(): void {
             path.concat(i + 1),
           )
       }
-      branches.push({
-        labels,
-        val: compile(args[i + 1], expected, path.concat(i + 2)),
-      })
+      const val = compile(args[i + 1], expected, path.concat(i + 2))
+      all.push(val)
+      for (const l of labels) {
+        // NaN never matches under strictEq; first-declared label wins on duplicates.
+        if (!(typeof l === 'number' && Number.isNaN(l)) && !table.has(l))
+          table.set(l, val)
+      }
     }
     const fallback = compile(args[args.length - 1], expected, path.concat(args.length))
-    const all: CompiledExpression[] = [input, fallback]
-    for (const b of branches) all.push(b.val)
+    all.push(fallback)
     return {
       evaluate: (ctx) => {
         const x = input.evaluate(ctx)
-        for (let i = 0; i < branches.length; i++) {
-          const br = branches[i]!
-          for (let j = 0; j < br.labels.length; j++) {
-            if (strictEq(x, br.labels[j])) return br.val.evaluate(ctx)
-          }
-        }
-        return fallback.evaluate(ctx)
+        if (typeof x === 'number' && Number.isNaN(x))
+          return fallback.evaluate(ctx)
+        const hit = table.get(x)
+        return hit ? hit.evaluate(ctx) : fallback.evaluate(ctx)
       },
       returnType: expected,
       ...mergeDeps(all),
@@ -275,12 +275,67 @@ export function registerLogicalOps(): void {
     if (args.length === 2 && Array.isArray(args[1])) {
       const needle = compile(args[0], 'value', path.concat(1))
       const haystack = compile(args[1], 'value', path.concat(2))
+      if (!haystack.dependsOnZoom && !haystack.dependsOnFeature && !haystack.dependsOnFeatureState) {
+        const constantHay = haystack.evaluate({ zoom: 0 })
+        if (Array.isArray(constantHay)) {
+          if (constantHay.length >= 4) {
+            const set = new Set<unknown>()
+            for (let i = 0; i < constantHay.length; i++) {
+              const v = constantHay[i]
+              if (!(typeof v === 'number' && Number.isNaN(v)))
+                set.add(v)
+            }
+            return {
+              evaluate: (ctx) => {
+                const x = needle.evaluate(ctx)
+                if (typeof x === 'number' && Number.isNaN(x))
+                  return false
+                return set.has(x)
+              },
+              returnType: 'boolean',
+              ...mergeDeps([needle]),
+            }
+          }
+          return {
+            evaluate: (ctx) => {
+              const x = needle.evaluate(ctx)
+              for (let i = 0; i < constantHay.length; i++) {
+                if (strictEq(x, constantHay[i]))
+                  return true
+              }
+              return false
+            },
+            returnType: 'boolean',
+            ...mergeDeps([needle]),
+          }
+        }
+        if (typeof constantHay === 'string') {
+          return {
+            evaluate: (ctx) => {
+              const x = needle.evaluate(ctx)
+              return typeof x === 'string' && constantHay.includes(x)
+            },
+            returnType: 'boolean',
+            ...mergeDeps([needle]),
+          }
+        }
+        return {
+          evaluate: () => false,
+          returnType: 'boolean',
+          ...mergeDeps([needle]),
+        }
+      }
       return {
         evaluate: (ctx) => {
           const x = needle.evaluate(ctx)
           const hay = haystack.evaluate(ctx)
-          if (Array.isArray(hay))
-            return hay.some(value => strictEq(x, value))
+          if (Array.isArray(hay)) {
+            for (let i = 0; i < hay.length; i++) {
+              if (strictEq(x, hay[i]))
+                return true
+            }
+            return false
+          }
           // A string haystack is a substring test, as the spec defines it.
           if (typeof hay === 'string')
             return typeof x === 'string' && hay.includes(x)
@@ -293,6 +348,24 @@ export function registerLogicalOps(): void {
 
     const input = compile(args[0], 'value', path.concat(1))
     const haystack = args.slice(1)
+    if (haystack.length >= 4) {
+      const set = new Set<unknown>()
+      for (let i = 0; i < haystack.length; i++) {
+        const v = haystack[i]
+        if (!(typeof v === 'number' && Number.isNaN(v)))
+          set.add(v)
+      }
+      return {
+        evaluate: (ctx) => {
+          const x = input.evaluate(ctx)
+          if (typeof x === 'number' && Number.isNaN(x))
+            return false
+          return set.has(x)
+        },
+        returnType: 'boolean',
+        ...mergeDeps([input]),
+      }
+    }
     return {
       evaluate: (ctx) => {
         const x = input.evaluate(ctx)
@@ -310,6 +383,24 @@ export function registerLogicalOps(): void {
       throw new ExpressionError('"!in" expects at least 1 argument', ['!in', ...args], path)
     const input = compile(args[0], 'value', path.concat(1))
     const haystack = args.slice(1)
+    if (haystack.length >= 4) {
+      const set = new Set<unknown>()
+      for (let i = 0; i < haystack.length; i++) {
+        const v = haystack[i]
+        if (!(typeof v === 'number' && Number.isNaN(v)))
+          set.add(v)
+      }
+      return {
+        evaluate: (ctx) => {
+          const x = input.evaluate(ctx)
+          if (typeof x === 'number' && Number.isNaN(x))
+            return true
+          return !set.has(x)
+        },
+        returnType: 'boolean',
+        ...mergeDeps([input]),
+      }
+    }
     return {
       evaluate: (ctx) => {
         const x = input.evaluate(ctx)

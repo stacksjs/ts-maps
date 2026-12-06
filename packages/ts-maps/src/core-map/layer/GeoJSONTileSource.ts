@@ -12,7 +12,10 @@
 // and small-polygon overlays, where simplification would cost more than it
 // saves. Large line datasets belong in real vector tiles.
 
+import { RTree } from '../geometry/RTree'
+
 const EXTENT = 4096
+const RTREE_THRESHOLD = 64
 
 export interface GeoJSONTileSourceOptions {
   /**
@@ -204,37 +207,48 @@ function clipLine(line: Ring, minX: number, minY: number, maxX: number, maxY: nu
     const dy = b.y - a.y
     let t0 = 0
     let t1 = 1
-    let visible = true
 
-    for (const [p, q] of [[-dx, a.x - minX], [dx, maxX - a.x], [-dy, a.y - minY], [dy, maxY - a.y]] as Array<[number, number]>) {
-      if (p === 0) {
-        if (q < 0) {
-          visible = false
-          break
-        }
+    // Unrolled Liang-Barsky against all 4 tile edges (zero tuple array allocs).
+    if (dx === 0) {
+      if (a.x < minX || a.x > maxX) {
+        if (current.length > 1) parts.push(current)
+        current = []
         continue
       }
-      const r = q / p
-      if (p < 0) {
-        if (r > t1) {
-          visible = false
-          break
-        }
-        if (r > t0) t0 = r
-      }
-      else {
-        if (r < t0) {
-          visible = false
-          break
-        }
-        if (r < t1) t1 = r
+    }
+    else {
+      const invDx = 1 / dx
+      let r1 = (minX - a.x) * invDx
+      let r2 = (maxX - a.x) * invDx
+      if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp }
+      if (r1 > t0) t0 = r1
+      if (r2 < t1) t1 = r2
+      if (t0 > t1) {
+        if (current.length > 1) parts.push(current)
+        current = []
+        continue
       }
     }
 
-    if (!visible) {
-      if (current.length > 1) parts.push(current)
-      current = []
-      continue
+    if (dy === 0) {
+      if (a.y < minY || a.y > maxY) {
+        if (current.length > 1) parts.push(current)
+        current = []
+        continue
+      }
+    }
+    else {
+      const invDy = 1 / dy
+      let r1 = (minY - a.y) * invDy
+      let r2 = (maxY - a.y) * invDy
+      if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp }
+      if (r1 > t0) t0 = r1
+      if (r2 < t1) t1 = r2
+      if (t0 > t1) {
+        if (current.length > 1) parts.push(current)
+        current = []
+        continue
+      }
     }
 
     const start = { x: a.x + dx * t0, y: a.y + dy * t0 }
@@ -265,6 +279,7 @@ function clipLine(line: Ring, minX: number, minY: number, maxX: number, maxY: nu
 
 export class GeoJSONTileSource {
   declare _features: IndexedFeature[]
+  declare _tree: RTree<IndexedFeature> | null
   declare _layerName: string
   declare _buffer: number
   declare _promoteId?: string
@@ -277,6 +292,7 @@ export class GeoJSONTileSource {
     this._promoteId = options.promoteId
     this._generateId = !!options.generateId
     this._features = []
+    this._tree = null
     if (data)
       this.setData(data)
   }
@@ -284,6 +300,7 @@ export class GeoJSONTileSource {
   /** Replace the whole dataset. Cheap enough to call on every feed update. */
   setData(data: unknown): this {
     this._features = []
+    this._tree = null
     const collection = data as any
     const features: any[] = collection?.type === 'FeatureCollection'
       ? (collection.features ?? [])
@@ -325,6 +342,15 @@ export class GeoJSONTileSource {
         bbox: [minX, minY, maxX, maxY],
       })
     }
+
+    if (this._features.length > RTREE_THRESHOLD) {
+      const tree = new RTree<IndexedFeature>()
+      tree.load(this._features.map(f => ({
+        bbox: { minX: f.bbox[0], minY: f.bbox[1], maxX: f.bbox[2], maxY: f.bbox[3] },
+        data: f,
+      })))
+      this._tree = tree
+    }
     return this
   }
 
@@ -360,15 +386,23 @@ export class GeoJSONTileSource {
     })
 
     const kept: LocalFeature[] = []
+    const candidates = this._tree
+      ? this._tree.search({ minX, minY, maxX, maxY }).map(h => h.data)
+      : this._features
 
-    for (const feature of this._features) {
+    for (let fi = 0; fi < candidates.length; fi++) {
+      const feature = candidates[fi]!
       const [fMinX, fMinY, fMaxX, fMaxY] = feature.bbox
       if (fMaxX < minX || fMinX > maxX || fMaxY < minY || fMinY > maxY)
         continue
 
       let rings: Ring[]
 
-      if (feature.type === 1) {
+      // Wholly inside the buffered tile bounds: skip clipping completely.
+      if (fMinX >= minX && fMaxX <= maxX && fMinY >= minY && fMaxY <= maxY) {
+        rings = feature.rings
+      }
+      else if (feature.type === 1) {
         rings = feature.rings
           .map(ring => ring.filter(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
           .filter(ring => ring.length > 0)

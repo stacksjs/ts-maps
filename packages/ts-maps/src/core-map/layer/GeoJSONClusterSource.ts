@@ -85,8 +85,7 @@ export class KDBush {
     return out
   }
 
-  within(qx: number, qy: number, r: number): number[] {
-    const out: number[] = []
+  within(qx: number, qy: number, r: number, out: number[] = []): number[] {
     if (this.ids.length === 0)
       return out
     withinKD(this.ids, this.points, qx, qy, r, 0, this.ids.length - 1, 0, this.nodeSize, out)
@@ -464,6 +463,7 @@ export class GeoJSONClusterSource {
     const r = radius / (extent * 2 ** zoom)
     const sourceTree = this._trees[zoom + 1]!
     const nextBuffer: number[] = []
+    const neighbours: number[] = []
 
     for (let i = 0; i < data.length; i += STRIDE) {
       if (data[i + OFFSET_ZOOM]! <= zoom)
@@ -471,7 +471,8 @@ export class GeoJSONClusterSource {
       data[i + OFFSET_ZOOM] = zoom
       const x = data[i]!
       const y = data[i + 1]!
-      const neighbours = sourceTree.within(x, y, r)
+      neighbours.length = 0
+      sourceTree.within(x, y, r, neighbours)
 
       const numPointsOrigin = data[i + OFFSET_NUM_POINTS]!
       let numPoints = numPointsOrigin

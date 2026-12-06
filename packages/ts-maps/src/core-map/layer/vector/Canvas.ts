@@ -3,6 +3,8 @@ import * as DomEvent from '../../dom/DomEvent'
 import { Bounds } from '../../geometry/Bounds'
 import { Renderer } from './Renderer'
 
+const EMPTY_DASH: number[] = []
+
 interface Order {
   layer: any
   prev: Order | null
@@ -228,28 +230,33 @@ export class Canvas extends Renderer {
 
   _updatePoly(layer: any, closed?: boolean): void {
     if (!this._drawing)
-    return
+      return
     const parts = layer._parts
     const ctx = this._ctx!
-    if (!parts.length)
-    return
+    const len = parts.length
+    if (!len)
+      return
 
     ctx.beginPath()
 
-    parts.forEach((p0: any[]) => {
-      p0.forEach((p: any, j: number) => {
-        ctx[j ? 'lineTo' : 'moveTo'](p.x, p.y)
-      })
+    for (let i = 0; i < len; i++) {
+      const p0 = parts[i]
+      const plen = p0.length
+      if (!plen)
+        continue
+      ctx.moveTo(p0[0].x, p0[0].y)
+      for (let j = 1; j < plen; j++)
+        ctx.lineTo(p0[j].x, p0[j].y)
       if (closed)
-      ctx.closePath()
-    })
+        ctx.closePath()
+    }
 
     this._fillStroke(ctx, layer)
   }
 
   _updateCircle(layer: any): void {
     if (!this._drawing || layer._empty())
-    return
+      return
 
     const p = layer._point
     const ctx = this._ctx!
@@ -265,7 +272,7 @@ export class Canvas extends Renderer {
     ctx.arc(p.x, p.y / s, r, 0, Math.PI * 2, false)
 
     if (s !== 1)
-    ctx.restore()
+      ctx.restore()
 
     this._fillStroke(ctx, layer)
   }
@@ -282,7 +289,7 @@ export class Canvas extends Renderer {
     if (options.stroke && options.weight !== 0) {
       if (ctx.setLineDash) {
         ctx.lineDashOffset = Number(options.dashOffset ?? 0)
-        ctx.setLineDash(options._dashArray ?? [])
+        ctx.setLineDash(options._dashArray ?? EMPTY_DASH)
       }
       ctx.globalAlpha = options.opacity
       ctx.lineWidth = options.weight

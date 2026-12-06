@@ -340,10 +340,15 @@ export class GridLayer extends Layer {
     const x2 = Math.floor(x / 2)
     const y2 = Math.floor(y / 2)
     const z2 = z - 1
-    const coords2 = new Point(x2, y2) as Point & { z: number }
-    coords2.z = z2
-
-    const key = this._tileCoordsToKey(coords2)
+    let key: string
+    if (this._tileCoordsToKey === GridLayer.prototype._tileCoordsToKey) {
+      key = `${x2}:${y2}:${z2}`
+    }
+    else {
+      const coords2 = new Point(x2, y2) as Point & { z: number }
+      coords2.z = z2
+      key = this._tileCoordsToKey(coords2)
+    }
     const tile = this._tiles[key]
 
     if (tile?.active) {
@@ -355,17 +360,25 @@ export class GridLayer extends Layer {
     }
 
     if (z2 > minZoom)
-    return this._retainParent(x2, y2, z2, minZoom)
+      return this._retainParent(x2, y2, z2, minZoom)
 
     return false
   }
 
   _retainChildren(x: number, y: number, z: number, maxZoom: number): void {
+    const defaultKey = this._tileCoordsToKey === GridLayer.prototype._tileCoordsToKey
+    const nextZ = z + 1
     for (let i = 2 * x; i < 2 * x + 2; i++) {
       for (let j = 2 * y; j < 2 * y + 2; j++) {
-        const coords = new Point(i, j) as Point & { z: number }
-        coords.z = z + 1
-        const key = this._tileCoordsToKey(coords)
+        let key: string
+        if (defaultKey) {
+          key = `${i}:${j}:${nextZ}`
+        }
+        else {
+          const coords = new Point(i, j) as Point & { z: number }
+          coords.z = nextZ
+          key = this._tileCoordsToKey(coords)
+        }
         const tile = this._tiles[key]
         if (tile?.active) {
           tile.retain = true
@@ -374,8 +387,8 @@ export class GridLayer extends Layer {
         else if (tile?.loaded) {
           tile.retain = true
         }
-        if (z + 1 < maxZoom)
-        this._retainChildren(i, j, z + 1, maxZoom)
+        if (nextZ < maxZoom)
+          this._retainChildren(i, j, nextZ, maxZoom)
       }
     }
   }
