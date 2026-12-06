@@ -228,8 +228,8 @@ export class VectorTileFeature {
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
         const zx = pbf.readVarint()
         const zy = pbf.readVarint()
-        x += (zx >> 1) ^ (-(zx & 1))
-        y += (zy >> 1) ^ (-(zy & 1))
+        x += (zx >>> 1) ^ (-(zx & 1))
+        y += (zy >>> 1) ^ (-(zy & 1))
         if (x < x1)
           x1 = x
         if (x > x2)

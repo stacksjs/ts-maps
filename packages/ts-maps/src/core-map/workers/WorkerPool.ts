@@ -100,7 +100,7 @@ export function getWorkerHandler(type: string): WorkerHandler | undefined {
 registerWorkerHandler<Uint8Array, FlatTile>(
   'mvt-decode',
   ({ payload }) => decodeMvtFlat(payload),
-  { deps: [decodeMvtFlat], transfer: (result: FlatTile) => flatTileBuffers(result) },
+  { deps: [decodeMvtFlat, flatTileBuffers], transfer: (result: FlatTile) => flatTileBuffers(result) },
 )
 
 // ---------------------------------------------------------------------------
@@ -128,21 +128,21 @@ function buildWorkerScript(): string {
       seen.add(dep.name)
       deps.push(`const ${dep.name} = ${dep.toString()};`)
     }
-    entries.push(`[${JSON.stringify(type)}, (${handler.fn.toString()})]`)
+    entries.push(`[${JSON.stringify(type)}, { fn: (${handler.fn.toString()}), transfer: ${handler.transfer ? `(${handler.transfer.toString()})` : 'null'} }]`)
   }
   return [
     ...deps,
-    // Buffers are handed over rather than copied. Found by walking the
-    // result, so a handler does not have to describe its own layout twice.
+    // Fallback transferable scanner for handlers without an explicit `transfer`
+    // extractor. Deduplicates underlying ArrayBuffers and skips primitive arrays.
     'function collectTransferables(value) {',
-    '  const out = []; const seen = new Set();',
+    '  const out = []; const seen = new Set(); const seenBuf = new Set();',
     '  const walk = (v) => {',
     '    if (!v || typeof v !== "object" || seen.has(v)) return;',
     '    seen.add(v);',
-    '    if (ArrayBuffer.isView(v)) { out.push(v.buffer); return; }',
-    '    if (v instanceof ArrayBuffer) { out.push(v); return; }',
-    '    if (Array.isArray(v)) { for (const item of v) walk(item); return; }',
-    '    for (const key of Object.keys(v)) walk(v[key]);',
+    '    if (ArrayBuffer.isView(v)) { if (!seenBuf.has(v.buffer)) { seenBuf.add(v.buffer); out.push(v.buffer); } return; }',
+    '    if (v instanceof ArrayBuffer) { if (!seenBuf.has(v)) { seenBuf.add(v); out.push(v); } return; }',
+    '    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) { const item = v[i]; if (item && typeof item === "object") walk(item); } return; }',
+    '    for (const key of Object.keys(v)) { const child = v[key]; if (child && typeof child === "object") walk(child); }',
     '  };',
     '  walk(value);',
     '  return out;',
@@ -153,21 +153,21 @@ function buildWorkerScript(): string {
     '  const id = data.id; const type = data.type; const payload = data.payload;',
     '  if (data.__register && type && data.source) {',
     '    try {',
-    '      registry.set(type, new Function(`return (${data.source})`)());',
+    '      registry.set(type, { fn: new Function(`return (${data.source})`)(), transfer: null });',
     '    }',
     '    catch (err) {',
     '      self.postMessage({ id: id, ok: false, error: String(err) });',
     '    }',
     '    return;',
     '  }',
-    '  const handler = registry.get(type);',
-    '  if (!handler) {',
+    '  const entry = registry.get(type);',
+    '  if (!entry) {',
     '    self.postMessage({ id: id, ok: false, error: `unknown task type: ${type}` });',
     '    return;',
     '  }',
     '  try {',
-    '    const result = await handler({ type: type, payload: payload });',
-    '    const transfer = collectTransferables(result);',
+    '    const result = await entry.fn({ type: type, payload: payload });',
+    '    const transfer = entry.transfer ? entry.transfer(result) : collectTransferables(result);',
     '    self.postMessage({ id: id, ok: true, result: result }, transfer);',
     '  }',
     '  catch (err) {',
@@ -318,7 +318,7 @@ export class WorkerPool {
       pending.reject(new Error(error ?? 'worker task failed'))
   }
 
-  async run<T, R>(task: WorkerTask<T, R>): Promise<R> {
+  async run<T, R>(task: WorkerTask<T, R>, transfer?: Transferable[]): Promise<R> {
     if (!this._usable || this._workers.length === 0) {
       const handler = mainThreadHandlers.get(task.type)
       if (!handler)
@@ -337,7 +337,10 @@ export class WorkerPool {
         reject,
       })
       try {
-        worker.postMessage({ id, type: task.type, payload: task.payload })
+        if (transfer && transfer.length > 0)
+          worker.postMessage({ id, type: task.type, payload: task.payload }, transfer)
+        else
+          worker.postMessage({ id, type: task.type, payload: task.payload })
       }
       catch (err) {
         this._pending.delete(id)

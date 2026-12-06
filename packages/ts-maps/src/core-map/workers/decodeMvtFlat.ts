@@ -80,7 +80,12 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   const len = buf.length
   let pos = 0
 
-  const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null
+  const g = globalThis as { __tsMapsUtf8Decoder?: TextDecoder }
+  let textDecoder = g.__tsMapsUtf8Decoder ?? null
+  if (!textDecoder && typeof TextDecoder !== 'undefined') {
+    textDecoder = new TextDecoder('utf-8')
+    g.__tsMapsUtf8Decoder = textDecoder
+  }
 
   function readVarint(isSigned?: boolean): number {
     if (pos >= len)
@@ -114,15 +119,24 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     if (byte < 0x80 || pos >= len)
       return toNum(value, high, isSigned === true)
 
-    const shifts = [3, 10, 17, 24]
-    for (const shift of shifts) {
-      if (pos >= len)
-        return toNum(value, high, isSigned === true)
-      byte = buf[pos++]
-      high |= (byte & 0x7F) << shift
-      if (byte < 0x80)
-        return toNum(value, high, isSigned === true)
-    }
+    if (pos >= len)
+      return toNum(value, high, isSigned === true)
+    byte = buf[pos++]
+    high |= (byte & 0x7F) << 3
+    if (byte < 0x80 || pos >= len)
+      return toNum(value, high, isSigned === true)
+    byte = buf[pos++]
+    high |= (byte & 0x7F) << 10
+    if (byte < 0x80 || pos >= len)
+      return toNum(value, high, isSigned === true)
+    byte = buf[pos++]
+    high |= (byte & 0x7F) << 17
+    if (byte < 0x80 || pos >= len)
+      return toNum(value, high, isSigned === true)
+    byte = buf[pos++]
+    high |= (byte & 0x7F) << 24
+    if (byte < 0x80)
+      return toNum(value, high, isSigned === true)
 
     if (pos >= len)
       return toNum(value, high, isSigned === true)
@@ -159,8 +173,28 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
 
   function readString(end: number): string {
     const clampedEnd = Math.min(end, len)
-    const slice = buf.subarray(pos, clampedEnd)
+    const start = pos
+    const byteLen = clampedEnd - start
     pos = clampedEnd
+    if (byteLen <= 0)
+      return ''
+    // Fast ASCII path avoids `subarray` + TextDecoder boundary overhead on
+    // short property keys and road/class strings (the vast majority of MVT strings).
+    if (byteLen <= 48) {
+      let ascii = true
+      let out = ''
+      for (let i = start; i < clampedEnd; i++) {
+        const b = buf[i]!
+        if (b >= 0x80) {
+          ascii = false
+          break
+        }
+        out += String.fromCharCode(b)
+      }
+      if (ascii)
+        return out
+    }
+    const slice = buf.subarray(start, clampedEnd)
     if (textDecoder)
       return textDecoder.decode(slice)
     let out = ''
