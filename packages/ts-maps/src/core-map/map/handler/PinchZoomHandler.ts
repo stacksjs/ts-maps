@@ -27,6 +27,24 @@ export class PinchZoomHandler extends Handler {
   removeHooks(): void {
     this._map._container.classList.remove('tsmap-touch-zoom')
     DomEvent.off(this._map._container, 'pointerdown', this._onPointerStart, this)
+    this._detachGestureListeners()
+    if (this._animRequest !== undefined) {
+      cancelAnimationFrame(this._animRequest)
+      this._animRequest = undefined
+    }
+    this._zooming = false
+    this._moved = false
+  }
+
+  _gestureDoc(): Document | undefined {
+    return this._map._container?.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined)
+  }
+
+  _detachGestureListeners(): void {
+    DomEvent.off(this._map._container, 'pointermove', this._onPointerMove, this)
+    const doc = this._gestureDoc()
+    if (doc)
+      DomEvent.off(doc as any, 'pointerup pointercancel', this._onPointerEnd, this)
   }
 
   _onPointerStart(e: PointerEvent): void {
@@ -52,7 +70,9 @@ export class PinchZoomHandler extends Handler {
     map._stop()
 
     DomEvent.on(this._map._container, 'pointermove', this._onPointerMove, this)
-    DomEvent.on(this._map._container, 'pointerup pointercancel', this._onPointerEnd, this)
+    const doc = this._gestureDoc()
+    if (doc)
+      DomEvent.on(doc as any, 'pointerup pointercancel', this._onPointerEnd, this)
 
     e.preventDefault()
   }
@@ -62,10 +82,13 @@ export class PinchZoomHandler extends Handler {
     if (pointers.length !== 2 || !this._zooming)
     return
 
+    if (!this._startDist || this._startDist < 1)
+      return
+
     const map = this._map
     const p1 = map.pointerEventToContainerPoint(pointers[0])
     const p2 = map.pointerEventToContainerPoint(pointers[1])
-    const scale = p1.distanceTo(p2) / (this._startDist as number)
+    const scale = p1.distanceTo(p2) / this._startDist
 
     this._zoom = map.getScaleZoom(scale, this._startZoom)
     const z = this._zoom as number
@@ -110,16 +133,18 @@ export class PinchZoomHandler extends Handler {
   }
 
   _onPointerEnd(): void {
+    this._detachGestureListeners()
+    if (this._animRequest !== undefined) {
+      cancelAnimationFrame(this._animRequest)
+      this._animRequest = undefined
+    }
     if (!this._moved || !this._zooming) {
       this._zooming = false
+      this._moved = false
       return
     }
     this._zooming = false
-    if (this._animRequest !== undefined)
-    cancelAnimationFrame(this._animRequest)
-
-    DomEvent.off(this._map._container, 'pointermove', this._onPointerMove, this)
-    DomEvent.off(this._map._container, 'pointerup pointercancel', this._onPointerEnd, this)
+    this._moved = false
 
     const map = this._map
     const zoom = this._zoom as number

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Map } from '../src/core-map/map/Map'
+import '../src/core-map/map/handler/PinchZoomHandler'
 import { TwoFingerPitchHandler } from '../src/core-map/map/handler/TwoFingerPitchHandler'
 import { TwoFingerRotateHandler } from '../src/core-map/map/handler/TwoFingerRotateHandler'
+import * as PointerEvents from '../src/core-map/dom/DomEvent.PointerEvents'
+import { Point } from '../src/core-map/geometry/Point'
 
 function createContainer(): HTMLElement {
   const el = document.createElement('div')
@@ -127,5 +130,117 @@ describe('rotate + pitch compose with existing camera API', () => {
     map.setPitch(30)
     expect(calls).toBeGreaterThanOrEqual(1)
     expect(map.getPitch()).toBe(30)
+  })
+})
+
+describe('PinchZoomHandler cleanup, div-by-zero guard, and outside-container release', () => {
+  afterEach(() => {
+    PointerEvents.cleanupPointers()
+  })
+
+  function fakePointer(id: number, x: number, y: number): PointerEvent {
+    return {
+      pointerId: id,
+      clientX: x,
+      clientY: y,
+      preventDefault: () => {},
+      target: document.body,
+    } as unknown as PointerEvent
+  }
+
+  test('two-finger tap without move detaches pointer listeners in _onPointerEnd', () => {
+    const map = makeMap()
+    const handler = map.pinchZoom
+    const container = map.getContainer()
+
+    const p1 = fakePointer(1, 100, 100)
+    const p2 = fakePointer(2, 200, 100)
+    // Simulate two active pointers
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+
+    const origGetPointers = PointerEvents.getPointers
+    // Feed two pointers via real pointerdown capture on container
+    const ev1 = Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 1, clientX: 100, clientY: 100 })
+    const ev2 = Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 2, clientX: 200, clientY: 100 })
+    container.dispatchEvent(ev1)
+    container.dispatchEvent(ev2)
+
+    expect(handler._zooming).toBe(true)
+    expect(handler._moved).toBe(false)
+
+    // Two-finger tap ends without moving: pointerup on document (even outside container)
+    document.dispatchEvent(new Event('pointerup'))
+    expect(handler._zooming).toBe(false)
+
+    // Subsequent pointermove must NOT trigger _onPointerMove
+    let moveCalls = 0
+    const origMove = handler._onPointerMove.bind(handler)
+    handler._onPointerMove = (e: PointerEvent) => {
+      moveCalls++
+      return origMove(e)
+    }
+    container.dispatchEvent(Object.assign(new Event('pointermove'), { pointerId: 1, clientX: 120, clientY: 100 }))
+    expect(moveCalls).toBe(0)
+    expect(origGetPointers).toBeDefined()
+    void p1
+    void p2
+  })
+
+  test('guards against sub-pixel or zero _startDist without NaN/Infinity', () => {
+    const map = makeMap()
+    const handler = map.pinchZoom
+    const container = map.getContainer()
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+
+    // Two fingers at the exact same point -> _startDist === 0
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 10, clientX: 150, clientY: 150 }))
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 11, clientX: 150, clientY: 150 }))
+    expect(handler._zooming).toBe(true)
+    expect(handler._startDist).toBe(0)
+
+    // Moving a finger must not divide by zero or produce NaN zoom
+    container.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { pointerId: 11, clientX: 200, clientY: 150 }))
+    expect(Number.isFinite(map.getZoom())).toBe(true)
+    expect(handler._moved).toBe(false)
+
+    document.dispatchEvent(new Event('pointercancel'))
+    expect(handler._zooming).toBe(false)
+  })
+
+  test('removeHooks cancels pending animation frame and detaches active gesture listeners', () => {
+    const map = makeMap()
+    const handler = map.pinchZoom
+    const container = map.getContainer()
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+
+    const cancelled: number[] = []
+    const origCAF = globalThis.cancelAnimationFrame
+    const origRAF = globalThis.requestAnimationFrame
+    ;(globalThis as any).requestAnimationFrame = () => 9876
+    ;(globalThis as any).cancelAnimationFrame = (id: number) => { cancelled.push(id) }
+
+    try {
+      container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 20, clientX: 100, clientY: 100 }))
+      container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 21, clientX: 200, clientY: 100 }))
+      container.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { pointerId: 21, clientX: 260, clientY: 100 }))
+
+      expect(handler._zooming).toBe(true)
+      expect(handler._animRequest).toBe(9876)
+
+      handler.disable()
+      expect(cancelled).toEqual([9876])
+      expect(handler._animRequest).toBeUndefined()
+      expect(handler._zooming).toBe(false)
+    }
+    finally {
+      ;(globalThis as any).cancelAnimationFrame = origCAF
+      ;(globalThis as any).requestAnimationFrame = origRAF
+    }
   })
 })
