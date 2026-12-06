@@ -25,6 +25,8 @@ packages/ts-maps/bench/reports/*.json
 # Stray .d.ts files that escape into src/ during local builds.
 # Source is .ts only — declarations are emitted to dist/ at publish time.
 packages/*/src/**/*.d.ts
+# Hand-written: the types for the side-effect `ts-maps/styles.css` import.
+!packages/ts-maps/src/core-map/ts-maps.css.d.ts
 
 # scripts/build-tiles.ts work directory and output
 .tiles-build
