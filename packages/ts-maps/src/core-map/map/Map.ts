@@ -24,6 +24,18 @@ import type { Control } from '../control/Control'
 import { activeOfflineMaps, offlineFetch, offlineMaps } from '../offline/OfflineMaps'
 import { resolveStyleSources, tileJSONSources } from '../styles/tilejson'
 import { composeTransform, mergeRequestHeaders, needsFetch, requestInitFor, styleRequestHeaders, transformingFetch, transformRequestFor } from './transformRequest'
+import type { Layer } from '../layer/Layer'
+import { GeoJSONClusterSource } from '../layer/GeoJSONClusterSource'
+import { clusterTileSource, GeoJSONTileSource } from '../layer/GeoJSONTileSource'
+import { HeatmapLayer } from '../layer/HeatmapLayer'
+import { hillshadeShading, RasterDEMLayer } from '../layer/tile/RasterDEMLayer'
+import { StyleRasterLayer } from '../layer/tile/StyleRasterLayer'
+import { VectorTileMapLayer } from '../layer/tile/VectorTileMapLayer'
+import { evaluate as evaluateStyleExpression } from '../style-spec/expressions'
+import { GlyphAtlas } from '../symbols/GlyphAtlas'
+import { GlyphSource } from '../symbols/loadGlyphs'
+import { addSpriteToAtlas, loadSprite } from '../symbols/loadSprite'
+import { heatmapGradient, heatmapPoints, heatmapWeightKey } from './heatmapStyle'
 import { TerrainSource } from '../geo/TerrainSource'
 import type { WebGLTileRenderer } from '../renderer/webgl/WebGLTileRenderer'
 import { TerrainView } from './TerrainView'
@@ -129,6 +141,15 @@ export interface MapOptions {
   */
   theme?: 'light' | 'dark' | 'auto'
   /**
+   * HTML attribute observed on `document.documentElement` when `theme` is
+   * `'auto'`. Defaults to `'data-theme'`.
+   */
+  themeAttribute?: string
+  /**
+   * Optional callback invoked whenever the resolved dark mode state changes.
+   */
+  onThemeChange?: (dark: boolean) => void
+  /**
   * The language the built-in controls speak: search, Offline Maps, the map
   * type picker, turn-by-turn and its voice. A control's own `locale` wins.
   * Default the browser's (`navigator.language`); English where a language
@@ -230,6 +251,17 @@ export interface TerrainOptions {
   source: string
   /** Vertical exaggeration applied to elevation. Default `1`. */
   exaggeration?: number
+}
+
+export interface BindThemeOptions {
+  /** Theme mode to apply. Defaults to `'auto'`. */
+  theme?: 'light' | 'dark' | 'auto'
+  /** Root HTML attribute observed in `'auto'` mode. Defaults to `'data-theme'`. */
+  attribute?: string
+  /** Optional callback invoked immediately and whenever resolved dark state changes. */
+  onThemeChange?: (dark: boolean) => void
+  /** Optional light and dark styles to swap via `setStyle()` whenever dark state changes. */
+  styles?: { light: StyleSpec | string, dark: StyleSpec | string }
 }
 
 /** Whether the reader has asked the system for less motion. */
@@ -338,7 +370,6 @@ export class Map extends Evented {
   declare _enforcingBounds?: boolean
   _initControlPos?: () => void
   _clearControlPos?: () => void
-  _addLayers?: (layers?: any | any[]) => void
   declare _renderer?: any
   declare dragging?: any
   declare boxZoom?: any
@@ -438,7 +469,7 @@ export class Map extends Evented {
     if (this._zoomAnimated)
     this._createAnimProxy()
 
-    this._addLayers?.(this.options.layers)
+    this._addLayers(this.options.layers)
 
     // Last, so the style's sources are added over a map that already has its
     // panes, view and layers in place.
@@ -2554,6 +2585,96 @@ export class Map extends Evented {
     this._moveEnd(true)
   }
 
+  addLayer(layer: Layer): this {
+    if (!(layer as any)._layerAdd)
+      throw new Error('The provided object is not a Layer.')
+
+    const id = Util.stamp(layer)
+    if (this._layers[id])
+      return this
+    this._layers[id] = layer;
+
+    (layer as any)._mapToAdd = this
+
+    layer.beforeAdd(this)
+    this.whenReady((layer as any)._layerAdd, layer)
+    return this
+  }
+
+  removeLayer(layer: Layer): this {
+    const id = Util.stamp(layer)
+    if (!this._layers[id])
+      return this
+
+    if (this._loaded)
+      layer.onRemove(this)
+
+    delete this._layers[id]
+
+    if (this._loaded) {
+      this.fire('layerremove', { layer })
+      layer.fire('remove')
+    }
+
+    (layer as any)._map = (layer as any)._mapToAdd = null
+    return this
+  }
+
+  hasLayer(layer: Layer): boolean {
+    return Util.stamp(layer) in this._layers
+  }
+
+  eachLayer(method: (layer: Layer) => void, context?: unknown): this {
+    for (const layer of Object.values(this._layers) as Layer[])
+      method.call(context, layer)
+    return this
+  }
+
+  _addLayers(layers?: Layer | Layer[]): void {
+    const arr = layers ? (Array.isArray(layers) ? layers : [layers]) : []
+    for (const layer of arr)
+      this.addLayer(layer)
+  }
+
+  _addZoomLimit(layer: Layer): void {
+    const opts = layer.options as any
+    if (!Number.isNaN(opts?.maxZoom) || !Number.isNaN(opts?.minZoom)) {
+      this._zoomBoundLayers[Util.stamp(layer)] = layer
+      this._updateZoomLevels()
+    }
+  }
+
+  _removeZoomLimit(layer: Layer): void {
+    const id = Util.stamp(layer)
+    if (this._zoomBoundLayers[id]) {
+      delete this._zoomBoundLayers[id]
+      this._updateZoomLevels()
+    }
+  }
+
+  _updateZoomLevels(): void {
+    let minZoom = Infinity
+    let maxZoom = -Infinity
+    const oldZoomSpan = this._getZoomSpan()
+
+    for (const l of Object.values(this._zoomBoundLayers) as any[]) {
+      const options = l.options
+      minZoom = Math.min(minZoom, options.minZoom ?? Infinity)
+      maxZoom = Math.max(maxZoom, options.maxZoom ?? -Infinity)
+    }
+
+    this._layersMaxZoom = maxZoom === -Infinity ? undefined : maxZoom
+    this._layersMinZoom = minZoom === Infinity ? undefined : minZoom
+
+    if (oldZoomSpan !== this._getZoomSpan())
+      this.fire('zoomlevelschange')
+
+    if (this.options.maxZoom === undefined && this._layersMaxZoom && this.getZoom() > this._layersMaxZoom)
+      this.setZoom(this._layersMaxZoom)
+    if (this.options.minZoom === undefined && this._layersMinZoom && this.getZoom() < this._layersMinZoom)
+      this.setZoom(this._layersMinZoom)
+  }
+
   // ---------- style-document API ----------
 
   // Replace the whole style. Emits `styledata` once the new style is live.
@@ -2630,19 +2751,35 @@ export class Map extends Evented {
       const diff = diffStyles(this._style.spec, style)
       const resetCmd = diff.commands.find(c => c.command === 'setStyle')
       if (!resetCmd) {
-        // Apply command-by-command, then push the result at the renderer once.
-        // Syncing per command would repaint every tile fifteen times over for
-        // a single theme swap.
-        const touched = new Set<string>()
+        // Apply command-by-command, then push the result at each affected source host once.
+        // Deduplicating by host avoids repainting every tile once per changed layer
+        // during a theme swap. Background is synced once below.
+        const syncByHost = new globalThis.Map<string, string>()
         for (const cmd of diff.commands) {
-          // The command handlers mutate the style document only; the renderer
-          // is updated once below.
           this._applyStyleCommand(cmd)
-          const layerId = cmd.args?.[0]
-          if (typeof layerId === 'string')
-            touched.add(layerId)
+          if (
+            cmd.command === 'setPaintProperty'
+            || cmd.command === 'setLayoutProperty'
+            || cmd.command === 'setFilter'
+            || cmd.command === 'setLayerZoomRange'
+          ) {
+            const layerId = cmd.args?.[0]
+            if (typeof layerId !== 'string')
+              continue
+            const spec = this._style?.layerSpecs.get(layerId) as any
+            if (!spec || spec.type === 'background')
+              continue
+            if (spec.source) {
+              const hostKey = spec.type === 'hillshade'
+                ? `hillshade:${spec.source}`
+                : spec.type === 'raster'
+                  ? `raster:${spec.source}`
+                  : `vector:${spec.source}`
+              syncByHost.set(hostKey, layerId)
+            }
+          }
         }
-        for (const layerId of touched)
+        for (const layerId of syncByHost.values())
           this._syncStyleLayer(layerId)
 
         // Root metadata has no commands of its own — nothing renders from it —
@@ -2793,8 +2930,7 @@ export class Map extends Evented {
     // Data-driven backgrounds are rare but legal, and zoom is the only input
     // a background layer has.
     try {
-      const { evaluate } = require('../style-spec/expressions')
-      const resolved = evaluate(value, { zoom: this.getZoom() }, 'color')
+      const resolved = evaluateStyleExpression(value, { zoom: this.getZoom() }, 'color')
       return typeof resolved === 'string' ? resolved : undefined
     }
     catch {
@@ -2821,8 +2957,7 @@ export class Map extends Evented {
       return
     }
 
-    const { GlyphSource } = require('../symbols/loadGlyphs')
-    this._glyphSource = new GlyphSource(glyphs, { fetch: this._resourceFetch('Glyphs') })
+    this._glyphSource = new GlyphSource(glyphs, { fetch: this._resourceFetch('Glyphs') as typeof fetch })
   }
 
   /**
@@ -2906,7 +3041,6 @@ export class Map extends Evented {
     try {
       // A family the browser cannot resolve falls back silently, so `check`
       // is the only way to know before drawing.
-      const { GlyphAtlas } = require('../symbols/GlyphAtlas')
       const probe = new GlyphAtlas()
       const { family } = probe.resolveFont(names)
       return fonts.check(`16px ${family}`)
@@ -2948,12 +3082,11 @@ export class Map extends Evented {
       return
 
     const token = (this._spriteToken = (this._spriteToken ?? 0) + 1)
-    const { loadSprite, addSpriteToAtlas } = require('../symbols/loadSprite')
 
     for (const sheet of sheets) {
       loadSprite(sheet.url, {
         pixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
-        fetch: this._resourceFetch('SpriteJSON'),
+        fetch: this._resourceFetch('SpriteJSON') as typeof fetch,
         loadImage: (url: string) => loadSpriteImage(url, transformRequestFor(this._transformRequest, url, 'SpriteImage')),
       })
         .then((loaded: any) => {
@@ -3073,19 +3206,16 @@ export class Map extends Evented {
   }
 
   // Build the concrete hosted Layer instance for a given source spec.
-  // Uses dynamic `require` to avoid a module-init cycle: Map.ts →
-  // VectorTileMapLayer → GridLayer → Layer → (include on Map).
   _makeSourceLayer(sourceId: string, source: SourceSpecification): unknown {
     if (source.type === 'raster') {
       const urls = source.tiles ?? []
       const url = urls[0]
       if (!url) throw new Error(`source "${sourceId}" has no tiles URL`)
       // Drawn through its `raster` layers, as a style says, and not at all
-      // without one — as a `raster-dem` with no `hillshade` is not.
+      // without one, just as a `raster-dem` with no `hillshade` is not.
       const rasterLayers = this._rasterLayersFor(sourceId)
       if (!rasterLayers.length)
         return undefined
-      const { StyleRasterLayer } = require('../layer/tile/StyleRasterLayer')
       const tile = new StyleRasterLayer(url, {
         rasterLayers,
         tileSize: source.tileSize ?? 256,
@@ -3104,7 +3234,6 @@ export class Map extends Evented {
       return tile
     }
     if (source.type === 'vector') {
-      const { VectorTileMapLayer } = require('../layer/tile/VectorTileMapLayer')
       const urls = source.tiles ?? []
       // A PMTiles archive may be named either way — `url: 'pmtiles://…'` or as
       // `tiles[0]` — and the layer reads it directly (see pmtiles/protocol.ts).
@@ -3163,7 +3292,6 @@ export class Map extends Evented {
       if (!hillshade)
         return undefined
 
-      const { RasterDEMLayer, hillshadeShading } = require('../layer/tile/RasterDEMLayer')
       const dem = new RasterDEMLayer(url, {
         encoding: (source as any).encoding === 'terrarium' ? 'terrarium' : 'mapbox',
         tileSize: source.tileSize ?? 512,
@@ -3181,10 +3309,6 @@ export class Map extends Evented {
       return dem
     }
     if (source.type === 'geojson') {
-      const { VectorTileMapLayer } = require('../layer/tile/VectorTileMapLayer')
-      const { GeoJSONTileSource, clusterTileSource } = require('../layer/GeoJSONTileSource')
-      const { GeoJSONClusterSource } = require('../layer/GeoJSONClusterSource')
-
       // A `heatmap` layer over this source draws a density field, not
       // features, so it is built separately and its style layer is kept out of
       // the vector layer's list — otherwise every point would also be drawn as
@@ -3232,8 +3356,6 @@ export class Map extends Evented {
 
       let heatmap: any
       if (heatmapSpec) {
-        const { HeatmapLayer } = require('../layer/HeatmapLayer')
-        const { heatmapGradient } = require('./heatmapStyle')
         const paint = heatmapSpec.paint ?? {}
         const radius = typeof paint['heatmap-radius'] === 'number' ? paint['heatmap-radius'] : undefined
         const intensity = typeof paint['heatmap-intensity'] === 'number' ? paint['heatmap-intensity'] : undefined
@@ -3257,7 +3379,7 @@ export class Map extends Evented {
         layer,
         clustered: !!geojson.cluster,
         heatmap,
-        heatmapWeightKey: heatmapSpec ? require('./heatmapStyle').heatmapWeightKey(heatmapSpec.paint?.['heatmap-weight']) : undefined,
+        heatmapWeightKey: heatmapSpec ? heatmapWeightKey(heatmapSpec.paint?.['heatmap-weight']) : undefined,
       }
 
       if (geojson.data !== undefined)
@@ -3307,7 +3429,6 @@ export class Map extends Evented {
       // geojson source is that it changes, and a density field that kept
       // showing the first load would be worse than not drawing one.
       if (entry.heatmap) {
-        const { heatmapPoints } = require('./heatmapStyle')
         entry.heatmap.setData(heatmapPoints(value, entry.heatmapWeightKey))
       }
 
@@ -3372,7 +3493,6 @@ export class Map extends Evented {
           .map(l => this._style!.toVectorStyleLayer(l))
         const hostAny = host as any
         hostAny.setStyleLayers(next)
-        hostAny.redraw?.()
       }
       else if (typeof (host as any)?.setRasterLayers === 'function') {
         (host as any).setRasterLayers(this._rasterLayersFor(sourceId))
@@ -3398,7 +3518,6 @@ export class Map extends Evented {
           .map(l => this._style!.toVectorStyleLayer(l))
         const hostAny = host as any
         hostAny.setStyleLayers(next)
-        hostAny.redraw?.()
       }
       // Its last raster layer gone, a raster source draws nothing.
       else if (typeof (host as any)?.setRasterLayers === 'function') {
@@ -3474,7 +3593,6 @@ export class Map extends Evented {
     // A hillshade is drawn by its DEM source's own layer, which takes its
     // paint as shading options rather than style layers.
     if (spec.type === 'hillshade' && typeof host?.setShading === 'function') {
-      const { hillshadeShading } = require('../layer/tile/RasterDEMLayer')
       host.setShading(hillshadeShading(spec.paint ?? {}))
       return
     }
@@ -4058,8 +4176,10 @@ export class Map extends Evented {
 
       const root = typeof document !== 'undefined' ? document.documentElement : undefined
       if (root && typeof MutationObserver === 'function') {
+        const primary = this.options.themeAttribute ?? 'data-theme'
+        const filter = Array.from(new Set([primary, 'data-theme', 'data-color-mode', 'class']))
         this._themeObserver = new MutationObserver(resolve)
-        this._themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-color-mode', 'class'] })
+        this._themeObserver.observe(root, { attributes: true, attributeFilter: filter })
       }
 
       // Applied unconditionally the first time, so themechange fires once on
@@ -4085,7 +4205,11 @@ export class Map extends Evented {
     const root = typeof document !== 'undefined' ? document.documentElement : undefined
     if (!root)
       return undefined
-    for (const name of ['data-theme', 'data-color-mode']) {
+    const primary = this.options.themeAttribute ?? 'data-theme'
+    const attrs = primary === 'data-theme'
+      ? ['data-theme', 'data-color-mode']
+      : [primary, 'data-theme', 'data-color-mode']
+    for (const name of attrs) {
       const value = root.getAttribute(name)?.trim().toLowerCase()
       if (value === 'dark' || value === 'light')
         return value
@@ -4097,7 +4221,35 @@ export class Map extends Evented {
     return undefined
   }
 
-  /** The configured theme — `'auto'` stays `'auto'`, not the mode it resolved to. */
+  /**
+   * Bind map chrome and optional light/dark styles or callback to page and OS
+   * theme changes. Automatically disconnects when the map unloads or when the
+   * returned cleanup function is invoked.
+   */
+  bindTheme(options?: BindThemeOptions): () => void {
+    if (options?.attribute)
+      this.options.themeAttribute = options.attribute
+    const handleChange = (ev: { dark: boolean }): void => {
+      if (options?.styles)
+        this.setStyle(ev.dark ? options.styles.dark : options.styles.light)
+      options?.onThemeChange?.(ev.dark)
+    }
+    this.on('themechange', handleChange)
+    let active = true
+    const unbind = (): void => {
+      if (!active)
+        return
+      active = false
+      this.off('themechange', handleChange)
+      this.off('unload', unbind)
+      this._detachThemeQuery()
+    }
+    this.once('unload', unbind)
+    this.setTheme(options?.theme ?? 'auto')
+    return unbind
+  }
+
+  /** The configured theme (`'auto'` stays `'auto'`, not the mode it resolved to). */
   getTheme(): 'light' | 'dark' | 'auto' {
     return this._theme ?? 'light'
   }
@@ -4110,6 +4262,7 @@ export class Map extends Evented {
       this._container?.classList.add('tsmap-dark')
     else
       this._container?.classList.remove('tsmap-dark')
+    this.options.onThemeChange?.(dark)
     this.fire('themechange', { theme: this.getTheme(), dark })
   }
 

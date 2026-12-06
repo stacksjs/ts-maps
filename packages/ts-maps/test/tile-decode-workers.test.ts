@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { shutdownDecodePool, VectorTileMapLayer } from '../src/core-map/layer/tile/VectorTileMapLayer'
+import { acquireDecodePool, releaseDecodePool, shutdownDecodePool, VectorTileMapLayer } from '../src/core-map/layer/tile/VectorTileMapLayer'
 import { FlatTile } from '../src/core-map/mvt/FlatTile'
 import { VectorTile } from '../src/core-map/mvt/VectorTile'
 import { Pbf } from '../src/core-map/proto/Pbf'
@@ -103,5 +103,23 @@ describe('worker-backed tile decode', () => {
     const second = await layer._decode(tileBytes())
     expect(second.layers.poi.length).toBe(1)
     expect(attempts).toBe(1)
+  })
+
+  test('acquireDecodePool and releaseDecodePool shut down the shared pool when ref count hits zero', async () => {
+    await shutdownDecodePool()
+    const poolA = acquireDecodePool(1)
+    const poolB = acquireDecodePool(1)
+    expect(poolA).toBe(poolB)
+    expect(poolA.refCount()).toBe(2)
+
+    await releaseDecodePool()
+    expect(poolA.refCount()).toBe(1)
+
+    await releaseDecodePool()
+    expect(poolA.refCount()).toBe(0)
+    // Next acquisition creates a fresh pool instance.
+    const poolC = acquireDecodePool(1)
+    expect(poolC).not.toBe(poolA)
+    await releaseDecodePool()
   })
 })

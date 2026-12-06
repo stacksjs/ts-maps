@@ -921,3 +921,70 @@ describe('VectorTileMapLayer: error handling', () => {
   })
 })
 
+describe('VectorTileMapLayer: updateStyleLayers cache reset & direct StyleSpec acceptance', () => {
+  test('updateStyleLayers resets _labelPlacer cached sprites so old-theme sprites do not persist', () => {
+    const layer = new VectorTileMapLayer({
+      url: 'https://tiles/{z}/{x}/{y}.pbf',
+      layers: [{ id: 'roads', type: 'line', sourceLayer: 'transportation', paint: { 'line-color': '#333' } }],
+    })
+    let resetCalls = 0
+    layer._labelPlacer = {
+      reset: () => { resetCalls++ },
+    } as any
+
+    layer.updateStyleLayers([{ id: 'roads', type: 'line', sourceLayer: 'transportation', paint: { 'line-color': '#fff' } }])
+    expect(resetCalls).toBe(1)
+  })
+
+  test('accepts MapLibre-style StyleSpec and layers with source-layer directly, filtering background layers', () => {
+    const styleSpec = {
+      version: 8 as const,
+      sources: {
+        openmaptiles: {
+          type: 'vector' as const,
+          tiles: ['https://tiles.example.com/{z}/{x}/{y}.pbf'],
+          attribution: 'Example Maps',
+        },
+      },
+      layers: [
+        { id: 'bg', type: 'background' as const, paint: { 'background-color': '#f0f0f0' } },
+        { id: 'water', type: 'fill' as const, source: 'openmaptiles', 'source-layer': 'water', paint: { 'fill-color': '#80bfff' } },
+        { id: 'roads', type: 'line' as const, source: 'openmaptiles', 'source-layer': 'transportation', paint: { 'line-color': '#ffffff' } },
+        { id: 'hill', type: 'hillshade' as const, source: 'dem' },
+      ],
+    }
+
+    // 1. Direct StyleSpec passed to factory
+    const fromSpec = vectorTileLayer(styleSpec as any)
+    expect(fromSpec.options!.url).toBe('https://tiles.example.com/{z}/{x}/{y}.pbf')
+    expect(fromSpec.options!.attribution).toBe('Example Maps')
+    expect(fromSpec._styleLayers.map(l => [l.id, l.sourceLayer])).toEqual([
+      ['water', 'water'],
+      ['roads', 'transportation'],
+    ])
+
+    // 2. Layers array with 'source-layer' and 'background'
+    const fromLayers = vectorTileLayer({
+      url: 'https://tiles.example.com/{z}/{x}/{y}.pbf',
+      layers: styleSpec.layers as any,
+    })
+    expect(fromLayers._styleLayers.map(l => [l.id, l.sourceLayer])).toEqual([
+      ['water', 'water'],
+      ['roads', 'transportation'],
+    ])
+
+    // 3. updateStyleLayers accepts a full StyleSpec directly
+    const darkSpec = {
+      ...styleSpec,
+      layers: [
+        { id: 'bg', type: 'background' as const, paint: { 'background-color': '#111111' } },
+        { id: 'water', type: 'fill' as const, source: 'openmaptiles', 'source-layer': 'water', paint: { 'fill-color': '#102030' } },
+      ],
+    }
+    fromLayers.updateStyleLayers(darkSpec as any)
+    expect(fromLayers._styleLayers.map(l => [l.id, l.sourceLayer, l.paint?.['fill-color']])).toEqual([
+      ['water', 'water', '#102030'],
+    ])
+  })
+})
+

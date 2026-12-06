@@ -255,3 +255,75 @@ describe('a source given its first drawing layer later', () => {
     expect(host.options.shadowColor).toBe('#223344')
   })
 })
+
+describe('setStyle repaint deduplication and single redraw on layer mutations', () => {
+  test('setStyle diff deduplicates updateStyleLayers calls per source host across many changed layers', () => {
+    const map = makeMap()
+    const makeThemeStyle = (color: string, bg: string): StyleSpec => ({
+      version: 8,
+      sources: {
+        basemap: { type: 'vector', tiles: ['https://tiles.test/{z}/{x}/{y}.pbf'] },
+      },
+      layers: [
+        { id: 'bg', type: 'background', paint: { 'background-color': bg } },
+        ...Array.from({ length: 25 }, (_, i) => ({
+          id: `layer-${i}`,
+          type: 'fill' as const,
+          source: 'basemap',
+          'source-layer': 'landuse',
+          paint: { 'fill-color': color },
+        })),
+      ],
+    } as unknown as StyleSpec)
+
+    map.setStyle(makeThemeStyle('#eeeeee', '#ffffff'))
+    const host = (map as any)._style.sourceLayers.get('basemap')
+    let updateCalls = 0
+    const origUpdate = host.updateStyleLayers.bind(host)
+    host.updateStyleLayers = (...args: any[]) => {
+      updateCalls++
+      return origUpdate(...args)
+    }
+
+    let bgSyncCalls = 0
+    const origBgSync = (map as any)._syncStyleBackground.bind(map)
+    ;(map as any)._syncStyleBackground = () => {
+      bgSyncCalls++
+      return origBgSync()
+    }
+
+    map.setStyle(makeThemeStyle('#111111', '#000000'))
+    expect(updateCalls).toBe(1)
+    expect(bgSyncCalls).toBe(1)
+    expect(['#000000', 'rgb(0, 0, 0)']).toContain(map.getContainer().style.backgroundColor)
+    map.remove()
+  })
+
+  test('addStyleLayer and removeStyleLayer do not trigger a duplicate redraw after setStyleLayers', () => {
+    const map = makeMap()
+    map.setStyle({
+      version: 8,
+      sources: {
+        basemap: { type: 'vector', tiles: ['https://tiles.test/{z}/{x}/{y}.pbf'] },
+      },
+      layers: [
+        { id: 'water', type: 'fill', source: 'basemap', 'source-layer': 'water', paint: { 'fill-color': '#00f' } },
+      ],
+    } as unknown as StyleSpec)
+
+    const host = (map as any)._style.sourceLayers.get('basemap')
+    let redraws = 0
+    const origRedraw = host.redraw.bind(host)
+    host.redraw = () => {
+      redraws++
+      return origRedraw()
+    }
+
+    map.addStyleLayer({ id: 'parks', type: 'fill', source: 'basemap', 'source-layer': 'park', paint: { 'fill-color': '#0f0' } } as any)
+    expect(redraws).toBe(1)
+
+    map.removeStyleLayer('parks')
+    expect(redraws).toBe(2)
+    map.remove()
+  })
+})

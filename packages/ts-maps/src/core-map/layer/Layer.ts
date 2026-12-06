@@ -1,6 +1,5 @@
 import * as Util from '../core/Util'
 import { Evented } from '../core/Events'
-import { Map } from '../map/Map'
 
 export class Layer extends Evented {
   declare _map?: any
@@ -64,110 +63,8 @@ export class Layer extends Evented {
   }
 }
 
-declare module '../map/Map' {
-  interface Map {
-    addLayer: (layer: Layer) => this
-    removeLayer: (layer: Layer) => this
-    hasLayer: (layer: Layer) => boolean
-    eachLayer: (method: (layer: Layer) => void, context?: unknown) => this
-  }
-}
-
 Layer.setDefaultOptions( {
   pane: 'overlayPane',
   attribution: null,
   bubblingPointerEvents: true,
-})
-
-// Extend Map with layer-management methods.
-Map.include( {
-  addLayer(this: any, layer: Layer): any {
-    if (!(layer as any)._layerAdd)
-    throw new Error('The provided object is not a Layer.')
-
-    const id = Util.stamp(layer)
-    if (this._layers[id])
-    return this
-    this._layers[id] = layer;
-
-    (layer as any)._mapToAdd = this
-
-    layer.beforeAdd(this)
-    this.whenReady((layer as any)._layerAdd, layer)
-    return this
-  },
-
-  removeLayer(this: any, layer: Layer): any {
-    const id = Util.stamp(layer)
-    if (!this._layers[id])
-    return this
-
-    if (this._loaded)
-    layer.onRemove(this)
-
-    delete this._layers[id]
-
-    if (this._loaded) {
-      this.fire('layerremove', { layer })
-      layer.fire('remove')
-    }
-
-    (layer as any)._map = (layer as any)._mapToAdd = null
-    return this
-  },
-
-  hasLayer(this: any, layer: Layer): boolean {
-    return Util.stamp(layer) in this._layers
-  },
-
-  eachLayer(this: any, method: (layer: Layer) => void, context?: any): any {
-    for (const layer of Object.values(this._layers) as Layer[])
-    method.call(context, layer)
-    return this
-  },
-
-  _addLayers(this: any, layers: any): void {
-    const arr = layers ? (Array.isArray(layers) ? layers : [layers]) : []
-    for (const layer of arr)
-    this.addLayer(layer)
-  },
-
-  _addZoomLimit(this: any, layer: Layer): void {
-    const opts = layer.options as any
-    if (!Number.isNaN(opts?.maxZoom) || !Number.isNaN(opts?.minZoom)) {
-      this._zoomBoundLayers[Util.stamp(layer)] = layer
-      this._updateZoomLevels()
-    }
-  },
-
-  _removeZoomLimit(this: any, layer: Layer): void {
-    const id = Util.stamp(layer)
-    if (this._zoomBoundLayers[id]) {
-      delete this._zoomBoundLayers[id]
-      this._updateZoomLevels()
-    }
-  },
-
-  _updateZoomLevels(this: any): void {
-    let minZoom = Infinity
-    let maxZoom = -Infinity
-    const oldZoomSpan = this._getZoomSpan()
-
-    for (const l of Object.values(this._zoomBoundLayers) as any[]) {
-      const options = l.options
-      minZoom = Math.min(minZoom, options.minZoom ?? Infinity)
-      maxZoom = Math.max(maxZoom, options.maxZoom ?? -Infinity)
-    }
-
-    this._layersMaxZoom = maxZoom === -Infinity ? undefined : maxZoom
-    this._layersMinZoom = minZoom === Infinity ? undefined : minZoom
-
-    if (oldZoomSpan !== this._getZoomSpan())
-    this.fire('zoomlevelschange')
-
-    if (this.options.maxZoom === undefined && this._layersMaxZoom && this.getZoom() > this._layersMaxZoom)
-    this.setZoom(this._layersMaxZoom)
-    if (this.options.minZoom === undefined && this._layersMinZoom && this.getZoom() < this._layersMinZoom)
-    this.setZoom(this._layersMinZoom)
-  },
 })

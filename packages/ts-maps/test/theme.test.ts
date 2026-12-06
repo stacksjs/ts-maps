@@ -166,3 +166,67 @@ describe('container background', () => {
     expect(container.style.backgroundColor).toBe('rgb(8, 11, 18)')
   })
 })
+
+describe('custom themeAttribute and bindTheme()', () => {
+  afterEach(() => {
+    delete (globalThis as any).matchMedia
+    const root = document.documentElement
+    root.removeAttribute('data-theme')
+    root.removeAttribute('data-color-mode')
+    root.removeAttribute('data-app-theme')
+    root.classList.remove('dark', 'light')
+  })
+
+  test('themeAttribute option observes custom HTML attribute and invokes onThemeChange', async () => {
+    stubMatchMedia(false)
+    const seen: boolean[] = []
+    document.documentElement.setAttribute('data-app-theme', 'dark')
+    const map = new Map(makeContainer(), {
+      theme: 'auto',
+      themeAttribute: 'data-app-theme',
+      onThemeChange: (dark: boolean) => seen.push(dark),
+    })
+
+    expect(map.getContainer().classList.contains('tsmap-dark')).toBe(true)
+    expect(seen).toEqual([true])
+
+    document.documentElement.setAttribute('data-app-theme', 'light')
+    await Promise.resolve()
+    expect(map.getContainer().classList.contains('tsmap-dark')).toBe(false)
+    expect(seen).toEqual([true, false])
+    map.remove()
+  })
+
+  test('bindTheme swaps styles, invokes callback, and auto-disconnects on unload', async () => {
+    const media = stubMatchMedia(false)
+    const lightStyle = { version: 8 as const, name: 'light', sources: {}, layers: [{ id: 'bg', type: 'background' as const, paint: { 'background-color': '#ffffff' } }] }
+    const darkStyle = { version: 8 as const, name: 'dark', sources: {}, layers: [{ id: 'bg', type: 'background' as const, paint: { 'background-color': '#111111' } }] }
+
+    const map = new Map(makeContainer(), { center: [0, 0], zoom: 4 })
+    const changes: boolean[] = []
+    map.bindTheme({
+      attribute: 'data-app-theme',
+      styles: { light: lightStyle, dark: darkStyle },
+      onThemeChange: dark => changes.push(dark),
+    })
+
+    expect(map.getContainer().classList.contains('tsmap-dark')).toBe(false)
+    expect(map.getStyle()?.name).toBe('light')
+    expect(changes).toEqual([false])
+
+    document.documentElement.setAttribute('data-app-theme', 'dark')
+    await Promise.resolve()
+    expect(map.getContainer().classList.contains('tsmap-dark')).toBe(true)
+    expect(map.getStyle()?.name).toBe('dark')
+    expect(changes).toEqual([false, true])
+
+    // Unload disconnects observer and media listener automatically.
+    map.fire('unload')
+    expect(media.listeners).toBe(0)
+
+    document.documentElement.setAttribute('data-app-theme', 'light')
+    await Promise.resolve()
+    expect(changes).toEqual([false, true])
+    map.remove()
+  })
+})

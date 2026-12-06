@@ -2,7 +2,7 @@ export { GridLayer } from './GridLayer'
 export { decodeMapboxRGB, decodeTerrariumRGB, HillshadeLayer, RasterDEMLayer } from './RasterDEMLayer'
 export type { DEMEncoding, HillshadeLayerOptions, RasterDEMLayerOptions } from './RasterDEMLayer'
 export { TileLayer } from './TileLayer'
-export { VectorTileMapLayer } from './VectorTileMapLayer'
+export { normalizeVectorStyleLayers, VectorTileMapLayer } from './VectorTileMapLayer'
 export type {
   QueryRenderedFeature,
   QueryRenderedFeaturesOptions,
@@ -10,6 +10,8 @@ export type {
   VectorTileLayoutProperties,
   VectorTileMapLayerOptions,
   VectorTilePaintProperties,
+  VectorTileStyleInput,
   VectorTileStyleLayer,
+  VectorTileStyleLayerInput,
 } from './VectorTileMapLayer'
 export { WMSTileLayer } from './WMSTileLayer'

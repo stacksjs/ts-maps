@@ -1,5 +1,5 @@
 export { createMap, Map, TsMap } from './Map'
-export type { MapOptions } from './Map'
+export type { BindThemeOptions, MapOptions } from './Map'
 export { composeTransform, headersFor, mergeRequestHeaders, requestInitFor, STYLE_REQUEST_HEADERS, styleRequestHeaders, transformRequestFor } from './transformRequest'
 export type { RequestHeaders, RequestParameters, RequestTransformFunction, ResourceType } from './transformRequest'
 export { BoxZoomHandler } from './handler/BoxZoomHandler'

@@ -14,6 +14,7 @@
 
 import type { BBox } from '../../geometry/RTree'
 import { Point } from '../../geometry/Point'
+import type { LayerSpecification, Style as StyleSpec } from '../../style-spec/types'
 import type { CompiledExpression, EvaluationContext } from '../../style-spec/expressions'
 import { compile as compileExpression, isExpression } from '../../style-spec/expressions'
 import { Pbf } from '../../proto/Pbf'
@@ -116,8 +117,12 @@ export interface VectorTileMapLayerOptions {
   className?: string
   crossOrigin?: boolean | string
 
-  /** Display-layer configs evaluated in array order during rendering. */
-  layers?: VectorTileStyleLayer[]
+  /** Display-layer configs evaluated in array order during rendering. Accepts native `VectorTileStyleLayer` or MapLibre-style layers with `'source-layer'`. */
+  layers?: VectorTileStyleLayerInput[]
+  /** Optional MapLibre-style `StyleSpec` whose vector layers (and optional first vector source URL) are applied directly. */
+  style?: StyleSpec
+  /** Optional source id filter when normalizing layers from a multi-source `StyleSpec`. */
+  source?: string
   /** Reserved for `map.setStyle` wiring. */
   sources?: Record<string, unknown>
 
@@ -166,6 +171,76 @@ export interface VectorTileStyleLayer {
    * renderer mutates this directly; callers shouldn't set it.
    */
   _compiledFilter?: CompiledExpression | false | null
+}
+
+/**
+ * Accepts either a native `VectorTileStyleLayer` or a MapLibre-style layer
+ * specification using `'source-layer'` (as well as non-vector layer types like
+ * `'background'`, which are filtered out during normalization).
+ */
+export type VectorTileStyleLayerInput = VectorTileStyleLayer | LayerSpecification | {
+  id: string
+  type: string
+  sourceLayer?: string
+  'source-layer'?: string
+  source?: string
+  minzoom?: number
+  maxzoom?: number
+  filter?: unknown
+  paint?: Record<string, unknown>
+  layout?: Record<string, unknown>
+}
+
+/** Input accepted by `setStyleLayers` and `updateStyleLayers`: layer array or full `StyleSpec`. */
+export type VectorTileStyleInput = VectorTileStyleLayerInput[] | StyleSpec
+
+const SUPPORTED_VECTOR_LAYER_TYPES = new Set(['fill', 'fill-extrusion', 'line', 'circle', 'symbol'])
+
+function isStyleSpecInput(value: unknown): value is StyleSpec {
+  return !!value
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && 'layers' in value
+    && Array.isArray((value as StyleSpec).layers)
+    && ('version' in value || 'sources' in value)
+}
+
+/**
+ * Normalize native `VectorTileStyleLayer` items, MapLibre-style layers with
+ * `'source-layer'`, or a full `StyleSpec` into `VectorTileStyleLayer[]`,
+ * filtering out non-vector layers such as `'background'` and `'raster'`.
+ */
+export function normalizeVectorStyleLayers(
+  input: VectorTileStyleInput | undefined,
+  sourceFilter?: string,
+): VectorTileStyleLayer[] {
+  if (!input)
+    return []
+  const raw = Array.isArray(input) ? input : (Array.isArray(input.layers) ? input.layers : [])
+  const out: VectorTileStyleLayer[] = []
+  for (const item of raw) {
+    if (!item || !SUPPORTED_VECTOR_LAYER_TYPES.has(item.type))
+      continue
+    const anyItem = item as any
+    if (sourceFilter && anyItem.source && anyItem.source !== sourceFilter)
+      continue
+    if (typeof anyItem.sourceLayer === 'string') {
+      out.push(anyItem as VectorTileStyleLayer)
+    }
+    else {
+      out.push({
+        id: anyItem.id,
+        type: anyItem.type,
+        sourceLayer: anyItem['source-layer'] ?? '',
+        minzoom: anyItem.minzoom,
+        maxzoom: anyItem.maxzoom,
+        filter: anyItem.filter,
+        paint: anyItem.paint,
+        layout: anyItem.layout,
+      })
+    }
+  }
+  return out
 }
 
 export interface VectorTilePaintProperties {
@@ -383,11 +458,31 @@ function sharedDecodePool(size?: number): WorkerPool {
   return decodePool
 }
 
-/** Drop the shared pool. Tests, and teardown in long-lived hosts. */
+/** Acquire a ref-counted claim on the shared decode pool. */
+export function acquireDecodePool(size?: number): WorkerPool {
+  const pool = sharedDecodePool(size)
+  pool.retain()
+  return pool
+}
+
+/** Release a ref-counted claim on the shared decode pool, shutting it down when zero remain. */
+export async function releaseDecodePool(): Promise<void> {
+  const pool = decodePool
+  if (!pool)
+    return
+  await pool.release()
+  if (pool.refCount() === 0 && decodePool === pool)
+    decodePool = null
+}
+
+/** Drop the shared pool immediately. Tests, and teardown in long-lived hosts. */
 export async function shutdownDecodePool(): Promise<void> {
   const pool = decodePool
   decodePool = null
-  await pool?.shutdown()
+  if (pool) {
+    pool._refs = 0
+    await pool.shutdown()
+  }
 }
 
 export class VectorTileMapLayer extends GridLayer {
@@ -406,6 +501,7 @@ export class VectorTileMapLayer extends GridLayer {
    * `f = 1` every tile has its own ancestor, so this behaves as it did before.
    */
   declare _workersUsable: boolean
+  declare _holdsDecodePool?: boolean
   declare _glyphs?: { source: unknown, provider: GlyphProvider }
   declare _sourceCache: globalThis.Map<string, { tile: DecodedTile, index: RTree<RTreeItem>, refs: number }>
   /** Ancestors currently being fetched, so siblings await one request. */
@@ -466,9 +562,38 @@ export class VectorTileMapLayer extends GridLayer {
    */
   declare _archive?: { tilejson?: PMTilesTileJSON, loading?: Promise<void> }
 
-  initialize(options?: VectorTileMapLayerOptions): void {
-    super.initialize(options)
-    this._styleLayers = this.options!.layers ?? []
+  initialize(options?: VectorTileMapLayerOptions | StyleSpec): void {
+    const resolvedOptions: VectorTileMapLayerOptions | undefined = isStyleSpecInput(options)
+      && !('url' in options)
+      && !('localSource' in options)
+      ? { style: options }
+      : options as VectorTileMapLayerOptions | undefined
+
+    super.initialize(resolvedOptions)
+
+    const styleSpec = this.options!.style
+    if (styleSpec?.sources && !this.options!.url && !this.options!.localSource) {
+      const targetSourceId = this.options!.source
+      const entries = Object.entries(styleSpec.sources)
+      const matched = targetSourceId
+        ? entries.find(([id, src]) => id === targetSourceId && (src as any)?.type === 'vector')
+        : entries.find(([, src]) => (src as any)?.type === 'vector')
+      if (matched) {
+        const [, src] = matched as [string, any]
+        const tileUrl = Array.isArray(src.tiles) && src.tiles.length > 0
+          ? src.tiles[0]
+          : (typeof src.url === 'string' && src.url.startsWith('pmtiles://') ? src.url : undefined)
+        if (tileUrl)
+          this.options!.url = tileUrl
+        if (!this.options!.attribution && typeof src.attribution === 'string')
+          this.options!.attribution = src.attribution
+      }
+    }
+
+    this._styleLayers = normalizeVectorStyleLayers(
+      resolvedOptions?.layers ?? styleSpec ?? this.options!.layers,
+      this.options!.source,
+    )
     this._decodedTiles = new globalThis.Map()
     this._sourceCache = new globalThis.Map()
     this._sourcePending = new globalThis.Map()
@@ -641,10 +766,14 @@ export class VectorTileMapLayer extends GridLayer {
     for (const entry of this._decodedTiles.values()) {
       if (!entry.tile)
         continue
-      if (entry.gl) {
+      if (entry.gl && !entry.gl.ctx.isLost()) {
         entry.gl.clear()
       }
       else {
+        if (entry.gl) {
+          entry.gl.destroy()
+          entry.gl = null
+        }
         const ctx = entry.canvas.getContext('2d')
         if (!ctx)
           continue
@@ -668,8 +797,8 @@ export class VectorTileMapLayer extends GridLayer {
   // Public API
   // -------------------------------------------------------------------------
 
-  setStyleLayers(layers: VectorTileStyleLayer[]): this {
-    this._styleLayers = layers
+  setStyleLayers(layers: VectorTileStyleInput): this {
+    this._styleLayers = normalizeVectorStyleLayers(layers, this.options?.source)
     this._invalidateLabels()
     this._labelPlacer?.reset()
     this.redraw()
@@ -684,8 +813,9 @@ export class VectorTileMapLayer extends GridLayer {
    * cannot alter the tile bytes, and throwing away good tiles to re-download
    * identical ones makes a theme switch flash and cost a round trip per tile.
    */
-  updateStyleLayers(layers: VectorTileStyleLayer[]): this {
-    this._styleLayers = layers
+  updateStyleLayers(layers: VectorTileStyleInput): this {
+    this._styleLayers = normalizeVectorStyleLayers(layers, this.options?.source)
+    this._labelPlacer?.reset()
     this._repaintDecodedTiles()
     this._refreshSymbols()
     return this
@@ -971,6 +1101,10 @@ export class VectorTileMapLayer extends GridLayer {
       pending.abort.abort()
     this._sourcePending.clear()
     this._sourceCache.clear()
+    if (this._holdsDecodePool) {
+      this._holdsDecodePool = false
+      void releaseDecodePool()
+    }
     super.onRemove(map)
   }
 
@@ -2252,8 +2386,12 @@ export class VectorTileMapLayer extends GridLayer {
     const setting = this.options?.workers
     if (setting === false)
       return null
-    const pool = sharedDecodePool(typeof setting === 'number' ? setting : undefined)
-    return pool.size() > 0 ? pool : null
+    if (!this._holdsDecodePool || !decodePool) {
+      const pool = acquireDecodePool(typeof setting === 'number' ? setting : undefined)
+      this._holdsDecodePool = true
+      return pool.size() > 0 ? pool : null
+    }
+    return decodePool.size() > 0 ? decodePool : null
   }
 
   /** Give back a tile's claim on its ancestor, freeing it when nothing holds it. */
@@ -2383,6 +2521,12 @@ export class VectorTileMapLayer extends GridLayer {
     const wantsWebGL = this.options!.renderer === 'webgl'
     const entry = this._decodedTiles.get(canvas)
     let glRenderer: WebGLTileRenderer | null = entry?.gl ?? null
+    if (glRenderer?.ctx.isLost()) {
+      glRenderer.destroy()
+      glRenderer = null
+      if (entry)
+        entry.gl = null
+    }
     if (wantsWebGL && entry && !glRenderer) {
       try {
         glRenderer = new WebGLTileRenderer(canvas)
