@@ -52,25 +52,43 @@ const SHAPES: Record<string, RoofShape> = {
 
 const LEVEL_HEIGHT = 3
 
+function firstDefined(props: Record<string, unknown>, a: string, b: string): unknown {
+  const va = props[a]
+  if (va !== undefined && va !== null && va !== '')
+    return va
+  const vb = props[b]
+  return vb !== undefined && vb !== null && vb !== '' ? vb : undefined
+}
+
 /** A building's roof from its tile properties, or undefined for a flat one. */
 export function roofOf(properties: Record<string, unknown> | undefined): Roof | undefined {
   if (!properties)
     return undefined
-  const get = (...keys: string[]): unknown => keys.map(k => properties[k]).find(v => v !== undefined && v !== null && v !== '')
-  const shape = SHAPES[String(get('roof:shape', 'roof_shape') ?? '').toLowerCase()]
+  const rawShape = firstDefined(properties, 'roof:shape', 'roof_shape')
+  if (rawShape === undefined)
+    return undefined
+  const shape = SHAPES[String(rawShape).toLowerCase()]
   if (!shape || shape === 'flat')
     return undefined
   const roof: Roof = { shape }
-  const height = Number.parseFloat(String(get('roof:height', 'roof_height') ?? ''))
-  const levels = Number.parseFloat(String(get('roof:levels', 'roof_levels') ?? ''))
-  if (height > 0)
+  const rawHeight = firstDefined(properties, 'roof:height', 'roof_height')
+  const height = rawHeight !== undefined ? Number.parseFloat(String(rawHeight)) : Number.NaN
+  if (height > 0) {
     roof.height = height
-  else if (levels > 0)
-    roof.height = levels * LEVEL_HEIGHT
-  const direction = Number.parseFloat(String(get('roof:direction', 'roof_direction') ?? ''))
-  if (Number.isFinite(direction))
-    roof.direction = direction
-  if (get('roof:orientation', 'roof_orientation') === 'across')
+  }
+  else {
+    const rawLevels = firstDefined(properties, 'roof:levels', 'roof_levels')
+    const levels = rawLevels !== undefined ? Number.parseFloat(String(rawLevels)) : Number.NaN
+    if (levels > 0)
+      roof.height = levels * LEVEL_HEIGHT
+  }
+  const rawDir = firstDefined(properties, 'roof:direction', 'roof_direction')
+  if (rawDir !== undefined) {
+    const direction = Number.parseFloat(String(rawDir))
+    if (Number.isFinite(direction))
+      roof.direction = direction
+  }
+  if (firstDefined(properties, 'roof:orientation', 'roof_orientation') === 'across')
     roof.orientation = 'across'
   return roof
 }
@@ -98,11 +116,13 @@ export function footprintRectangle(ring: Pt[]): { center: [number, number], axis
   for (let i = 0; i < ring.length; i++) {
     const p = ring[i]!
     const q = ring[(i + 1) % ring.length]!
-    const length = Math.hypot(q.x - p.x, q.y - p.y)
+    const dx = q.x - p.x
+    const dy = q.y - p.y
+    const length = Math.sqrt(dx * dx + dy * dy)
     if (!length)
       continue
-    const ux = (q.x - p.x) / length
-    const uy = (q.y - p.y) / length
+    const ux = dx / length
+    const uy = dy / length
     let a0 = Infinity
     let a1 = -Infinity
     let b0 = Infinity
@@ -134,8 +154,14 @@ export function footprintRectangle(ring: Pt[]): { center: [number, number], axis
 }
 
 /** The surface of a roof over `ring`: its eave at `eave` metres, its ridge `rise` above. */
-export function roofSurface(ring: Pt[], roof: Roof, eave: number, rise: number): RoofSurface | undefined {
-  const rect = footprintRectangle(ring)
+export function roofSurface(
+  ring: Pt[],
+  roof: Roof,
+  eave: number,
+  rise: number,
+  precomputedRect?: { center: [number, number], axis: [number, number], halfLength: number, halfWidth: number },
+): RoofSurface | undefined {
+  const rect = precomputedRect ?? footprintRectangle(ring)
   let { axis, halfLength: L, halfWidth: W } = rect
   if (roof.orientation === 'across' && roof.shape === 'gabled') {
     axis = [-axis[1], axis[0]]
@@ -237,9 +263,16 @@ export function writePitchedBuilding(out: MeshWriter, ring: Pt[], roof: Roof, to
   if (ring.length < 3)
     return false
   const room = top - base
-  const rise = Math.min(roof.height ?? defaultRise(ring, roof, mpp, room), room)
+  const rect = footprintRectangle(ring)
+  const rise = Math.min(
+    roof.height ?? Math.min(
+      (roof.shape === 'skillion' ? rect.halfWidth * 2 : roof.orientation === 'across' && roof.shape === 'gabled' ? rect.halfLength : rect.halfWidth) * mpp * Math.tan(Math.PI / 6),
+      room / 2,
+    ),
+    room,
+  )
   const eave = top - rise
-  const surface = roofSurface(ring, roof, eave, rise)
+  const surface = roofSurface(ring, roof, eave, rise, rect)
   if (!surface)
     return false
   const { planes, center: [cx, cy], axis: [ux, uy] } = surface

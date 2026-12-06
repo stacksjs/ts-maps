@@ -140,19 +140,28 @@ export class RasterDEMLayer extends TileLayer {
     const request = transformRequestFor(this._map?._transformRequest, url, 'Tile')
     if (needsFetch(request)) {
       // An <img> cannot send headers: fetch, then decode from a blob.
-      fetch(request!.url, requestInitFor(request)).then(async (res) => {
+      const abort = new AbortController()
+      this._aborts ??= new Map()
+      this._aborts.set(canvas, abort)
+      const init = { ...requestInitFor(request), signal: abort.signal }
+      fetch(request!.url, init).then(async (res) => {
         if (!res.ok)
           throw new Error(`HTTP ${res.status} fetching ${request!.url}`)
-        if (!this._isLiveTile(canvas))
+        if (abort.signal.aborted || !this._isLiveTile(canvas))
           return
         const blobUrl = URL.createObjectURL(await res.blob())
-        if (!this._isLiveTile(canvas)) {
+        if (abort.signal.aborted || !this._isLiveTile(canvas)) {
           URL.revokeObjectURL(blobUrl)
           return
         }
         DomEvent.on(img, 'load error', () => URL.revokeObjectURL(blobUrl))
         img.src = blobUrl
-      }).catch((err: unknown) => done(err, canvas))
+      }).catch((err: unknown) => {
+        if (!abort.signal.aborted)
+          done(err, canvas)
+      }).finally(() => {
+        this._aborts?.delete(canvas)
+      })
     }
     else {
       img.src = request?.url ?? url
@@ -162,14 +171,22 @@ export class RasterDEMLayer extends TileLayer {
 
   _scratchCanvas?: HTMLCanvasElement
   _scratchElev?: Float32Array
+  _scratchOut?: ImageData
+  _aborts?: Map<HTMLCanvasElement, AbortController>
 
   onRemove(map: any): void {
+    if (this._aborts) {
+      for (const abort of this._aborts.values())
+        abort.abort()
+      this._aborts.clear()
+    }
     if (this._scratchCanvas) {
       this._scratchCanvas.width = 0
       this._scratchCanvas.height = 0
       this._scratchCanvas = undefined
     }
     this._scratchElev = undefined
+    this._scratchOut = undefined
     super.onRemove(map)
   }
 
@@ -177,6 +194,11 @@ export class RasterDEMLayer extends TileLayer {
     const tile = this._tiles?.[key]
     if (tile?.el) {
       const canvas = tile.el as HTMLCanvasElement
+      const abort = this._aborts?.get(canvas)
+      if (abort) {
+        abort.abort()
+        this._aborts!.delete(canvas)
+      }
       canvas.width = 0
       canvas.height = 0
     }
@@ -228,7 +250,11 @@ export class RasterDEMLayer extends TileLayer {
     const halfExag = 0.5 * exaggeration
     const alphaScale = 255 * opacity
 
-    const out2 = ctx.createImageData(size, size)
+    let out2 = this._scratchOut
+    if (!out2 || out2.width !== size || out2.height !== size) {
+      out2 = ctx.createImageData(size, size)
+      this._scratchOut = out2
+    }
     const dpx = out2.data
     // Edge pixels clamp to the interior (1-pixel seam accepted for now;
     // neighbour-sampling across tiles is a later enhancement).

@@ -39,6 +39,10 @@ const DEFAULT_GRADIENT: Record<number, string> = {
 export class HeatmapLayer extends Layer {
   declare _canvas?: HTMLCanvasElement
   declare _ctx?: CanvasRenderingContext2D
+  declare _bufferCanvas?: HTMLCanvasElement
+  declare _bufferCtx?: CanvasRenderingContext2D
+  declare _blobCanvas?: HTMLCanvasElement
+  declare _blobKey?: string
   declare _data: HeatmapPoint[]
   declare _frame?: number
   declare _gradientTexture?: Uint8ClampedArray
@@ -76,7 +80,10 @@ export class HeatmapLayer extends Layer {
     if (!this._map || this._redrawScheduled) return this
     this._redrawScheduled = true
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => this._draw())
+      this._frame = requestAnimationFrame(() => {
+        this._frame = undefined
+        this._draw()
+      })
     }
     else {
       // Test environments without rAF — draw immediately.
@@ -103,7 +110,30 @@ export class HeatmapLayer extends Layer {
   }
 
   onRemove(_map: any): void {
-    this._canvas?.remove()
+    if (this._frame !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._frame)
+      this._frame = undefined
+    }
+    this._redrawScheduled = false
+    if (this._canvas) {
+      this._canvas.width = 0
+      this._canvas.height = 0
+      this._canvas.remove()
+      this._canvas = undefined
+      this._ctx = undefined
+    }
+    if (this._bufferCanvas) {
+      this._bufferCanvas.width = 0
+      this._bufferCanvas.height = 0
+      this._bufferCanvas = undefined
+      this._bufferCtx = undefined
+    }
+    if (this._blobCanvas) {
+      this._blobCanvas.width = 0
+      this._blobCanvas.height = 0
+      this._blobCanvas = undefined
+      this._blobKey = undefined
+    }
   }
 
   getEvents(): Record<string, any> {
@@ -133,9 +163,11 @@ export class HeatmapLayer extends Layer {
 
     const ctx = this._ctx
     const canvas = this._canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const w = canvas.width
+    const h = canvas.height
+    ctx.clearRect(0, 0, w, h)
 
-    if (!this._data.length) return
+    if (!this._data.length || w <= 0 || h <= 0) return
 
     const opts = this.options as Required<HeatmapLayerOptions>
     const radius = (opts.radius ?? 25) as number
@@ -147,15 +179,22 @@ export class HeatmapLayer extends Layer {
     // container pixel space, so we shift by the map pane position.
     const paneOffset = this._map._getMapPanePos()
 
-    // 1. Paint intensity blobs into an offscreen buffer.
-    const buffer = document.createElement('canvas')
-    buffer.width = canvas.width
-    buffer.height = canvas.height
-    const bctx = buffer.getContext('2d')
+    // 1. Paint intensity blobs into a reused offscreen buffer.
+    let buffer = this._bufferCanvas
+    if (!buffer) {
+      buffer = this._bufferCanvas = document.createElement('canvas')
+      this._bufferCtx = buffer.getContext('2d', { willReadFrequently: true } as any) ?? undefined
+    }
+    if (buffer.width !== w || buffer.height !== h) {
+      buffer.width = w
+      buffer.height = h
+    }
+    const bctx = this._bufferCtx
     if (!bctx) return
+    bctx.clearRect(0, 0, w, h)
 
     const totalRadius = radius + blur
-    // Pre-build a single reusable gradient blob — sampled by drawImage for each point.
+    // Reuse cached gradient blob across frames when radius/blur are unchanged.
     const blob = this._intensityBlob(totalRadius, radius, blur)
 
     const points: Array<{ x: number, y: number, weight: number }> = []
@@ -171,8 +210,11 @@ export class HeatmapLayer extends Layer {
     // spot reads 1 − 0.05^(total weight there / peak): 95% at the densest
     // spot, less wherever there is less. Totals are taken over cells a radius
     // wide, about as far as one point's blob reaches.
-    const peak = max === undefined ? densestCell(points, radius, canvas.width, canvas.height) : 0
-    for (const pt of points) {
+    const peak = max === undefined ? densestCell(points, radius, w, h) : 0
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i]!
+      if (pt.x < -totalRadius || pt.y < -totalRadius || pt.x > w + totalRadius || pt.y > h + totalRadius)
+        continue
       const alpha = max === undefined
         ? 1 - 0.05 ** (pt.weight / peak)
         : Math.max(minOpacity, Math.min(pt.weight / max, 1))
@@ -182,7 +224,7 @@ export class HeatmapLayer extends Layer {
     bctx.globalAlpha = 1
 
     // 2. Colourise using the alpha channel as the intensity lookup.
-    const image = bctx.getImageData(0, 0, canvas.width, canvas.height)
+    const image = bctx.getImageData(0, 0, w, h)
     const pixels = image.data
     const ramp = this._colourRamp()
     for (let i = 0; i < pixels.length; i += 4) {
@@ -198,19 +240,29 @@ export class HeatmapLayer extends Layer {
   }
 
   _intensityBlob(radius: number, innerRadius: number, blur: number): HTMLCanvasElement {
+    const blobKey = `${radius}:${innerRadius}:${blur}`
+    if (this._blobCanvas && this._blobKey === blobKey)
+      return this._blobCanvas
+    if (this._blobCanvas) {
+      this._blobCanvas.width = 0
+      this._blobCanvas.height = 0
+    }
     const size = radius * 2
     const c = document.createElement('canvas')
     c.width = size
     c.height = size
     const ctx = c.getContext('2d')
-    if (!ctx) return c
-    const grad = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius)
-    const innerStop = innerRadius / radius
-    grad.addColorStop(0, 'rgba(0,0,0,1)')
-    grad.addColorStop(Math.min(1, innerStop), `rgba(0,0,0,${Math.max(0.2, 1 - blur / (innerRadius + blur))})`)
-    grad.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, size, size)
+    if (ctx) {
+      const grad = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius)
+      const innerStop = innerRadius / radius
+      grad.addColorStop(0, 'rgba(0,0,0,1)')
+      grad.addColorStop(Math.min(1, innerStop), `rgba(0,0,0,${Math.max(0.2, 1 - blur / (innerRadius + blur))})`)
+      grad.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, size, size)
+    }
+    this._blobCanvas = c
+    this._blobKey = blobKey
     return c
   }
 
@@ -222,6 +274,8 @@ export class HeatmapLayer extends Layer {
     c.height = 256
     const ctx = c.getContext('2d')
     if (!ctx) {
+      c.width = 0
+      c.height = 0
       this._gradientTexture = new Uint8ClampedArray(256 * 4)
       return this._gradientTexture
     }
@@ -232,6 +286,8 @@ export class HeatmapLayer extends Layer {
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 1, 256)
     this._gradientTexture = ctx.getImageData(0, 0, 1, 256).data
+    c.width = 0
+    c.height = 0
     return this._gradientTexture
   }
 }

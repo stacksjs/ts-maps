@@ -54,12 +54,17 @@ export class TerrainSource {
 
   constructor(opts?: TerrainSourceOptions) {
     this._tiles = new Map()
+    const demSize = opts?.demSize ?? 256
+    // Byte-budget default (~48 MiB of Float32Array elevation grids): 192 tiles
+    // at 256 px or 48 tiles at 512 px, instead of a fixed 512 tiles (~512 MiB
+    // at 512 px). Explicit `opts.maxTiles` is always honoured.
+    const defaultMaxTiles = Math.max(16, Math.floor((48 * 1024 * 1024) / (demSize * demSize * 4)))
     this._opts = {
-      demSize: opts?.demSize ?? 256,
+      demSize,
       encoding: opts?.encoding ?? 'mapbox',
       meshResolution: opts?.meshResolution ?? 32,
       exaggeration: opts?.exaggeration ?? 1,
-      maxTiles: opts?.maxTiles ?? 512,
+      maxTiles: opts?.maxTiles ?? defaultMaxTiles,
     }
   }
 
@@ -182,7 +187,7 @@ export class TerrainSource {
         const f = 2 ** (startZ - z)
         const tx = Math.floor(sx / f)
         const ty = Math.floor(sy / f)
-        const tile = this._tiles.get(key({ z, x: tx, y: ty }))
+        const tile = this._tiles.get(`${z}/${tx}/${ty}`)
         if (tile) {
           memo.hit = { tile, z, x: tx, y: ty }
           break

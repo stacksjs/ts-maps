@@ -75,6 +75,8 @@ export function rasterLayerAt(layers: readonly RasterLayerSpecification[], zoom:
     && (l.maxzoom === undefined || zoom < l.maxzoom))
 }
 
+const compiledRasterExprs = new WeakMap<object, ReturnType<typeof compileExpression> | null>()
+
 /**
  * A numeric raster paint value at `zoom`: a number, or an expression, which
  * for a raster can only depend on the zoom — OpenFreeMap's Liberty fades its
@@ -85,8 +87,20 @@ export function rasterPaintValue(value: unknown, zoom: number, fallback: number)
     return value
   if (!isExpression(value))
     return fallback
+  let compiled = compiledRasterExprs.get(value as object)
+  if (compiled === undefined) {
+    try {
+      compiled = compileExpression(value, 'number')
+    }
+    catch {
+      compiled = null
+    }
+    compiledRasterExprs.set(value as object, compiled)
+  }
+  if (!compiled)
+    return fallback
   try {
-    const out = compileExpression(value, 'number').evaluate({ zoom })
+    const out = compiled.evaluate({ zoom })
     return typeof out === 'number' && Number.isFinite(out) ? out : fallback
   }
   catch {

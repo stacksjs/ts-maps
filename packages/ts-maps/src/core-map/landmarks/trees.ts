@@ -160,38 +160,66 @@ export function buildTreeMesh(trees: Array<{ x: number, y: number, seed: number 
   const [low, high] = options.height ?? [7, 14]
   const mpp = tile.mpp
   const SIDES = 6
-  for (const tree of trees) {
-    const height = low + (high - low) * tree.seed
+  const TAU = Math.PI * 2
+  const STEP3 = TAU / 3
+  const STEP6 = TAU / SIDES
+
+  // Reusable scratch tuples eliminate ~45k short-lived array allocations per 3,000-tree tile.
+  const foot: [Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  const neck: [Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  const belly: [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  const bottom: Vec3 = [0, 0, 0]
+  const top: Vec3 = [0, 0, 0]
+  const crownColor: [number, number, number, number] = [0, 0, 0, 1]
+
+  for (let i = 0; i < trees.length; i++) {
+    const tree = trees[i]!
+    const tx = tree.x
+    const ty = tree.y
+    const seed = tree.seed
+    const height = low + (high - low) * seed
     const radius = (height * 0.3) / mpp
     const trunk = (height * 0.05) / mpp
     const crownFoot = height * 0.3
     const crownBelly = height * 0.6
-    const turn = tree.seed * Math.PI * 2
-    const ring = (r: number, h: number, n: number): Vec3[] => Array.from({ length: n }, (_, k) => {
-      const a = turn + (k / n) * Math.PI * 2
-      return [tree.x + Math.cos(a) * r, tree.y + Math.sin(a) * r, h]
-    })
+    const turn = seed * TAU
 
     // Trunk: three sides up to the crown.
     out.color(TRUNK)
-    const foot = ring(trunk, 0, 3)
-    const neck = ring(trunk, crownFoot, 3)
     for (let k = 0; k < 3; k++) {
-      const n = (k + 1) % 3
+      const a = turn + k * STEP3
+      const vx = tx + Math.cos(a) * trunk
+      const vy = ty + Math.sin(a) * trunk
+      const fk = foot[k]!
+      fk[0] = vx; fk[1] = vy; fk[2] = 0
+      const nk = neck[k]!
+      nk[0] = vx; nk[1] = vy; nk[2] = crownFoot
+    }
+    for (let k = 0; k < 3; k++) {
+      const n = k === 2 ? 0 : k + 1
       // Pixels run south, so counter-clockwise from outside is k+1 first.
       out.face(foot[k]!, neck[n]!, foot[n]!, mpp)
       out.face(foot[k]!, neck[k]!, neck[n]!, mpp)
     }
 
     // Crown: a six-sided double cone, wide at its belly.
-    const shade = colors[Math.floor(tree.seed * 7919) % colors.length]!
-    const vary = 0.9 + 0.2 * ((tree.seed * 104729) % 1)
-    out.color([shade[0] * vary, shade[1] * vary, shade[2] * vary, 1])
-    const belly = ring(radius, crownBelly, SIDES)
-    const bottom: Vec3 = [tree.x, tree.y, crownFoot]
-    const top: Vec3 = [tree.x, tree.y, height]
+    const shade = colors[Math.floor(seed * 7919) % colors.length]!
+    const vary = 0.9 + 0.2 * ((seed * 104729) % 1)
+    crownColor[0] = shade[0] * vary
+    crownColor[1] = shade[1] * vary
+    crownColor[2] = shade[2] * vary
+    out.color(crownColor)
     for (let k = 0; k < SIDES; k++) {
-      const n = (k + 1) % SIDES
+      const a = turn + k * STEP6
+      const bk = belly[k]!
+      bk[0] = tx + Math.cos(a) * radius
+      bk[1] = ty + Math.sin(a) * radius
+      bk[2] = crownBelly
+    }
+    bottom[0] = tx; bottom[1] = ty; bottom[2] = crownFoot
+    top[0] = tx; top[1] = ty; top[2] = height
+    for (let k = 0; k < SIDES; k++) {
+      const n = k === SIDES - 1 ? 0 : k + 1
       out.face(belly[k]!, top, belly[n]!, mpp)
       out.face(belly[k]!, belly[n]!, bottom, mpp)
     }

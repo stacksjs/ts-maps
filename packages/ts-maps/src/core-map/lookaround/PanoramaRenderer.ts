@@ -154,6 +154,9 @@ export class PanoramaRenderer {
     gl.attachShader(program, vs)
     gl.attachShader(program, fs)
     gl.linkProgram(program)
+    // Detach and delete shaders once linked so the driver can free source copies.
+    gl.deleteShader?.(vs)
+    gl.deleteShader?.(fs)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS))
       return false
     this.program = program
@@ -188,6 +191,11 @@ export class PanoramaRenderer {
     const source = fitTexture(loaded, this.maxTexture)
     gl.bindTexture(gl.TEXTURE_2D, slot.texture)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source as TexImageSource)
+    // Release any oversized downscale canvas immediately after GPU upload.
+    if (source !== loaded) {
+      source.width = 0
+      source.height = 0
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -223,14 +231,16 @@ export class PanoramaRenderer {
     }
     gl.viewport(0, 0, canvas.width, canvas.height)
     const [from, to] = this.slots!
-    const describe = (slot: Slot): [number, number, number, number] => {
+    const setImageUniform = (loc: WebGLUniformLocation | null, slot: Slot): void => {
       const image = slot.image
-      if (!image || !slot.ready)
-        return [0, 0, 0, 0]
+      if (!image || !slot.ready) {
+        gl.uniform4f(loc, 0, 0, 0, 0)
+        return
+      }
       const h = image.fov >= 360 ? 2 * Math.PI + 0.01 : image.fov * RAD
       // Flat photos are taken 4:3 more often than not.
       const v = image.fov >= 360 ? Math.PI : 2 * Math.atan(Math.tan(h / 2) * 0.75)
-      return [image.heading * RAD, h, v, 1]
+      gl.uniform4f(loc, image.heading * RAD, h, v, 1)
     }
     const t = Math.tan((view.fov * RAD) / 2)
     const u = this.uniforms
@@ -240,8 +250,8 @@ export class PanoramaRenderer {
     gl.bindTexture(gl.TEXTURE_2D, from.texture)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, to.texture)
-    gl.uniform4fv(u.u_fromImage!, describe(from))
-    gl.uniform4fv(u.u_toImage!, describe(to))
+    setImageUniform(u.u_fromImage!, from)
+    setImageUniform(u.u_toImage!, to)
     // The picture being left zooms in by up to a half as it goes.
     gl.uniform2f(u.u_zoom!, t * (1 - 0.5 * step), t)
     gl.uniform1f(u.u_heading!, view.heading * RAD)
