@@ -2894,8 +2894,8 @@ function fadeRange(value: unknown): [number, number] {
 }
 
 /** A ring as flat [x0, y0, x1, y1, …], which the occluder index walks. */
-function flatRing(ring: Array<{ x: number, y: number }>): Float64Array {
-  const flat = new Float64Array(ring.length * 2)
+function flatRing(ring: Array<{ x: number, y: number }>): Float32Array {
+  const flat = new Float32Array(ring.length * 2)
   for (let n = 0; n < ring.length; n++) {
     flat[n * 2] = ring[n]!.x
     flat[n * 2 + 1] = ring[n]!.y

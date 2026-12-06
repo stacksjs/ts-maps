@@ -15,7 +15,7 @@
 
 import type { Glyph, GlyphRange } from './loadGlyphs'
 import { GLYPH_BORDER } from './loadGlyphs'
-import { renderSdfPixels } from './sdf'
+import { renderSdfAlphaInto } from './sdf'
 
 /** The em size Mapbox's glyph generator rasterises at. */
 export const GLYPH_EM = 24
@@ -131,18 +131,13 @@ export function renderGlyphBitmap(glyph: Glyph, options: GlyphDrawOptions): HTML
   if (!ctx)
     return null
 
-  // The server sends alpha only; `renderSdfPixels` reads the alpha channel of
-  // an RGBA buffer, so the field is widened into one.
-  const field = new Uint8ClampedArray(w * h * 4)
-  for (let i = 0; i < w * h; i++)
-    field[i * 4 + 3] = glyph.bitmap[i]
-
+  // Write coloured SDF pixels directly into ImageData (1 buffer instead of 3).
   const pixels = ctx.createImageData(w, h)
-  pixels.data.set(renderSdfPixels(field, w, h, {
+  renderSdfAlphaInto(glyph.bitmap, pixels.data, w, h, {
     color: options.color,
     haloColor: options.haloColor,
     haloWidth: options.haloWidth,
-  }))
+  })
   ctx.putImageData(pixels, 0, 0)
   return canvas
 }
@@ -168,17 +163,36 @@ export class GlyphBitmapCache {
     // rasterisation serves every size — which is the reason to use a distance
     // field rather than a bitmap font in the first place.
     const key = `${glyph.id}|${options.color}|${options.haloColor ?? ''}|${options.haloWidth ?? 0}`
-    if (this._entries.has(key))
-      return this._entries.get(key) ?? null
+    if (this._entries.has(key)) {
+      const hit = this._entries.get(key) ?? null
+      this._entries.delete(key)
+      this._entries.set(key, hit)
+      return hit
+    }
 
     const bitmap = renderGlyphBitmap(glyph, options)
-    if (this._entries.size >= this._limit)
-      this._entries.clear()
+    if (this._entries.size >= this._limit) {
+      const oldestKey = this._entries.keys().next().value
+      if (oldestKey !== undefined) {
+        const oldest = this._entries.get(oldestKey)
+        if (oldest) {
+          oldest.width = 0
+          oldest.height = 0
+        }
+        this._entries.delete(oldestKey)
+      }
+    }
     this._entries.set(key, bitmap)
     return bitmap
   }
 
   clear(): void {
+    for (const canvas of this._entries.values()) {
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
+      }
+    }
     this._entries.clear()
   }
 

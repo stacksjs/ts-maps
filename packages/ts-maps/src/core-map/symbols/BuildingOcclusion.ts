@@ -14,9 +14,11 @@
  * still reach it.
  */
 
+export type RingCoords = Float32Array | Float64Array
+
 export interface Occluder {
   /** Outer ring, flat [x0, y0, x1, y1, …], in the source tile's pixels. */
-  ring: Float64Array
+  ring: RingCoords
   minX: number
   minY: number
   maxX: number
@@ -25,7 +27,7 @@ export interface Occluder {
   top: number
   base: number
   /** Courtyards, as `ring` is. Seen through when picking; not by labels. */
-  holes?: Float64Array[]
+  holes?: RingCoords[]
   /** The style layer that drew it, and the feature's place in its tile layer. */
   layer?: string
   feature?: number
@@ -191,25 +193,56 @@ export class OccluderIndex {
 
 /** Whether the segment a–b touches the axis-aligned box. */
 function segmentTouchesBox(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
-  // Liang–Barsky: clip the segment's parameter against each side in turn.
+  // Liang–Barsky: clip the segment's parameter against each side in turn (zero allocations).
   let from = 0
   let to = 1
   const dx = bx - ax
   const dy = by - ay
-  const sides: Array<[number, number]> = [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]
-  for (const [p, q] of sides) {
-    if (p === 0) {
-      if (q < 0)
-        return false
-      continue
+
+  // Left: p = -dx, q = ax - x0
+  if (dx === 0) {
+    if (ax < x0 || ax > x1) return false
+  }
+  else {
+    let r = (x0 - ax) / dx
+    if (dx > 0) {
+      if (r > from) from = r
     }
-    const r = q / p
-    if (p < 0)
-      from = Math.max(from, r)
-    else
-      to = Math.min(to, r)
-    if (from > to)
-      return false
+    else {
+      if (r < to) to = r
+    }
+    if (from > to) return false
+    r = (x1 - ax) / dx
+    if (dx < 0) {
+      if (r > from) from = r
+    }
+    else {
+      if (r < to) to = r
+    }
+    if (from > to) return false
+  }
+
+  // Bottom/Top: p = -dy, q = ay - y0; p = dy, q = y1 - ay
+  if (dy === 0) {
+    if (ay < y0 || ay > y1) return false
+  }
+  else {
+    let r = (y0 - ay) / dy
+    if (dy > 0) {
+      if (r > from) from = r
+    }
+    else {
+      if (r < to) to = r
+    }
+    if (from > to) return false
+    r = (y1 - ay) / dy
+    if (dy < 0) {
+      if (r > from) from = r
+    }
+    else {
+      if (r < to) to = r
+    }
+    if (from > to) return false
   }
   return true
 }
@@ -230,7 +263,7 @@ function prismExit(b: Occluder, ax: number, ay: number, bx: number, by: number, 
   let inside = false
   const dx = bx - ax
   const dy = by - ay
-  const each = (ring: Float64Array): void => {
+  const each = (ring: RingCoords): void => {
     const n = ring.length / 2
     for (let i = 0, j = n - 1; i < n; j = i++) {
       const px = ring[j * 2]!
@@ -282,7 +315,7 @@ function prismExit(b: Occluder, ax: number, ay: number, bx: number, by: number, 
  * Where the segment from a to b first enters the polygon, as a fraction of
  * its length: 0 if a is inside, null if it never enters.
  */
-export function segmentEntry(ring: Float64Array, ax: number, ay: number, bx: number, by: number): number | null {
+export function segmentEntry(ring: RingCoords, ax: number, ay: number, bx: number, by: number): number | null {
   const n = ring.length / 2
   if (n < 3)
     return null
@@ -328,12 +361,17 @@ export interface OcclusionSource {
  * standing at `camera` (ground position, layer pixels) and `rise` pixels up.
  */
 export function occluded(sources: OcclusionSource[], point: { x: number, y: number }, camera: { x: number, y: number }, rise: number): boolean {
-  for (const source of sources) {
-    const toTile = (p: { x: number, y: number }): [number, number] => [(p.x - source.origin[0]) / source.scale, (p.y - source.origin[1]) / source.scale]
-    const [ax, ay] = toTile(point)
-    const [bx, by] = toTile(camera)
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i]!
+    const invScale = 1 / source.scale
+    const ox = source.origin[0]
+    const oy = source.origin[1]
+    const ax = (point.x - ox) * invScale
+    const ay = (point.y - oy) * invScale
+    const bx = (camera.x - ox) * invScale
+    const by = (camera.y - oy) * invScale
     // Heights in tile pixels, which run `scale` times smaller than layer ones.
-    if (source.index.blocks(ax, ay, bx, by, rise / source.scale, source.pxPerMetre / source.scale))
+    if (source.index.blocks(ax, ay, bx, by, rise * invScale, source.pxPerMetre * invScale))
       return true
   }
   return false

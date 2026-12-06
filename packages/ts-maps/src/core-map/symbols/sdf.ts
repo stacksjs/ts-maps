@@ -13,12 +13,48 @@
 // hand-built fields, which is where the behaviour worth checking actually
 // lives.
 
+import { parseColor as parseStyleColor } from '../style-spec/expressions/Color'
+
 export interface SdfRenderOptions {
   /** Fill colour, as any CSS notation `parseColor` understands. */
   color: string
   haloColor?: string
   /** Halo width in icon pixels. Zero, or absent, means no halo. */
   haloWidth?: number
+}
+
+/**
+ * Colour a single-channel alpha distance field directly into a caller-supplied
+ * RGBA destination buffer (avoiding intermediate RGBA widening + copy buffers).
+ */
+export function renderSdfAlphaInto(
+  alphaField: Uint8Array | Uint8ClampedArray,
+  out: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: SdfRenderOptions,
+): void {
+  const fill = parseColor(options.color)
+  const haloWidth = options.haloWidth ?? 0
+  const halo = options.haloColor && haloWidth > 0 ? parseColor(options.haloColor) : null
+  const haloEdge = halo ? Math.max(0.02, 0.5 - haloWidth / 16) : 0
+  const band = 0.06
+  const total = width * height
+
+  for (let i = 0; i < total; i++) {
+    const distance = alphaField[i]! / 255
+    const inside = smoothstep(0.5 - band, 0.5 + band, distance)
+    const outline = halo ? smoothstep(haloEdge - band, haloEdge + band, distance) : 0
+    const alpha = inside + outline * (1 - inside)
+    if (alpha <= 0)
+      continue
+    const weight = outline * (1 - inside)
+    const o = i * 4
+    out[o] = halo ? (fill[0] * inside + halo[0] * weight) / alpha : fill[0]
+    out[o + 1] = halo ? (fill[1] * inside + halo[1] * weight) / alpha : fill[1]
+    out[o + 2] = halo ? (fill[2] * inside + halo[2] * weight) / alpha : fill[2]
+    out[o + 3] = Math.round(alpha * 255)
+  }
 }
 
 /**
@@ -86,35 +122,10 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
  * handle the long tail.
  */
 export function parseColor(color: string): [number, number, number] {
-  const text = color.trim()
-
-  const hex = /^#([0-9a-f]{3,8})$/i.exec(text)
-  if (hex) {
-    let body = hex[1]
-    if (body.length === 3 || body.length === 4)
-      body = body.slice(0, 3).split('').map(c => c + c).join('')
-    if (body.length < 6)
-      return [0, 0, 0]
-    const n = Number.parseInt(body.slice(0, 6), 16)
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-  }
-
-  const rgb = /^rgba?\(([^)]+)\)$/i.exec(text)
-  if (rgb) {
-    const parts = rgb[1].split(/[,/\s]+/).filter(Boolean)
-    if (parts.length >= 3) {
-      const channel = (value: string): number => {
-        const n = Number.parseFloat(value)
-        if (Number.isNaN(n))
-          return 0
-        // Percentages are legal in every position.
-        return Math.max(0, Math.min(255, Math.round(value.includes('%') ? (n / 100) * 255 : n)))
-      }
-      return [channel(parts[0]), channel(parts[1]), channel(parts[2])]
-    }
-  }
-
-  return probeColor(text)
+  const cached = parseStyleColor(color)
+  if (cached)
+    return [Math.round(cached[0] * 255), Math.round(cached[1] * 255), Math.round(cached[2] * 255)]
+  return probeColor(color.trim())
 }
 
 /** Last resort: let the canvas resolve a notation we don't parse ourselves. */

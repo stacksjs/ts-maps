@@ -226,6 +226,9 @@ export class GlyphAtlas {
   private _fontSize: number
   private _padding: number
   private _glyphs: Map<string, GlyphMetrics>
+  private _resolvedFonts: Map<string, { family: string, bold: boolean, italic: boolean }>
+  private _scratch: HTMLCanvasElement | null
+  private _scratchCtx: CanvasRenderingContext2D | null
   // Shelf-packer state.
   private _shelfY: number
   private _shelfX: number
@@ -244,6 +247,9 @@ export class GlyphAtlas {
     this.canvas.height = bucketSize
     this._ctx = this.canvas.getContext('2d')
     this._glyphs = new Map()
+    this._resolvedFonts = new Map()
+    this._scratch = null
+    this._scratchCtx = null
     this._shelfX = 0
     this._shelfY = 0
     this._shelfH = 0
@@ -383,9 +389,17 @@ export class GlyphAtlas {
    * the viewer does not have still renders in something sensible.
    */
   resolveFont(textFont: string | string[] | undefined): { family: string, bold: boolean, italic: boolean } {
+    const cacheKeyStr = Array.isArray(textFont) ? textFont.join('\0') : (textFont ?? '')
+    const cached = this._resolvedFonts.get(cacheKeyStr)
+    if (cached)
+      return cached
+
     const names = Array.isArray(textFont) ? textFont : textFont ? [textFont] : []
-    if (!names.length)
-      return { family: this._fontFamily, bold: false, italic: false }
+    if (!names.length) {
+      const def = { family: this._fontFamily, bold: false, italic: false }
+      this._resolvedFonts.set(cacheKeyStr, def)
+      return def
+    }
 
     let bold = false
     let italic = false
@@ -396,27 +410,23 @@ export class GlyphAtlas {
         continue
       let name = raw
       // Longest first: "Semibold" must not be consumed by "Bold".
-      for (const [token, apply] of [
-        ['Semibold', () => { bold = true }],
-        ['Bold', () => { bold = true }],
-        ['Italic', () => { italic = true }],
-        ['Oblique', () => { italic = true }],
-        ['Regular', () => {}],
-        ['Medium', () => {}],
-        ['Light', () => {}],
-      ] as Array<[string, () => void]>) {
-        if (name.includes(token)) {
-          apply()
-          name = name.replace(token, '')
-        }
-      }
+      if (name.includes('Semibold')) { bold = true; name = name.replace('Semibold', '') }
+      if (name.includes('Bold')) { bold = true; name = name.replace('Bold', '') }
+      if (name.includes('Italic')) { italic = true; name = name.replace('Italic', '') }
+      if (name.includes('Oblique')) { italic = true; name = name.replace('Oblique', '') }
+      if (name.includes('Regular')) name = name.replace('Regular', '')
+      if (name.includes('Medium')) name = name.replace('Medium', '')
+      if (name.includes('Light')) name = name.replace('Light', '')
       const cleaned = name.replace(/\s+/g, ' ').trim()
       if (cleaned)
         families.push(cleaned.includes(' ') ? `"${cleaned}"` : cleaned)
     }
 
     families.push(this._fontFamily)
-    return { family: families.join(', '), bold, italic }
+    const result = { family: families.join(', '), bold, italic }
+    if (this._resolvedFonts.size < 64)
+      this._resolvedFonts.set(cacheKeyStr, result)
+    return result
   }
 
   /**
@@ -571,12 +581,21 @@ export class GlyphAtlas {
     const bmpW = Math.max(1, Math.ceil(advance)) + pad * 2
     const bmpH = Math.max(1, Math.ceil(ascent + descent)) + pad * 2
 
-    // Rasterise into a scratch canvas, run SDF, paste into the atlas.
-    const scratch = document.createElement('canvas')
-    scratch.width = bmpW
-    scratch.height = bmpH
-    const sctx = scratch.getContext('2d')
+    // Reuse a single scratch canvas across glyph rasterisations instead of
+    // allocating a DOM <canvas> per character.
+    let scratch = this._scratch
+    if (!scratch) {
+      scratch = document.createElement('canvas')
+      this._scratch = scratch
+      this._scratchCtx = scratch.getContext('2d')
+    }
+    if (scratch.width < bmpW)
+      scratch.width = bmpW
+    if (scratch.height < bmpH)
+      scratch.height = bmpH
+    const sctx = this._scratchCtx
     if (sctx) {
+      sctx.clearRect(0, 0, bmpW, bmpH)
       sctx.font = font
       sctx.fillStyle = '#000'
       sctx.textBaseline = 'alphabetic'
@@ -594,7 +613,8 @@ export class GlyphAtlas {
     }
 
     // Shelf packer: advance the current shelf first, grow the canvas if
-    // neither the current shelf nor a fresh one would fit.
+    // neither the current shelf nor a fresh one would fit (capped at 4096px
+    // so CJK/emoji floods never allocate a 256 MiB backing canvas).
     if (this._shelfX + bmpW > this.canvas.width) {
       this._shelfY += this._shelfH
       this._shelfX = 0
@@ -607,7 +627,7 @@ export class GlyphAtlas {
 
     const dx = this._shelfX
     const dy = this._shelfY
-    ctx.drawImage(scratch, dx, dy)
+    ctx.drawImage(scratch, 0, 0, bmpW, bmpH, dx, dy, bmpW, bmpH)
     this._shelfX += bmpW
     if (bmpH > this._shelfH)
       this._shelfH = bmpH
@@ -638,13 +658,28 @@ export class GlyphAtlas {
   }
 
   private _growAtlas(newSide: number): void {
+    const MAX_ATLAS_SIDE = 4096
     const old = this.canvas
+    const clamped = Math.min(MAX_ATLAS_SIDE, Math.max(newSide, old.width))
+    if (clamped <= old.width) {
+      // Atlas is at its 4096px memory ceiling; reset shelf packing and clear
+      // old glyph metrics so future glyphs overwrite cleanly.
+      this._glyphs.clear()
+      this._shelfX = 0
+      this._shelfY = 0
+      this._shelfH = 0
+      this._ctx?.clearRect(0, 0, old.width, old.height)
+      return
+    }
     const target = document.createElement('canvas')
-    target.width = Math.max(newSide, old.width)
-    target.height = Math.max(newSide, old.height)
+    target.width = clamped
+    target.height = clamped
     const tctx = target.getContext('2d')
     if (tctx)
       tctx.drawImage(old, 0, 0)
+    // Release the previous backing buffer immediately.
+    old.width = 0
+    old.height = 0
     this.canvas = target
     this._ctx = tctx
   }

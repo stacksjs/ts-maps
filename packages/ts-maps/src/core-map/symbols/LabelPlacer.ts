@@ -211,6 +211,14 @@ export class LabelPlacer {
    * fade state, so a label that reappears under a new key can be matched.
    */
   _lastSeen: Map<string, Array<{ x: number, y: number, state: FadeState }>>
+  _nextSeen: Map<string, Array<{ x: number, y: number, state: FadeState }>>
+  _collision: CollisionIndex
+  _live: Placed[]
+  _shown: Placed[]
+  _seen: Set<string>
+  _decided: Set<FadeState>
+  _named: Map<string, Vec[]>
+  _lineScreen: Vec[]
 
   constructor(options?: { fadeDuration?: number }) {
     this.fadeDuration = options?.fadeDuration ?? 200
@@ -219,6 +227,14 @@ export class LabelPlacer {
     this._spriteRatio = 0
     this._lastTime = 0
     this._lastSeen = new Map()
+    this._nextSeen = new Map()
+    this._collision = new CollisionIndex()
+    this._live = []
+    this._shown = []
+    this._seen = new Set()
+    this._decided = new Set()
+    this._named = new Map()
+    this._lineScreen = []
   }
 
   /** Forget every fade, as after a style change: nothing carries over. */
@@ -226,6 +242,14 @@ export class LabelPlacer {
     this._states.clear()
     this._clearSprites()
     this._lastSeen.clear()
+    this._nextSeen.clear()
+    this._collision.clear()
+    this._live.length = 0
+    this._shown.length = 0
+    this._seen.clear()
+    this._decided.clear()
+    this._named.clear()
+    this._lineScreen.length = 0
     this._lastTime = 0
   }
 
@@ -286,12 +310,13 @@ export class LabelPlacer {
     const step = this.fadeDuration > 0 ? elapsed / this.fadeDuration : 1
 
     // --- Project everything that could be on screen ------------------------
-    const live: Placed[] = []
+    const live = this._live
+    live.length = 0
     for (const group of groups) {
       for (const label of group.labels) {
         const entry = label.kind === 'point'
           ? projectPoint(label, group.project, width, height)
-          : projectLine(label, group.project, width, height)
+          : projectLine(label, group.project, width, height, this._lineScreen)
         if (!entry)
           continue
         const state = this._stateFor(label, entry.x, entry.y)
@@ -307,17 +332,23 @@ export class LabelPlacer {
       || a.label.order - b.label.order,
     )
 
-    const collision = new CollisionIndex()
-    const seen = new Set<string>()
+    const collision = this._collision
+    collision.clear()
+    const seen = this._seen
+    seen.clear()
     // Fade states already decided this frame. Two keys can share one — the
     // same label from two zoom levels — and only the first copy is drawn.
-    const decided = new Set<FadeState>()
+    const decided = this._decided
+    decided.clear()
     // Point labels handled so far, by identity, for this frame's `_lastSeen`
     // and to drop a second copy of one sitting on top of the first.
-    const points = new Map<string, Array<{ x: number, y: number, state: FadeState }>>()
+    const points = this._nextSeen
+    points.clear()
     // Centres of the line labels placed so far, by layer and name.
-    const named = new Map<string, Vec[]>()
-    const shown: Placed[] = []
+    const named = this._named
+    named.clear()
+    const shown = this._shown
+    shown.length = 0
     let fading = false
 
     for (const item of live) {
@@ -422,6 +453,8 @@ export class LabelPlacer {
       if (!seen.has(key))
         this._states.delete(key)
     }
+    // Swap double-buffered identity maps so next frame reuses the previous Map.
+    this._nextSeen = this._lastSeen
     this._lastSeen = points
 
     // --- Draw ---------------------------------------------------------------
@@ -438,6 +471,10 @@ export class LabelPlacer {
     ctx.globalAlpha = 1
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
 
+    // Drop per-frame references so evicted tile candidates can be GC'd promptly.
+    live.length = 0
+    shown.length = 0
+    this._lineScreen.length = 0
     this._trimSprites()
     return fading
   }
@@ -518,9 +555,9 @@ function projectPoint(label: PointLabel, project: LabelGroup['project'], width: 
  * street name rides with its street through a zoom instead of sliding along
  * it the way it would if the anchors were re-spaced on screen.
  */
-function projectLine(label: LineLabel, project: LabelGroup['project'], width: number, height: number): { x: number, y: number, glyphs: NonNullable<Placed['glyphs']> } | null {
+function projectLine(label: LineLabel, project: LabelGroup['project'], width: number, height: number, screen: Vec[]): { x: number, y: number, glyphs: NonNullable<Placed['glyphs']> } | null {
   const src = label.line
-  const screen: Vec[] = []
+  screen.length = 0
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -543,9 +580,13 @@ function projectLine(label: LineLabel, project: LabelGroup['project'], width: nu
     if (i > 0) {
       const a = src[i - 1]!
       const b = src[i]!
-      const segSrc = Math.hypot(b.x - a.x, b.y - a.y)
+      const sdx = b.x - a.x
+      const sdy = b.y - a.y
+      const segSrc = Math.sqrt(sdx * sdx + sdy * sdy)
       const prev = screen[i - 1]!
-      const segScreen = Math.hypot(at.x - prev.x, at.y - prev.y)
+      const pdx = at.x - prev.x
+      const pdy = at.y - prev.y
+      const segScreen = Math.sqrt(pdx * pdx + pdy * pdy)
       if (anchor < 0 && segSrc > 0 && travelledSrc + segSrc >= label.anchor)
         anchor = travelledScreen + ((label.anchor - travelledSrc) / segSrc) * segScreen
       travelledSrc += segSrc

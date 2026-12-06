@@ -44,6 +44,7 @@ export class SymbolOverlay {
   declare _ratio: number
   declare _frame: number | null
   declare _syncQueued: boolean
+  declare _collision: CollisionIndex | null
 
   constructor(map: any, host: SymbolOverlayHost) {
     this._map = map
@@ -52,6 +53,7 @@ export class SymbolOverlay {
     this._ratio = 1
     this._frame = null
     this._syncQueued = false
+    this._collision = null
     this._attach()
   }
 
@@ -185,9 +187,17 @@ export class SymbolOverlay {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.setTransform(this._ratio, 0, 0, this._ratio, 0, 0)
 
-    // One index per pass. Nothing survives a redraw, so no eviction is needed
-    // and a label can never collide with a stale copy of itself.
-    if (this._host.drawSymbols(ctx, this._host.createCollisionIndex()) === true)
+    // Reuse one CollisionIndex instance across frames, cleared before each pass,
+    // so steady-state pans/zooms don't allocate a fresh spatial hash every frame.
+    let collision = this._collision
+    if (!collision) {
+      collision = this._host.createCollisionIndex()
+      this._collision = collision
+    }
+    else {
+      collision.clear()
+    }
+    if (this._host.drawSymbols(ctx, collision) === true)
       this.schedule()
   }
 
@@ -195,6 +205,8 @@ export class SymbolOverlay {
     if (this._frame !== null && typeof cancelAnimationFrame === 'function')
       cancelAnimationFrame(this._frame)
     this._frame = null
+    this._collision?.clear()
+    this._collision = null
     if (this.canvas) {
       this.canvas.width = 0
       this.canvas.height = 0
