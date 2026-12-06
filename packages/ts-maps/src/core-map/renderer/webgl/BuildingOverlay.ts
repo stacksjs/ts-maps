@@ -500,6 +500,11 @@ export class BuildingOverlay {
   gl: WebGLRenderingContext | null = null
   program: Program | null = null
   buffers: WeakMap<object, { buffer: WebGLBuffer, mesh: BuildingMesh }> = new WeakMap()
+  private _liveBuffers: Set<WebGLBuffer> = new Set()
+  private _cssWidth = 0
+  private _cssHeight = 0
+  private _lastPosX = Number.NaN
+  private _lastPosY = Number.NaN
   ratio = 1
 
   constructor(pane: HTMLElement | null) {
@@ -548,9 +553,19 @@ export class BuildingOverlay {
       canvas.height = h
     }
     if (canvas.style) {
-      canvas.style.width = `${width}px`
-      canvas.style.height = `${height}px`
-      canvas.style.transform = `translate3d(${-pos[0]}px, ${-pos[1]}px, 0)`
+      if (this._cssWidth !== width) {
+        canvas.style.width = `${width}px`
+        this._cssWidth = width
+      }
+      if (this._cssHeight !== height) {
+        canvas.style.height = `${height}px`
+        this._cssHeight = height
+      }
+      if (this._lastPosX !== pos[0] || this._lastPosY !== pos[1]) {
+        canvas.style.transform = `translate3d(${-pos[0]}px, ${-pos[1]}px, 0)`
+        this._lastPosX = pos[0]
+        this._lastPosY = pos[1]
+      }
     }
   }
 
@@ -631,12 +646,15 @@ export class BuildingOverlay {
     const cached = this.buffers.get(draw.key)
     if (cached && cached.mesh === draw.mesh)
       return cached.buffer
-    if (cached)
+    if (cached) {
       gl.deleteBuffer(cached.buffer)
+      this._liveBuffers.delete(cached.buffer)
+    }
     const buffer = gl.createBuffer()!
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, draw.mesh.data, gl.STATIC_DRAW)
     this.buffers.set(draw.key, { buffer, mesh: draw.mesh })
+    this._liveBuffers.add(buffer)
     return buffer
   }
 
@@ -658,15 +676,29 @@ export class BuildingOverlay {
   /** Free a mesh's GPU buffer, when its tile goes. */
   release(key: object): void {
     const cached = this.buffers.get(key)
-    if (cached && this.gl)
-      this.gl.deleteBuffer(cached.buffer)
+    if (cached) {
+      if (this.gl)
+        this.gl.deleteBuffer(cached.buffer)
+      this._liveBuffers.delete(cached.buffer)
+    }
     this.buffers.delete(key)
   }
 
   remove(): void {
+    if (this.gl) {
+      for (const buffer of this._liveBuffers)
+        this.gl.deleteBuffer(buffer)
+      if (this.program)
+        this.gl.deleteProgram(this.program.program)
+    }
+    this._liveBuffers.clear()
     const ext = this.gl?.getExtension?.('WEBGL_lose_context')
     ext?.loseContext()
-    this.canvas?.remove()
+    if (this.canvas) {
+      this.canvas.width = 0
+      this.canvas.height = 0
+      this.canvas.remove()
+    }
     this.canvas = null
     this.gl = null
     this.program = null
@@ -694,8 +726,11 @@ function compile(gl: WebGLRenderingContext): Program | null {
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
   gl.linkProgram(program)
+  gl.deleteShader(vs)
+  gl.deleteShader(fs)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     console.warn('[ts-maps] building program failed:', gl.getProgramInfoLog(program))
+    gl.deleteProgram(program)
     return null
   }
   return {

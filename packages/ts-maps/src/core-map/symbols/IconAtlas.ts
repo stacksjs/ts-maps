@@ -197,23 +197,32 @@ export class IconAtlas {
     pixels.data.set(renderSdfPixels(field.data, w, h, { color, haloColor, haloWidth }))
     octx.putImageData(pixels, 0, 0)
 
-    // Unbounded growth would be a leak under a data-driven `icon-color`; the
-    // cache is capped because the alternative is worse, not because entries
-    // go stale.
-    if (this._sdfCache.size > 128)
-      this._sdfCache.clear()
+    // Evict oldest LRU entry (releasing its canvas backing store) instead of
+    // clearing the entire cache at once.
+    while (this._sdfCache.size >= 128) {
+      const oldestKey = this._sdfCache.keys().next().value!
+      const oldest = this._sdfCache.get(oldestKey)
+      if (oldest) {
+        oldest.width = 0
+        oldest.height = 0
+      }
+      this._sdfCache.delete(oldestKey)
+    }
     this._sdfCache.set(key, out)
     return out
   }
 
   private _grow(newSide: number): void {
     const old = this.canvas
+    const side = Math.min(4096, Math.max(newSide, old.width))
     const target = document.createElement('canvas')
-    target.width = Math.max(newSide, old.width)
-    target.height = Math.max(newSide, old.height)
+    target.width = side
+    target.height = side
     const tctx = target.getContext('2d')
     if (tctx)
       tctx.drawImage(old, 0, 0)
+    old.width = 0
+    old.height = 0
     this.canvas = target
     this._ctx = tctx
   }

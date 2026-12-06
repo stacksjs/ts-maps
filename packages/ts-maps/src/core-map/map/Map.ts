@@ -21,7 +21,7 @@ import { diffStyles } from '../style-spec/diff'
 import type { OfflineMaps } from '../offline/OfflineMaps'
 import type { RequestHeaders, RequestTransformFunction, ResourceType } from './transformRequest'
 import type { Control } from '../control/Control'
-import { activeOfflineMaps, offlineFetch, offlineMaps } from '../offline/OfflineMaps'
+import { activeOfflineMaps, offlineFetch, offlineMaps, offlineMapsNow } from '../offline/OfflineMaps'
 import { resolveStyleSources, tileJSONSources } from '../styles/tilejson'
 import { composeTransform, mergeRequestHeaders, needsFetch, requestInitFor, styleRequestHeaders, transformingFetch, transformRequestFor } from './transformRequest'
 import type { Layer } from '../layer/Layer'
@@ -1047,12 +1047,27 @@ export class Map extends Evented {
     this._atmosphereOverlay = undefined
     this._terrainSource?.clear()
     this._terrainFetchInFlight?.clear()
+    this._terrainMissing?.clear()
+    this._featureState?.clear()
+    this._glyphSource?.clear()
+    this._glyphSource = undefined
+    if (this._customLayers?.length) {
+      for (const layer of this._customLayers) {
+        try {
+          layer.onRemove?.(this, undefined as any)
+        }
+        catch {}
+      }
+      this._customLayers = []
+    }
 
     // Offline maps outlive any one map, but should not keep this one alive.
-    const maps = offlineMaps()
-    if (maps.map === this)
+    // Use offlineMapsNow() so tearing down a map never instantiates OfflineMaps.
+    const maps = offlineMapsNow()
+    if (maps && maps.map === this)
       maps.map = undefined
 
+    delete (this as any)._events
     return this
   }
 
@@ -4916,32 +4931,45 @@ async function fetchDemTile(url: string, demSize: number, crop?: { f: number, sx
     if (!res.ok)
       return null
     const blob = await res.blob()
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.crossOrigin = 'anonymous'
-      el.onload = () => resolve(el)
-      el.onerror = reject
-      el.src = URL.createObjectURL(blob)
-    })
+    const blobUrl = URL.createObjectURL(blob)
+    let img: HTMLImageElement
+    try {
+      img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        el.crossOrigin = 'anonymous'
+        el.onload = () => resolve(el)
+        el.onerror = reject
+        el.src = blobUrl
+      })
+    }
+    finally {
+      URL.revokeObjectURL(blobUrl)
+    }
     const canvas = document.createElement('canvas')
     canvas.width = demSize
     canvas.height = demSize
-    const ctx = canvas.getContext('2d')
-    if (!ctx)
-      return null
-    if (crop) {
-      // A part of an ancestor, scaled up. Nearest-neighbour: the RGB encodes
-      // elevation, and blending two encoded pixels is not their average height.
-      ctx.imageSmoothingEnabled = false
-      const w = img.width / crop.f
-      const h = img.height / crop.f
-      ctx.drawImage(img, crop.sx * w, crop.sy * h, w, h, 0, 0, demSize, demSize)
+    try {
+      const ctx = canvas.getContext('2d')
+      if (!ctx)
+        return null
+      if (crop) {
+        // A part of an ancestor, scaled up. Nearest-neighbour: the RGB encodes
+        // elevation, and blending two encoded pixels is not their average height.
+        ctx.imageSmoothingEnabled = false
+        const w = img.width / crop.f
+        const h = img.height / crop.f
+        ctx.drawImage(img, crop.sx * w, crop.sy * h, w, h, 0, 0, demSize, demSize)
+      }
+      else {
+        ctx.drawImage(img, 0, 0, demSize, demSize)
+      }
+      const data = ctx.getImageData(0, 0, demSize, demSize).data
+      return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     }
-    else {
-      ctx.drawImage(img, 0, 0, demSize, demSize)
+    finally {
+      canvas.width = 0
+      canvas.height = 0
     }
-    const data = ctx.getImageData(0, 0, demSize, demSize).data
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
   }
   catch {
     return null

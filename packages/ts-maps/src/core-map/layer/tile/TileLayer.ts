@@ -131,8 +131,29 @@ export class TileLayer extends GridLayer {
       .catch(() => this._resolveOnline(tile, url))
   }
 
+  _removedTiles?: WeakSet<HTMLElement>
+
+  /** True while `tile` has not been aborted or removed from the layer. */
+  _isLiveTile(tile: HTMLElement): boolean {
+    if (!this._map)
+      return false
+    return !this._removedTiles?.has(tile)
+  }
+
+  _revokeBlobUrl(el: HTMLImageElement): void {
+    const src = el.getAttribute('src') ?? ''
+    if (src.startsWith('blob:') && this._activeBlobUrls.has(src)) {
+      const URLCtor = (globalThis as any).URL
+      if (URLCtor && typeof URLCtor.revokeObjectURL === 'function')
+        URLCtor.revokeObjectURL(src)
+      this._activeBlobUrls.delete(src)
+    }
+  }
+
   /** Point an image at bytes already in hand. False where this environment cannot. */
   _showBytes(tile: HTMLImageElement, data: Uint8Array, mime: string): boolean {
+    if (!this._isLiveTile(tile))
+      return true
     const URLCtor = (globalThis as any).URL
     if (!URLCtor || typeof URLCtor.createObjectURL !== 'function' || typeof (globalThis as any).Blob !== 'function')
       return false
@@ -207,6 +228,17 @@ export class TileLayer extends GridLayer {
     return this.options!.subdomains[index]
   }
 
+  onRemove(map: any): void {
+    super.onRemove(map)
+    const URLCtor = (globalThis as any).URL
+    if (URLCtor && typeof URLCtor.revokeObjectURL === 'function') {
+      for (const url of this._activeBlobUrls)
+        URLCtor.revokeObjectURL(url)
+    }
+    this._activeBlobUrls.clear()
+    this._removedTiles = undefined
+  }
+
   _abortLoading(): void {
     for (const i of Object.keys(this._tiles)) {
       if (this._tiles[i].coords.z !== this._tileZoom) {
@@ -216,6 +248,8 @@ export class TileLayer extends GridLayer {
         tile.onerror = Util.falseFn as any
 
         if (!tile.complete) {
+          ;(this._removedTiles ??= new WeakSet()).add(tile)
+          this._revokeBlobUrl(tile)
           tile.setAttribute('src', '')
           const coords = this._tiles[i].coords
           tile.remove()
@@ -231,13 +265,8 @@ export class TileLayer extends GridLayer {
     if (!tile)
     return
     const el = tile.el as HTMLImageElement
-    const src = el.getAttribute('src') ?? ''
-    if (src.startsWith('blob:') && this._activeBlobUrls.has(src)) {
-      const URLCtor = (globalThis as any).URL
-      if (URLCtor && typeof URLCtor.revokeObjectURL === 'function')
-        URLCtor.revokeObjectURL(src)
-      this._activeBlobUrls.delete(src)
-    }
+    ;(this._removedTiles ??= new WeakSet()).add(el)
+    this._revokeBlobUrl(el)
     el.setAttribute('src', '')
     super._removeTile(key)
   }

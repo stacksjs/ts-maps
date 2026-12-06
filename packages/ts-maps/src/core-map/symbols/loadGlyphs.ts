@@ -131,23 +131,34 @@ export function decodeGlyphPbf(bytes: Uint8Array): GlyphRange {
  * One instance per map. A range in flight is shared rather than fetched twice,
  * which matters when several tiles decode at once and all want the same block.
  */
+const MAX_CACHED_GLYPH_RANGES = 256
+
 export class GlyphSource {
   private _template: string
   private _fetch: typeof globalThis.fetch
   private _ranges: Map<string, GlyphRange>
   private _pending: Map<string, Promise<GlyphRange>>
+  private _maxRanges: number
 
-  constructor(template: string, options: LoadGlyphsOptions = {}) {
+  constructor(template: string, options: LoadGlyphsOptions & { maxRanges?: number } = {}) {
     this._template = template
     this._fetch = options.fetch ?? globalThis.fetch
     this._ranges = new Map()
     this._pending = new Map()
+    this._maxRanges = options.maxRanges ?? MAX_CACHED_GLYPH_RANGES
   }
 
   /** A glyph, if its range has already been loaded. Never fetches. */
   get(fontstack: string, codePoint: number): Glyph | undefined {
     const key = `${fontstack}/${rangeStartFor(codePoint)}`
-    return this._ranges.get(key)?.get(codePoint)
+    const range = this._ranges.get(key)
+    if (range) {
+      // Refresh LRU order.
+      this._ranges.delete(key)
+      this._ranges.set(key, range)
+      return range.get(codePoint)
+    }
+    return undefined
   }
 
   /** True once the block containing `codePoint` is in memory. */
@@ -161,8 +172,11 @@ export class GlyphSource {
     const key = `${fontstack}/${start}`
 
     const cached = this._ranges.get(key)
-    if (cached)
+    if (cached) {
+      this._ranges.delete(key)
+      this._ranges.set(key, cached)
       return cached
+    }
 
     const inFlight = this._pending.get(key)
     if (inFlight)
@@ -176,6 +190,8 @@ export class GlyphSource {
 
       const range = decodeGlyphPbf(new Uint8Array(await response.arrayBuffer()))
       this._ranges.set(key, range)
+      while (this._ranges.size > this._maxRanges)
+        this._ranges.delete(this._ranges.keys().next().value!)
       this._pending.delete(key)
       return range
     })()
@@ -195,6 +211,12 @@ export class GlyphSource {
       starts.add(rangeStartFor(ch.codePointAt(0) ?? 0))
 
     await Promise.all([...starts].map(start => this.load(fontstack, start, signal)))
+  }
+
+  /** Drop all cached glyph ranges (e.g. on map removal or style reset). */
+  clear(): void {
+    this._ranges.clear()
+    this._pending.clear()
   }
 
   /** Ranges currently held, for diagnostics. */

@@ -525,7 +525,13 @@ export class GlobeView {
     for (const host of this._hosts)
       host.off('tileload tileunload load repaint', this._onTiles)
     this._hosts.clear()
+    this._canvas.width = 0
+    this._canvas.height = 0
     this._canvas.remove()
+    if ((this as any)._atlas) {
+      ;(this as any)._atlas.width = 0
+      ;(this as any)._atlas.height = 0
+    }
     const lose = this._gl?.getExtension('WEBGL_lose_context')
     lose?.loseContext()
     this._gl = null

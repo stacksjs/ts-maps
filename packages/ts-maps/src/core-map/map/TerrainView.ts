@@ -1332,12 +1332,18 @@ export class TerrainView {
     this._map.off('terrainload', this._onDem)
     for (const host of [...this._hosts])
       this._unwatch(host)
+    this._canvas.width = 0
+    this._canvas.height = 0
     this._canvas.remove()
     const lose = this._gl?.getExtension('WEBGL_lose_context')
     lose?.loseContext()
     this._gl = null
     this._textures.clear()
     this._patches.clear()
+    this._depth = null
+    this._drawn = []
+    this._arrived = []
+    this._state = null
     // Back where the flat map puts them.
     this._placeUpright()
   }

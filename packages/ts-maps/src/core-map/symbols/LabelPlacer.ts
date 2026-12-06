@@ -197,7 +197,7 @@ export const IDENTITY_RADIUS = 6
  * last frame. See the class notes.
  */
 export const HYSTERESIS = 3
-const SPRITE_CACHE_LIMIT = 4000
+const SPRITE_CACHE_LIMIT = 1500
 
 export class LabelPlacer {
   /** Milliseconds for a label to fade fully in or out. */
@@ -224,9 +224,19 @@ export class LabelPlacer {
   /** Forget every fade, as after a style change: nothing carries over. */
   reset(): void {
     this._states.clear()
-    this._sprites.clear()
+    this._clearSprites()
     this._lastSeen.clear()
     this._lastTime = 0
+  }
+
+  _clearSprites(): void {
+    for (const sprite of this._sprites.values()) {
+      if (sprite?.canvas) {
+        sprite.canvas.width = 0
+        sprite.canvas.height = 0
+      }
+    }
+    this._sprites.clear()
   }
 
   /**
@@ -264,7 +274,7 @@ export class LabelPlacer {
     // Sprites are rasterised for one pixel ratio. Moving the window to a
     // different screen invalidates all of them at once.
     if (ratio !== this._spriteRatio) {
-      this._sprites.clear()
+      this._clearSprites()
       this._spriteRatio = ratio
     }
 
@@ -481,6 +491,11 @@ export class LabelPlacer {
     for (const key of this._sprites.keys()) {
       if (excess-- <= 0)
         break
+      const sprite = this._sprites.get(key)
+      if (sprite?.canvas) {
+        sprite.canvas.width = 0
+        sprite.canvas.height = 0
+      }
       this._sprites.delete(key)
     }
   }

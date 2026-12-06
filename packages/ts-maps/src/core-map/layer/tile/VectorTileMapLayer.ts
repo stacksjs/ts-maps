@@ -1091,16 +1091,23 @@ export class VectorTileMapLayer extends GridLayer {
 
   onRemove(map: any): void {
     this._destroySymbolOverlay()
-    for (const entry of this._decodedTiles.values()) {
+    for (const [canvas, entry] of this._decodedTiles) {
       entry.abort.abort()
       this._releaseSource(entry)
       entry.gl?.destroy()
+      canvas.width = 0
+      canvas.height = 0
     }
     this._decodedTiles.clear()
     for (const pending of this._sourcePending.values())
       pending.abort.abort()
     this._sourcePending.clear()
     this._sourceCache.clear()
+    this._buildingMeshes?.clear()
+    this._treeMeshes?.clear()
+    this._occlusion = null
+    this._occlusionMemo = undefined
+    this._extrusionDrawn = undefined
     if (this._holdsDecodePool) {
       this._holdsDecodePool = false
       void releaseDecodePool()
@@ -1111,13 +1118,16 @@ export class VectorTileMapLayer extends GridLayer {
   _removeTile(key: string): void {
     const tile = this._tiles?.[key]
     if (tile) {
-      const entry = this._decodedTiles.get(tile.el as HTMLCanvasElement)
+      const canvas = tile.el as HTMLCanvasElement
+      const entry = this._decodedTiles.get(canvas)
       if (entry) {
         entry.abort.abort()
         this._releaseSource(entry)
         entry.gl?.destroy()
-        this._decodedTiles.delete(tile.el as HTMLCanvasElement)
+        this._decodedTiles.delete(canvas)
       }
+      canvas.width = 0
+      canvas.height = 0
     }
     super._removeTile(key)
     this._refreshSymbols()
@@ -1891,6 +1901,20 @@ export class VectorTileMapLayer extends GridLayer {
     const treeOpacity = scene?.trees ? scene.trees.visibility(mapZoom, map._pitch ?? 0) : 0
     if (!active.length && !scene?.landmarks.size && !treeOpacity) {
       overlay.clear()
+      // Evict stale 3D meshes and GPU VBOs even when zoomed below minzoom.
+      if (this._buildingMeshes?.size) {
+        for (const cached of this._buildingMeshes.values()) {
+          for (const item of cached.meshes)
+            overlay.release(item)
+        }
+        this._buildingMeshes.clear()
+      }
+      if (this._treeMeshes?.size) {
+        for (const cached of this._treeMeshes.values())
+          overlay.release(cached)
+        this._treeMeshes.clear()
+      }
+      this._extrusionDrawn?.clear()
       return false
     }
 

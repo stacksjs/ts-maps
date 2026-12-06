@@ -143,7 +143,13 @@ export class RasterDEMLayer extends TileLayer {
       fetch(request!.url, requestInitFor(request)).then(async (res) => {
         if (!res.ok)
           throw new Error(`HTTP ${res.status} fetching ${request!.url}`)
+        if (!this._isLiveTile(canvas))
+          return
         const blobUrl = URL.createObjectURL(await res.blob())
+        if (!this._isLiveTile(canvas)) {
+          URL.revokeObjectURL(blobUrl)
+          return
+        }
         DomEvent.on(img, 'load error', () => URL.revokeObjectURL(blobUrl))
         img.src = blobUrl
       }).catch((err: unknown) => done(err, canvas))
@@ -154,22 +160,56 @@ export class RasterDEMLayer extends TileLayer {
     return canvas
   }
 
+  _scratchCanvas?: HTMLCanvasElement
+  _scratchElev?: Float32Array
+
+  onRemove(map: any): void {
+    if (this._scratchCanvas) {
+      this._scratchCanvas.width = 0
+      this._scratchCanvas.height = 0
+      this._scratchCanvas = undefined
+    }
+    this._scratchElev = undefined
+    super.onRemove(map)
+  }
+
+  _removeTile(key: string): void {
+    const tile = this._tiles?.[key]
+    if (tile?.el) {
+      const canvas = tile.el as HTMLCanvasElement
+      canvas.width = 0
+      canvas.height = 0
+    }
+    super._removeTile(key)
+  }
+
   _shadeInto(img: HTMLImageElement, out: HTMLCanvasElement): void {
     const size = out.width
     const ctx = out.getContext('2d')
     if (!ctx) return
-    const src = document.createElement('canvas')
-    src.width = size
-    src.height = size
+    let src = this._scratchCanvas
+    if (!src) {
+      src = document.createElement('canvas')
+      this._scratchCanvas = src
+    }
+    if (src.width !== size || src.height !== size) {
+      src.width = size
+      src.height = size
+    }
     const sctx = src.getContext('2d')
     if (!sctx) return
     sctx.drawImage(img, 0, 0, size, size)
     const srcImg = sctx.getImageData(0, 0, size, size)
 
-    const elev = new Float32Array(size * size)
+    const count = size * size
+    let elev = this._scratchElev
+    if (!elev || elev.length !== count) {
+      elev = new Float32Array(count)
+      this._scratchElev = elev
+    }
     const px = srcImg.data
     const decode = this._encoding === 'terrarium' ? decodeTerrariumRGB : decodeMapboxRGB
-    for (let i = 0, p = 0; i < elev.length; i++, p += 4) {
+    for (let i = 0, p = 0; i < count; i++, p += 4) {
       elev[i] = decode(px[p]!, px[p + 1]!, px[p + 2]!)
     }
 
@@ -185,30 +225,40 @@ export class RasterDEMLayer extends TileLayer {
     const [ar, ag, ab] = parseCssColor(this.options!.accentColor ?? '#ffffff')
     const [sr, sg, sb] = parseCssColor(this.options!.shadowColor ?? '#000000')
     const opacity = (this.options!.opacity ?? 1) as number
+    const halfExag = 0.5 * exaggeration
+    const alphaScale = 255 * opacity
 
     const out2 = ctx.createImageData(size, size)
     const dpx = out2.data
     // Edge pixels clamp to the interior (1-pixel seam accepted for now;
     // neighbour-sampling across tiles is a later enhancement).
     for (let y = 0; y < size; y++) {
-      const ym = Math.max(0, y - 1)
-      const yp = Math.min(size - 1, y + 1)
+      const ym = (y > 0 ? y - 1 : 0) * size
+      const yp = (y < size - 1 ? y + 1 : size - 1) * size
+      const row = y * size
       for (let x = 0; x < size; x++) {
-        const xm = Math.max(0, x - 1)
-        const xp = Math.min(size - 1, x + 1)
-        const dzdx = (elev[y * size + xp]! - elev[y * size + xm]!) * 0.5 * exaggeration
-        const dzdy = (elev[yp * size + x]! - elev[ym * size + x]!) * 0.5 * exaggeration
-        const n = Math.hypot(dzdx, dzdy, 1)
-        const nx = -dzdx / n
-        const ny = -dzdy / n
-        const nz = 1 / n
-        const dot = Math.max(0, nx * lx + ny * ly + nz * lz)
-        const [lit, alpha] = hillshadeAt(dot, lz)
-        const i = (y * size + x) * 4
-        dpx[i] = lit ? ar : sr
-        dpx[i + 1] = lit ? ag : sg
-        dpx[i + 2] = lit ? ab : sb
-        dpx[i + 3] = Math.round(255 * alpha * opacity)
+        const xm = x > 0 ? x - 1 : 0
+        const xp = x < size - 1 ? x + 1 : size - 1
+        const dzdx = (elev[row + xp]! - elev[row + xm]!) * halfExag
+        const dzdy = (elev[yp + x]! - elev[ym + x]!) * halfExag
+        const invN = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1)
+        const dot = Math.max(0, (-dzdx * lx - dzdy * ly + lz) * invN)
+        const delta = dot - lz
+        const i = (row + x) * 4
+        if (delta < 0) {
+          const alpha = -delta * 1.4
+          dpx[i] = sr
+          dpx[i + 1] = sg
+          dpx[i + 2] = sb
+          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.6 ? alpha : 0.6))
+        }
+        else {
+          const alpha = delta * 1.4
+          dpx[i] = ar
+          dpx[i + 1] = ag
+          dpx[i + 2] = ab
+          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.4 ? alpha : 0.4))
+        }
       }
     }
     ctx.putImageData(out2, 0, 0)

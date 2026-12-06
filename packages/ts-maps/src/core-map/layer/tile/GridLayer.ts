@@ -63,6 +63,13 @@ export class GridLayer extends Layer {
     this._container = undefined
     this._tileZoom = undefined
     clearTimeout(this._pruneTimeout as any)
+    if (this._fadeFrame !== undefined) {
+      if (typeof cancelAnimationFrame === 'function')
+        cancelAnimationFrame(this._fadeFrame)
+      this._fadeFrame = undefined
+    }
+    this._grids = {}
+    this._levels = {}
   }
 
   bringToFront(): this {
@@ -173,7 +180,7 @@ export class GridLayer extends Layer {
   }
 
   _updateOpacity(): void {
-    if (!this._map)
+    if (!this._map || !this._container)
     return
 
     this._container!.style.opacity = String(this.options!.opacity)

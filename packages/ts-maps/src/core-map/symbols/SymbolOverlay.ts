@@ -195,7 +195,11 @@ export class SymbolOverlay {
     if (this._frame !== null && typeof cancelAnimationFrame === 'function')
       cancelAnimationFrame(this._frame)
     this._frame = null
-    this.canvas?.remove?.()
+    if (this.canvas) {
+      this.canvas.width = 0
+      this.canvas.height = 0
+      this.canvas.remove?.()
+    }
     this.canvas = null
   }
 }
