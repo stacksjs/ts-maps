@@ -688,9 +688,30 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     }
 
     const range = parseRange(request.headers.get('Range'))
+    const ifMatch = request.headers.get('If-Match')
+    const ifNoneMatch = request.headers.get('If-None-Match')
+    // Push single-ETag preconditions down to R2 so a 304 / 412 transfers zero
+    // object bytes from storage into the Worker isolate.
+    const singleEtag = (raw: string | null): string | undefined => {
+      if (!raw || raw.includes(',') || raw.trim() === '*')
+        return undefined
+      const cleaned = raw.trim().replace(/^W\//i, '').replace(/^"(.*)"$/, '$1')
+      return cleaned || undefined
+    }
+    const onlyIf = (() => {
+      const em = singleEtag(ifMatch)
+      const enm = singleEtag(ifNoneMatch)
+      if (!em && !enm)
+        return undefined
+      return {
+        ...(em ? { etagMatches: em } : {}),
+        ...(enm ? { etagDoesNotMatch: enm } : {}),
+      }
+    })()
+
     let object: R2Object | R2ObjectBody | null
     try {
-      object = await bucket.get(key, range ? { range } : undefined)
+      object = await bucket.get(key, range || onlyIf ? { ...(range ? { range } : {}), ...(onlyIf ? { onlyIf } : {}) } : undefined)
     }
     catch (error) {
       // R2 rejects a range that starts past the end of the object.
@@ -699,20 +720,23 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
         return text(416, 'Range not satisfiable', NO_STORE, { 'Content-Range': `bytes */${head.size}` })
       throw error
     }
-    if (!object || !hasBody(object))
+    if (!object)
       return text(404, 'Not found', NO_STORE)
 
     const headers = objectHeaders(object)
     const etag = headers.get('ETag')!
-    const ifMatch = request.headers.get('If-Match')
     if (ifMatch && !matchesEtag(ifMatch, etag)) {
-      await object.body.cancel()
+      if (hasBody(object))
+        await object.body.cancel()
       return text(412, 'Precondition failed', NO_STORE)
     }
-    if (matchesEtag(request.headers.get('If-None-Match'), etag)) {
-      await object.body.cancel()
+    if (matchesEtag(ifNoneMatch, etag)) {
+      if (hasBody(object))
+        await object.body.cancel()
       return respond(304, null, headers)
     }
+    if (!hasBody(object))
+      return text(404, 'Not found', NO_STORE)
 
     // A stored `Content-Encoding` means the stored bytes are already encoded:
     // pass them through rather than letting the runtime encode them again.
