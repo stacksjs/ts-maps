@@ -161,9 +161,29 @@ export class Pbf {
   }
 
   readString(): string {
-    const end = this.readVarint() + this.pos
+    const len = this.readVarint()
     const start = this.pos
+    const end = start + len
     this.pos = end
+    if (len === 0)
+      return ''
+    // Fast path for short pure-ASCII strings (MVT keys, class names, short
+    // labels): avoids Uint8Array.subarray() allocation + TextDecoder overhead.
+    if (len <= 48) {
+      const buf = this.buf
+      let out = ''
+      let ascii = true
+      for (let i = start; i < end; i++) {
+        const b = buf[i]
+        if (b >= 0x80) {
+          ascii = false
+          break
+        }
+        out += String.fromCharCode(b)
+      }
+      if (ascii)
+        return out
+    }
     if (utf8Decoder !== null) {
       return utf8Decoder.decode(this.buf.subarray(start, end))
     }

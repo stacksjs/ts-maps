@@ -6,8 +6,65 @@
 // Zero runtime deps. Designed to live alongside Canvas2D rendering today and
 // graduate to WebGL sampling later without changing the public API.
 
+const DEFAULT_FALLBACK_FONT = 'system-ui, -apple-system, sans-serif'
+const RESOLVED_FONT_CACHE = new Map<string, { family: string, bold: boolean, italic: boolean }>()
+
+/**
+ * Pure font-stack parser shared by `GlyphAtlas.resolveFont` and
+ * `Map.isFontAvailable` so checking browser font availability does not need to
+ * allocate a 512×512 backing `<canvas>`.
+ */
+export function resolveFontStack(
+  textFont: string | string[] | undefined,
+  fallbackFamily = DEFAULT_FALLBACK_FONT,
+): { family: string, bold: boolean, italic: boolean } {
+  const namesKey = Array.isArray(textFont) ? textFont.join('\0') : (textFont ?? '')
+  const cacheKey = `${fallbackFamily}\u0001${namesKey}`
+  const cached = RESOLVED_FONT_CACHE.get(cacheKey)
+  if (cached)
+    return cached
+
+  const names = Array.isArray(textFont) ? textFont : textFont ? [textFont] : []
+  if (!names.length) {
+    const def = { family: fallbackFamily, bold: false, italic: false }
+    if (RESOLVED_FONT_CACHE.size < 128)
+      RESOLVED_FONT_CACHE.set(cacheKey, def)
+    return def
+  }
+
+  let bold = false
+  let italic = false
+  const families: string[] = []
+
+  for (const raw of names) {
+    if (typeof raw !== 'string' || !raw)
+      continue
+    let name = raw
+    // Longest first: "Semibold" must not be consumed by "Bold".
+    if (name.includes('Semibold')) { bold = true; name = name.replace('Semibold', '') }
+    if (name.includes('Bold')) { bold = true; name = name.replace('Bold', '') }
+    if (name.includes('Italic')) { italic = true; name = name.replace('Italic', '') }
+    if (name.includes('Oblique')) { italic = true; name = name.replace('Oblique', '') }
+    if (name.includes('Regular')) name = name.replace('Regular', '')
+    if (name.includes('Medium')) name = name.replace('Medium', '')
+    if (name.includes('Light')) name = name.replace('Light', '')
+    const cleaned = name.replace(/\s+/g, ' ').trim()
+    if (cleaned)
+      families.push(cleaned.includes(' ') ? `"${cleaned}"` : cleaned)
+  }
+
+  families.push(fallbackFamily)
+  const result = { family: families.join(', '), bold, italic }
+  if (RESOLVED_FONT_CACHE.size < 128)
+    RESOLVED_FONT_CACHE.set(cacheKey, result)
+  return result
+}
+
+// Re-check default atlas font resolution inside the class.
+
 /**
  * Letter spacing, in pixels, applied through the canvas where it is supported.
+
  *
  * `ctx.letterSpacing` is the only way to get tracking that `measureText` also
  * accounts for, which matters more than the drawing: a label measured without
@@ -394,36 +451,7 @@ export class GlyphAtlas {
     if (cached)
       return cached
 
-    const names = Array.isArray(textFont) ? textFont : textFont ? [textFont] : []
-    if (!names.length) {
-      const def = { family: this._fontFamily, bold: false, italic: false }
-      this._resolvedFonts.set(cacheKeyStr, def)
-      return def
-    }
-
-    let bold = false
-    let italic = false
-    const families: string[] = []
-
-    for (const raw of names) {
-      if (typeof raw !== 'string' || !raw)
-        continue
-      let name = raw
-      // Longest first: "Semibold" must not be consumed by "Bold".
-      if (name.includes('Semibold')) { bold = true; name = name.replace('Semibold', '') }
-      if (name.includes('Bold')) { bold = true; name = name.replace('Bold', '') }
-      if (name.includes('Italic')) { italic = true; name = name.replace('Italic', '') }
-      if (name.includes('Oblique')) { italic = true; name = name.replace('Oblique', '') }
-      if (name.includes('Regular')) name = name.replace('Regular', '')
-      if (name.includes('Medium')) name = name.replace('Medium', '')
-      if (name.includes('Light')) name = name.replace('Light', '')
-      const cleaned = name.replace(/\s+/g, ' ').trim()
-      if (cleaned)
-        families.push(cleaned.includes(' ') ? `"${cleaned}"` : cleaned)
-    }
-
-    families.push(this._fontFamily)
-    const result = { family: families.join(', '), bold, italic }
+    const result = resolveFontStack(textFont, this._fontFamily)
     if (this._resolvedFonts.size < 64)
       this._resolvedFonts.set(cacheKeyStr, result)
     return result

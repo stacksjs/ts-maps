@@ -24,15 +24,61 @@ export class FlatTileFeature {
 
   private _layer: FlatLayer
   private _index: number
+  private _keyIndex?: Map<string, number>
   private _properties?: VectorTileProperties
 
-  constructor(layer: FlatLayer, index: number) {
+  constructor(layer: FlatLayer, index: number, keyIndex?: Map<string, number>) {
     this._layer = layer
     this._index = index
+    this._keyIndex = keyIndex
     this.extent = layer.extent
     this.type = layer.types[index] as 1 | 2 | 3
     const id = layer.ids[index]
     this.id = Number.isNaN(id) ? undefined : id
+  }
+
+  /**
+   * Look up a single property without materialising the whole `properties`
+   * object — used by filter fast paths to skip allocations on rejected features.
+   */
+  getProperty(key: string): VectorTileValue | undefined {
+    if (this._properties)
+      return this._properties[key]
+    const keyIdx = this._keyIndex?.get(key)
+    if (keyIdx === undefined) {
+      if (this._keyIndex)
+        return undefined
+      return this.properties[key]
+    }
+    const layer = this._layer
+    const start = layer.tagStart[this._index]
+    const end = layer.tagStart[this._index + 1]
+    const tags = layer.tags
+    for (let i = start; i + 1 < end; i += 2) {
+      if (tags[i] === keyIdx)
+        return layer.values[tags[i + 1]] as VectorTileValue
+    }
+    return undefined
+  }
+
+  hasProperty(key: string): boolean {
+    if (this._properties)
+      return key in this._properties
+    const keyIdx = this._keyIndex?.get(key)
+    if (keyIdx === undefined) {
+      if (this._keyIndex)
+        return false
+      return key in this.properties
+    }
+    const layer = this._layer
+    const start = layer.tagStart[this._index]
+    const end = layer.tagStart[this._index + 1]
+    const tags = layer.tags
+    for (let i = start; i + 1 < end; i += 2) {
+      if (tags[i] === keyIdx)
+        return true
+    }
+    return false
   }
 
   /** Built on first read from the layer's shared key and value tables. */
@@ -109,6 +155,7 @@ export class FlatTileLayer {
   length: number
 
   private _data: FlatLayer
+  private _keyIndex?: Map<string, number>
 
   constructor(data: FlatLayer) {
     this._data = data
@@ -118,10 +165,21 @@ export class FlatTileLayer {
     this.length = data.types.length
   }
 
+  private _ensureKeyIndex(): Map<string, number> {
+    if (!this._keyIndex) {
+      const idx = new Map<string, number>()
+      const keys = this._data.keys
+      for (let i = 0; i < keys.length; i++)
+        idx.set(keys[i], i)
+      this._keyIndex = idx
+    }
+    return this._keyIndex
+  }
+
   feature(i: number): FlatTileFeature {
     if (i < 0 || i >= this.length)
       throw new Error(`feature index out of bounds: ${i}`)
-    return new FlatTileFeature(this._data, i)
+    return new FlatTileFeature(this._data, i, this._ensureKeyIndex())
   }
 }
 

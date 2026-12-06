@@ -503,9 +503,9 @@ export class VectorTileMapLayer extends GridLayer {
   declare _workersUsable: boolean
   declare _holdsDecodePool?: boolean
   declare _glyphs?: { source: unknown, provider: GlyphProvider }
-  declare _sourceCache: globalThis.Map<string, { tile: DecodedTile, index: RTree<RTreeItem>, refs: number }>
+  declare _sourceCache: globalThis.Map<string, { tile: DecodedTile, index?: RTree<RTreeItem>, refs: number }>
   /** Ancestors currently being fetched, so siblings await one request. */
-  declare _sourcePending: globalThis.Map<string, { promise: Promise<{ tile: DecodedTile, index: RTree<RTreeItem> }>, refs: number, abort: AbortController }>
+  declare _sourcePending: globalThis.Map<string, { promise: Promise<{ tile: DecodedTile, index?: RTree<RTreeItem> }>, refs: number, abort: AbortController }>
   declare _symbolOverlay?: SymbolOverlay
   declare _symbolHandlers?: Record<string, () => void>
   declare _labelPlacer?: LabelPlacer
@@ -2068,12 +2068,16 @@ export class VectorTileMapLayer extends GridLayer {
         overlay.release(item)
       meshes.delete(key)
     }
-    const heldTrees = new Set([...this._decodedTiles.values()].map(e => treeKey(e.coords)))
-    for (const [key, cached] of this._treeMeshes ?? []) {
-      if (heldTrees.has(key))
-        continue
-      overlay.release(cached)
-      this._treeMeshes!.delete(key)
+    if (this._treeMeshes?.size) {
+      const heldTrees = new Set<string>()
+      for (const e of this._decodedTiles.values())
+        heldTrees.add(treeKey(e.coords))
+      for (const [key, cached] of this._treeMeshes) {
+        if (heldTrees.has(key))
+          continue
+        overlay.release(cached)
+        this._treeMeshes.delete(key)
+      }
     }
     return pending
   }
@@ -2257,7 +2261,7 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     entry.tile = tile
-    entry.index = buildTileIndex(tile)
+    entry.index = undefined
 
     try {
       this._drawTile(canvas, tile, coords)
@@ -2347,7 +2351,7 @@ export class VectorTileMapLayer extends GridLayer {
     key: string,
     url: string,
     entry: DecodedTileEntry,
-  ): Promise<{ tile: DecodedTile, index: RTree<RTreeItem> }> {
+  ): Promise<{ tile: DecodedTile, index?: RTree<RTreeItem> }> {
     const cached = this._sourceCache.get(key)
     if (cached) {
       cached.refs += 1
@@ -2373,7 +2377,7 @@ export class VectorTileMapLayer extends GridLayer {
       promise: (async () => {
         const bytes = await this._fetchTileBytes(url, { abort } as DecodedTileEntry)
         const decoded = await this._decode(bytes)
-        const built = { tile: decoded, index: buildTileIndex(decoded) }
+        const built: { tile: DecodedTile, index?: RTree<RTreeItem> } = { tile: decoded }
         // Every tile that queued up behind this request still holds a claim,
         // so the count carries over rather than restarting at one.
         const waiting = this._sourcePending.get(key)?.refs ?? 1
@@ -3305,6 +3309,14 @@ function buildSymbolCandidates(
     const maxAngle = (resolve(layout?.['text-max-angle']) as number | undefined) ?? 45
     const centreOnly = layout?.['symbol-placement'] === 'line-center'
     const signature = `${styleLayer.id}\u0000${textSize}\u0000${font.family ?? ''}\u0000${italic}${bold}\u0000${textColor}\u0000${haloColor ?? ''}\u0000${haloWidth ?? 0}\u0000${letterSpacing}\u0000${alpha}`
+    const chars = advances.map(a => a.char)
+    const repeatDist = Math.max(labelWidth * 1.5, spacing * 0.75)
+    // Baseline a little below the line so the text rides on it rather
+    // than being bisected by it.
+    const paintGlyph = (ctx: CanvasRenderingContext2D, char: string): void => {
+      ctx.globalAlpha = alpha
+      glyphAtlas.drawText(ctx, char, 0, height * 0.35, drawOptions)
+    }
 
     for (const ring of rings) {
       if (ring.length < 2)
@@ -3328,19 +3340,14 @@ function buildSymbolCandidates(
           line,
           anchor,
           text,
-          repeatDistance: Math.max(labelWidth * 1.5, spacing * 0.75),
-          chars: advances.map(a => a.char),
+          repeatDistance: repeatDist,
+          chars,
           advances: widths,
           width: labelWidth,
           height,
           maxAngle,
           signature,
-          // Baseline a little below the line so the text rides on it rather
-          // than being bisected by it.
-          paintGlyph: (ctx, char) => {
-            ctx.globalAlpha = alpha
-            glyphAtlas.drawText(ctx, char, 0, height * 0.35, drawOptions)
-          },
+          paintGlyph,
         })
       }
     }
@@ -3643,11 +3650,19 @@ function evaluateFilterLegacy(filter: unknown[], feature: DecodedFeature): boole
 
   if (op === 'has') {
     const key = filter[1]
-    return typeof key === 'string' && key in feature.properties
+    if (typeof key !== 'string')
+      return false
+    return typeof (feature as any).hasProperty === 'function'
+      ? (feature as any).hasProperty(key)
+      : key in feature.properties
   }
   if (op === '!has') {
     const key = filter[1]
-    return typeof key === 'string' && !(key in feature.properties)
+    if (typeof key !== 'string')
+      return false
+    return typeof (feature as any).hasProperty === 'function'
+      ? !(feature as any).hasProperty(key)
+      : !(key in feature.properties)
   }
 
   const left = resolveLegacyKey(filter[1], feature)
@@ -3716,16 +3731,24 @@ function resolveLegacyKey(node: unknown, feature: DecodedFeature): unknown {
   if (node === '$id')
     return feature.id ?? null
 
-  if (typeof node === 'string')
-    return feature.properties[node] ?? null
+  if (typeof node === 'string') {
+    const val = typeof (feature as any).getProperty === 'function'
+      ? (feature as any).getProperty(node)
+      : feature.properties[node]
+    return val ?? null
+  }
 
   return node
 }
 
 function resolveOperand(node: unknown, feature: DecodedFeature): unknown {
   if (Array.isArray(node)) {
-    if (node[0] === 'get' && typeof node[1] === 'string')
-      return feature.properties[node[1]] ?? null
+    if (node[0] === 'get' && typeof node[1] === 'string') {
+      const val = typeof (feature as any).getProperty === 'function'
+        ? (feature as any).getProperty(node[1])
+        : feature.properties[node[1]]
+      return val ?? null
+    }
     if (node[0] === 'geometry-type') {
       const t = feature.type
       return t === 1 ? 'Point' : t === 2 ? 'LineString' : t === 3 ? 'Polygon' : 'Unknown'
@@ -3850,26 +3873,13 @@ function projectQueryToTile(
 }
 
 function collectCandidates(entry: DecodedTileEntry, q: LocalQuery): RTreeItem[] {
+  if (!entry.index && entry.tile)
+    entry.index = buildTileIndex(entry.tile)
   if (entry.index) {
-    const hits = q.kind === 'point'
-      ? entry.index.search(q.bbox)
-      : entry.index.search(q.bbox)
+    const hits = entry.index.search(q.bbox)
     return hits.map(h => h.data)
   }
-
-  // Fallback: no index yet — produce the full candidate set.
-  if (!entry.tile)
-    return []
-  const out: RTreeItem[] = []
-  for (const name of Object.keys(entry.tile.layers)) {
-    const mvtLayer = entry.tile.layers[name]
-    for (let i = 0; i < mvtLayer.length; i++) {
-      const f = mvtLayer.feature(i)
-      const fb = f.bbox()
-      out.push({ featureIndex: i, sourceLayerName: name, bbox: [fb[0], fb[1], fb[2], fb[3]] })
-    }
-  }
-  return out
+  return []
 }
 
 function featurePreciseHit(

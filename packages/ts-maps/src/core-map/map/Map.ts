@@ -32,7 +32,9 @@ import { hillshadeShading, RasterDEMLayer } from '../layer/tile/RasterDEMLayer'
 import { StyleRasterLayer } from '../layer/tile/StyleRasterLayer'
 import { VectorTileMapLayer } from '../layer/tile/VectorTileMapLayer'
 import { evaluate as evaluateStyleExpression } from '../style-spec/expressions'
-import { GlyphAtlas } from '../symbols/GlyphAtlas'
+import { resolveFontStack } from '../symbols/GlyphAtlas'
+
+const EMPTY_FEATURE_STATE: Record<string, unknown> = Object.freeze({})
 import { GlyphSource } from '../symbols/loadGlyphs'
 import { addSpriteToAtlas, loadSprite } from '../symbols/loadSprite'
 import { heatmapGradient, heatmapPoints, heatmapWeightKey } from './heatmapStyle'
@@ -3056,8 +3058,7 @@ export class Map extends Evented {
     try {
       // A family the browser cannot resolve falls back silently, so `check`
       // is the only way to know before drawing.
-      const probe = new GlyphAtlas()
-      const { family } = probe.resolveFont(names)
+      const { family } = resolveFontStack(names)
       return fonts.check(`16px ${family}`)
     }
     catch {
@@ -3851,11 +3852,11 @@ export class Map extends Evented {
       return
     host.setFeatureStateLookup((src: string, srcLayer: string, id: number | string) => {
       const store = this._featureState
-      if (!store)
-        return {}
+      if (!store || store.size === 0)
+        return EMPTY_FEATURE_STATE
       // Keyed as setFeatureState keys it, so a geojson source's features
       // find state set without a `sourceLayer`.
-      return store.get(this._featureStateKey({ source: src, sourceLayer: srcLayer, id })) ?? {}
+      return store.get(this._featureStateKey({ source: src, sourceLayer: srcLayer, id })) ?? EMPTY_FEATURE_STATE
     })
     // Let the host know which source id it represents so callbacks round-trip
     // the same key used by setFeatureState.
