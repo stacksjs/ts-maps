@@ -297,15 +297,13 @@ function splitArgs(body: string): string[] {
 
 // ---------- public surface ----------
 
-/**
- * Parse a CSS color string into an RGBA tuple with float channels in [0..1].
- * Returns null if the string can't be recognised — callers decide whether to
- * treat that as an error or substitute a default.
- */
-export function parseColor(css: string): RGBA | null {
-  if (typeof css !== 'string') return null
-  const s = css.trim().toLowerCase()
-  if (s.length === 0) return null
+const MAX_COLOR_CACHE = 512
+const COLOR_CACHE = new Map<string, RGBA | null>()
+
+function parseColorUncached(raw: string): RGBA | null {
+  const s = raw.trim().toLowerCase()
+  if (s.length === 0)
+    return null
 
   if (s.startsWith('#'))
     return parseHex(s.slice(1))
@@ -348,9 +346,26 @@ export function parseColor(css: string): RGBA | null {
   // Named color? Recurse once — named table entries are themselves CSS forms.
   const named = NAMED_COLORS[s]
   if (named !== undefined)
-    return parseColor(named)
+    return parseColorUncached(named)
 
   return null
+}
+
+/**
+ * Parse a CSS color string into a normalized RGBA tuple (channels in `[0..1]`).
+ * Returns `null` if the string cannot be parsed.
+ */
+export function parseColor(raw: string): RGBA | null {
+  if (typeof raw !== 'string')
+    return null
+  const cached = COLOR_CACHE.get(raw)
+  if (cached !== undefined)
+    return cached ? [cached[0], cached[1], cached[2], cached[3]] : null
+  const parsed = parseColorUncached(raw)
+  if (COLOR_CACHE.size >= MAX_COLOR_CACHE)
+    COLOR_CACHE.delete(COLOR_CACHE.keys().next().value!)
+  COLOR_CACHE.set(raw, parsed)
+  return parsed ? [parsed[0], parsed[1], parsed[2], parsed[3]] : null
 }
 
 /**

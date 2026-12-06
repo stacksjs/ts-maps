@@ -168,8 +168,8 @@ export class Evented extends Class {
       return true
     }
 
-    if (propagate) {
-      for (const p of Object.values(this._eventParents ?? {})) {
+    if (propagate && this._eventParents) {
+      for (const p of Object.values(this._eventParents)) {
         if (p.listens(type, fn as any, context, propagate))
         return true
       }

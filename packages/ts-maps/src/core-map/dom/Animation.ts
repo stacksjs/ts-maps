@@ -81,8 +81,10 @@ export class Animation extends Evented {
     this._startTime = 0
     this._lastTime = 0
 
-    this._animId = requestAnimationFrame((ts: number) => this._tick(ts))
+    this._animId = requestAnimationFrame(this._boundTick)
   }
+
+  private _boundTick = (ts: number): void => this._tick(ts)
 
   cancel(): void {
     if (!this._running)
@@ -133,7 +135,7 @@ export class Animation extends Evented {
     this._emitFrame(progress, t, dt)
 
     if (this._running)
-      this._animId = requestAnimationFrame((ts: number) => this._tick(ts))
+      this._animId = requestAnimationFrame(this._boundTick)
   }
 
   _emitFrame(progress: number, t: number, dt: number): void {

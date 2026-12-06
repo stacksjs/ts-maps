@@ -35,8 +35,8 @@ export interface CollisionIndexOptions {
 
 export class CollisionIndex {
   private _cellSize: number
-  private _cells: Map<string, CollisionBox[]>
-  private _ownerCells: Map<string, Set<string>>
+  private _cells: Map<number, CollisionBox[]>
+  private _ownerCells: Map<string, Set<number>>
 
   constructor(opts?: CollisionIndexOptions) {
     this._cellSize = opts?.cellSize ?? 64
@@ -51,14 +51,19 @@ export class CollisionIndex {
    * leave it free for whatever comes next.
    */
   hits(box: CollisionBox): boolean {
-    const range = this._cellRange(box)
-    for (let cy = range.y0; cy <= range.y1; cy++) {
-      for (let cx = range.x0; cx <= range.x1; cx++) {
+    const cs = this._cellSize
+    const x0 = Math.floor(box.minX / cs)
+    const y0 = Math.floor(box.minY / cs)
+    const x1 = Math.floor(box.maxX / cs)
+    const y1 = Math.floor(box.maxY / cs)
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
         const bucket = this._cells.get(cellKey(cx, cy))
         if (!bucket)
           continue
-        for (const other of bucket) {
-          if (!overlaps(box, other))
+        for (let i = 0; i < bucket.length; i++) {
+          const other = bucket[i]!
+          if (box.maxX < other.minX || box.minX > other.maxX || box.maxY < other.minY || box.minY > other.maxY)
             continue
           if (other.priority === undefined || box.priority === undefined)
             return true
@@ -71,14 +76,19 @@ export class CollisionIndex {
   }
 
   tryInsert(box: CollisionBox): boolean {
-    const range = this._cellRange(box)
-    for (let cy = range.y0; cy <= range.y1; cy++) {
-      for (let cx = range.x0; cx <= range.x1; cx++) {
+    const cs = this._cellSize
+    const x0 = Math.floor(box.minX / cs)
+    const y0 = Math.floor(box.minY / cs)
+    const x1 = Math.floor(box.maxX / cs)
+    const y1 = Math.floor(box.maxY / cs)
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
         const bucket = this._cells.get(cellKey(cx, cy))
         if (!bucket)
           continue
-        for (const other of bucket) {
-          if (!overlaps(box, other))
+        for (let i = 0; i < bucket.length; i++) {
+          const other = bucket[i]!
+          if (box.maxX < other.minX || box.minX > other.maxX || box.maxY < other.minY || box.minY > other.maxY)
             continue
           // Undefined priority on either side → conservative reject. Otherwise
           // the existing (higher-or-equal priority) symbol wins.
@@ -89,12 +99,19 @@ export class CollisionIndex {
         }
       }
     }
-    this._insertBucketed(box, range)
+    this._insertBucketed(box, x0, y0, x1, y1)
     return true
   }
 
   insert(box: CollisionBox): void {
-    this._insertBucketed(box, this._cellRange(box))
+    const cs = this._cellSize
+    this._insertBucketed(
+      box,
+      Math.floor(box.minX / cs),
+      Math.floor(box.minY / cs),
+      Math.floor(box.maxX / cs),
+      Math.floor(box.maxY / cs),
+    )
   }
 
   /** Drop every box placed by `owner`. */
@@ -130,18 +147,8 @@ export class CollisionIndex {
     return seen.size
   }
 
-  private _cellRange(box: CollisionBox): { x0: number, y0: number, x1: number, y1: number } {
-    const cs = this._cellSize
-    return {
-      x0: Math.floor(box.minX / cs),
-      y0: Math.floor(box.minY / cs),
-      x1: Math.floor(box.maxX / cs),
-      y1: Math.floor(box.maxY / cs),
-    }
-  }
-
-  private _insertBucketed(box: CollisionBox, range: { x0: number, y0: number, x1: number, y1: number }): void {
-    let ownerCells: Set<string> | undefined
+  private _insertBucketed(box: CollisionBox, x0: number, y0: number, x1: number, y1: number): void {
+    let ownerCells: Set<number> | undefined
     if (box.owner !== undefined) {
       ownerCells = this._ownerCells.get(box.owner)
       if (!ownerCells) {
@@ -150,8 +157,8 @@ export class CollisionIndex {
       }
     }
 
-    for (let cy = range.y0; cy <= range.y1; cy++) {
-      for (let cx = range.x0; cx <= range.x1; cx++) {
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
         const key = cellKey(cx, cy)
         const bucket = this._cells.get(key)
         if (bucket)
@@ -164,18 +171,9 @@ export class CollisionIndex {
   }
 }
 
-function cellKey(x: number, y: number): string {
-  return `${x}:${y}`
-}
-
-function overlaps(a: CollisionBox, b: CollisionBox): boolean {
-  if (a.maxX < b.minX)
-    return false
-  if (a.minX > b.maxX)
-    return false
-  if (a.maxY < b.minY)
-    return false
-  if (a.minY > b.maxY)
-    return false
-  return true
+// Pack 2D cell coordinates into a single exact integer (zero string allocation).
+const CELL_BIAS = 1 << 24
+const CELL_STRIDE = 1 << 25
+function cellKey(x: number, y: number): number {
+  return (x + CELL_BIAS) * CELL_STRIDE + (y + CELL_BIAS)
 }

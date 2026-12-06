@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { MapEventProps } from './eventProps'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import { Map as MapInstance } from 'ts-maps'
 import { EVENT_PROPS } from './eventProps'
@@ -208,15 +208,21 @@ export function Map(props: MapProps): ReactElement {
       map.setTransformRequest(transformRequest)
   }, [map, transformRequest])
 
-  const headersKey = requestHeaders === undefined ? undefined : JSON.stringify(requestHeaders)
+  const prevHeadersRef = useRef<RequestHeaders | undefined>(undefined)
+  const prevHeadersKeyRef = useRef<string | undefined>(undefined)
+  const headersKey = requestHeaders === prevHeadersRef.current
+    ? prevHeadersKeyRef.current
+    : (prevHeadersRef.current = requestHeaders, prevHeadersKeyRef.current = requestHeaders === undefined ? undefined : JSON.stringify(requestHeaders))
   useEffect(() => {
     if (map && JSON.stringify(map.options.requestHeaders) !== headersKey)
       map.setRequestHeaders(requestHeaders)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, headersKey])
 
+  const contextValue = useMemo(() => ({ map }), [map])
+
   return (
-    <MapContext.Provider value={{ map }}>
+    <MapContext.Provider value={contextValue}>
       <div ref={containerRef} className={className} style={containerStyle}>
         {map ? children : null}
       </div>

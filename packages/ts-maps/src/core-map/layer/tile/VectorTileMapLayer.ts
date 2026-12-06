@@ -3458,10 +3458,16 @@ function filterPasses(
   if (!Array.isArray(filter))
     return true
 
-  const op = filter[0] as unknown
-  if (typeof op === 'string' && LEGACY_FILTER_OPS.has(op) && isLegacyShape(filter)) {
-    return evaluateFilterLegacy(filter, feature)
+  // Cache whether this filter takes the legacy inline fast path once per
+  // style layer instead of recursively scanning the filter AST per feature.
+  let isLegacy = (styleLayer as { _isLegacyFilter?: boolean })._isLegacyFilter
+  if (isLegacy === undefined) {
+    const op = filter[0] as unknown
+    isLegacy = typeof op === 'string' && LEGACY_FILTER_OPS.has(op) && isLegacyShape(filter)
+    ;(styleLayer as { _isLegacyFilter?: boolean })._isLegacyFilter = isLegacy
   }
+  if (isLegacy)
+    return evaluateFilterLegacy(filter, feature)
 
   // Route through the full expression engine. Cache the compiled form.
   if (styleLayer._compiledFilter === undefined) {
@@ -3507,8 +3513,14 @@ function filterPasses(
 // sub-expressions we cede to the full engine.
 function isLegacyShape(filter: unknown[]): boolean {
   const op = filter[0] as string
-  if (op === 'all' || op === 'any' || op === 'none')
-    return filter.slice(1).every(child => Array.isArray(child) && isLegacyShape(child as unknown[]))
+  if (op === 'all' || op === 'any' || op === 'none') {
+    for (let i = 1; i < filter.length; i++) {
+      const child = filter[i]
+      if (!Array.isArray(child) || !isLegacyShape(child as unknown[]))
+        return false
+    }
+    return true
+  }
   for (let i = 1; i < filter.length; i++) {
     const node = filter[i]
     if (Array.isArray(node)) {
@@ -3521,43 +3533,65 @@ function isLegacyShape(filter: unknown[]): boolean {
 }
 
 function evaluateFilterLegacy(filter: unknown[], feature: DecodedFeature): boolean {
-  const [op, ...rest] = filter as any[]
+  const op = filter[0]
+  const len = filter.length
 
-  if (op === 'all')
-    return rest.every(child => evaluateFilterLegacy(child, feature))
-  if (op === 'any')
-    return rest.some(child => evaluateFilterLegacy(child, feature))
-  if (op === 'none')
-    return rest.every(child => !evaluateFilterLegacy(child, feature))
+  if (op === 'all') {
+    for (let i = 1; i < len; i++) {
+      if (!evaluateFilterLegacy(filter[i] as unknown[], feature))
+        return false
+    }
+    return true
+  }
+  if (op === 'any') {
+    for (let i = 1; i < len; i++) {
+      if (evaluateFilterLegacy(filter[i] as unknown[], feature))
+        return true
+    }
+    return false
+  }
+  if (op === 'none') {
+    for (let i = 1; i < len; i++) {
+      if (evaluateFilterLegacy(filter[i] as unknown[], feature))
+        return false
+    }
+    return true
+  }
 
   if (op === 'has') {
-    const key = rest[0]
+    const key = filter[1]
     return typeof key === 'string' && key in feature.properties
   }
   if (op === '!has') {
-    const key = rest[0]
+    const key = filter[1]
     return typeof key === 'string' && !(key in feature.properties)
   }
 
-  const left = resolveLegacyKey(rest[0], feature)
+  const left = resolveLegacyKey(filter[1], feature)
 
   if (op === '==' || op === '!=') {
-    const right = resolveOperand(rest[1], feature)
+    const right = resolveOperand(filter[2], feature)
     return op === '==' ? left === right : left !== right
   }
   if (op === '<' || op === '<=' || op === '>' || op === '>=') {
-    const right = resolveOperand(rest[1], feature)
+    const right = resolveOperand(filter[2], feature)
     if (typeof left !== 'number' || typeof right !== 'number')
       return false
     return op === '<' ? left < right : op === '<=' ? left <= right : op === '>' ? left > right : left >= right
   }
   if (op === 'in') {
-    const values = rest.slice(1).map(v => resolveOperand(v, feature))
-    return values.includes(left)
+    for (let i = 2; i < len; i++) {
+      if (resolveOperand(filter[i], feature) === left)
+        return true
+    }
+    return false
   }
   if (op === '!in') {
-    const values = rest.slice(1).map(v => resolveOperand(v, feature))
-    return !values.includes(left)
+    for (let i = 2; i < len; i++) {
+      if (resolveOperand(filter[i], feature) === left)
+        return false
+    }
+    return true
   }
 
   return true
