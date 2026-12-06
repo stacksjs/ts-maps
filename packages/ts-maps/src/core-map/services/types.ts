@@ -23,6 +23,7 @@ export interface GeocoderOptions {
   proximity?: LatLngLike
   bbox?: [number, number, number, number]
   countries?: string[] // ISO-3166 codes
+  types?: Array<NonNullable<GeocodingResult['placeType']> | 'street'>
   signal?: AbortSignal
 }
 

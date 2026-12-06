@@ -123,6 +123,8 @@ session.end()
 
 Use `search` for one-off lookups, such as geocoding a stored address, and `suggest`/`retrieve` for anything a person types into.
 
+`suggest` and `search` also take `types` to narrow what comes back: `['address']` for a delivery form, `['street']`, `['postcode']`, or `['place']` for cities and towns. Leave it out for every kind.
+
 ## Batch geocoding
 
 To geocode a file of addresses, a customer table or an import, submit them as one batch job instead of looping over `search`. MapsHQ works through the job on its own queue, so typeahead stays fast, and you collect the results when it is done. Batch jobs need a secret key, so this runs on your server:

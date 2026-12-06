@@ -147,12 +147,20 @@ describe('MapsHQGeocoder', () => {
 
   test('maps the options onto the documented parameters', async () => {
     const fetcher = mapsHQBackend()
-    await make(fetcher).suggest('1600 penn', { limit: 3, language: 'en', proximity: { lat: 38.9, lng: -77 }, bbox: [-78, 38, -76, 40], countries: ['US', 'CA'], sessionToken: 'tok-2' })
+    await make(fetcher).suggest('1600 penn', { limit: 3, language: 'en', proximity: { lat: 38.9, lng: -77 }, bbox: [-78, 38, -76, 40], countries: ['US', 'CA'], types: ['address', 'street'], sessionToken: 'tok-2' })
     const u = new URL(fetcher.requests[0]!.url)
     expect(u.pathname).toBe('/v1/suggest')
-    expect(Object.fromEntries(u.searchParams)).toEqual({ q: '1600 penn', limit: '3', lat: '38.9', lng: '-77', bbox: '-78,38,-76,40', countries: 'us,ca', language: 'en', session_token: 'tok-2' })
+    expect(Object.fromEntries(u.searchParams)).toEqual({ q: '1600 penn', limit: '3', lat: '38.9', lng: '-77', bbox: '-78,38,-76,40', countries: 'us,ca', types: 'address,street', language: 'en', session_token: 'tok-2' })
     await make(fetcher).retrieve('a.v1.1600penn', { sessionToken: 'tok-2' })
     expect(fetcher.requests[1]!.url).toBe('https://api.mapshq.test/v1/retrieve/a.v1.1600penn?session_token=tok-2')
+  })
+
+  test('narrows search to the result types asked for, and sends none when none are asked for', async () => {
+    const fetcher = mapsHQBackend()
+    await make(fetcher).search('paris', { types: ['place'] })
+    expect(new URL(fetcher.requests[0]!.url).searchParams.get('types')).toBe('place')
+    await make(fetcher).search('paris', { types: [] })
+    expect(new URL(fetcher.requests[1]!.url).searchParams.has('types')).toBe(false)
   })
 
   test('suggestions carry the stable id and a two-line label; retrieve returns the full result', async () => {

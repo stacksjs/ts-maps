@@ -295,6 +295,8 @@ function geocoderParams(opts: GeocoderOptions | undefined, params: URLSearchPara
     params.set('bbox', opts.bbox.join(','))
   if (opts?.countries?.length)
     params.set('countries', opts.countries.map(c => c.toLowerCase()).join(','))
+  if (opts?.types?.length)
+    params.set('types', opts.types.join(','))
   if (opts?.language)
     params.set('language', opts.language)
   return params
