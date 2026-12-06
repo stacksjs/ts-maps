@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.19...v0.5.20)
+
+## 🐛 Bug Fixes
+
+- **styles**: give the styles.css export types ([956e28c](https://github.com/stacksjs/ts-maps/commit/956e28c)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.18...v0.5.19)
 
 ## ✨ Features
