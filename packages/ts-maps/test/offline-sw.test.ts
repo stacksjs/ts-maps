@@ -201,3 +201,147 @@ describe('background downloads', () => {
     expect(fetched.length).toBe(region.tiles)
   })
 })
+
+describe('offline-sw hardening: SSE/API bypass, ignoreSearch, bounded runtime cache, resilient precache', () => {
+  function richFakeScope(network: (url: string) => Promise<Response>) {
+    const listeners = new Map<string, Array<(event: any) => void>>()
+    const stores = new Map<string, Map<string, Response>>()
+    const key = (r: Request | string): string => new URL(typeof r === 'string' ? r : r.url, 'https://app.test').href
+    const stripSearch = (href: string): string => {
+      const u = new URL(href)
+      u.search = ''
+      return u.href
+    }
+    const cache = (name: string) => {
+      const entries = stores.get(name) ?? new Map<string, Response>()
+      stores.set(name, entries)
+      return {
+        put: async (r: Request, response: Response) => { entries.set(key(r), response) },
+        keys: async () => [...entries.keys()].map(href => new Request(href)),
+        delete: async (r: Request | string) => entries.delete(key(r)),
+        match: async (r: Request | string, opts?: CacheQueryOptions) => {
+          const target = key(r)
+          const direct = entries.get(target)
+          if (direct)
+            return direct.clone()
+          if (opts?.ignoreSearch) {
+            const noSearch = stripSearch(target)
+            for (const [k, v] of entries) {
+              if (stripSearch(k) === noSearch)
+                return v.clone()
+            }
+          }
+          return undefined
+        },
+      }
+    }
+    const scope = {
+      addEventListener: (type: string, fn: (event: any) => void) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+      caches: {
+        open: async (name: string) => cache(name),
+        keys: async () => [...stores.keys()],
+        delete: async (name: string) => stores.delete(name),
+        match: async (r: Request | string, opts?: CacheQueryOptions) => {
+          for (const name of stores.keys()) {
+            const hit = await cache(name).match(r, opts)
+            if (hit)
+              return hit
+          }
+          return undefined
+        },
+      } as unknown as CacheStorage,
+      clients: { claim: async () => {} },
+      skipWaiting: async () => {},
+      location: { origin: 'https://app.test' },
+      fetch: ((r: Request | string) => network(key(r))) as typeof fetch,
+    }
+    async function dispatch(type: string, init: Record<string, unknown> = {}): Promise<{ responded: boolean, response?: Response }> {
+      const waits: Promise<unknown>[] = []
+      let responsePromise: Promise<Response> | undefined
+      const event = {
+        ...init,
+        waitUntil: (p: Promise<unknown>) => waits.push(p),
+        respondWith: (p: Promise<Response>) => { responsePromise = p },
+      }
+      for (const fn of listeners.get(type) ?? [])
+        fn(event)
+      await Promise.all(waits)
+      return { responded: responsePromise !== undefined, response: responsePromise ? await responsePromise : undefined }
+    }
+    return { scope, stores, dispatch }
+  }
+
+  test('bypasses text/event-stream SSE and non-map /api/ requests unless matching isMapRequest', async () => {
+    const { scope, dispatch } = richFakeScope(async () => new Response('ok'))
+    offlineServiceWorker({
+      shell: ['/'],
+      runtime: true,
+      store: new MemoryOfflineStore(),
+      isMapRequest: url => url.pathname.startsWith('/api/tiles/'),
+    }, scope as any)
+
+    const sse = await dispatch('fetch', {
+      request: new Request('https://app.test/events', { headers: { accept: 'text/event-stream' } }),
+    })
+    expect(sse.responded).toBe(false)
+
+    const api = await dispatch('fetch', {
+      request: new Request('https://app.test/api/orders'),
+    })
+    expect(api.responded).toBe(false)
+
+    const mapApi = await dispatch('fetch', {
+      request: new Request('https://app.test/api/tiles/10/1/2.pbf'),
+    })
+    expect(mapApi.responded).toBe(true)
+  })
+
+  test('matches shell assets with ignoreSearch and survives a missing optional shell asset during install', async () => {
+    const { scope, dispatch } = richFakeScope(async (url) => {
+      if (url.endsWith('/optional-missing.js'))
+        return new Response('not found', { status: 404 })
+      return new Response(`asset:${url}`, { status: 200 })
+    })
+    offlineServiceWorker({
+      shell: ['/', '/app.js', '/optional-missing.js'],
+      cache: 'resilient-shell-v1',
+      store: new MemoryOfflineStore(),
+    }, scope as any)
+
+    // Install succeeds despite /optional-missing.js returning 404.
+    await dispatch('install')
+
+    // Cache-busted query string still hits precached /app.js via ignoreSearch: true.
+    const hit = await dispatch('fetch', { request: new Request('https://app.test/app.js?v=2026') })
+    expect(hit.responded).toBe(true)
+    expect(await hit.response!.text()).toBe('asset:https://app.test/app.js')
+  })
+
+  test('enforces maxRuntimeEntries cap while keeping precached shell items', async () => {
+    const { scope, stores, dispatch } = richFakeScope(async (url) => {
+      const res = new Response(`body:${url}`, { status: 200 })
+      Object.defineProperty(res, 'type', { value: 'basic' })
+      return res
+    })
+    offlineServiceWorker({
+      shell: ['/'],
+      cache: 'capped-shell-v1',
+      runtime: true,
+      maxRuntimeEntries: 2,
+      store: new MemoryOfflineStore(),
+    }, scope as any)
+
+    await dispatch('install')
+    await dispatch('fetch', { request: new Request('https://app.test/chunk-1.js') })
+    await dispatch('fetch', { request: new Request('https://app.test/chunk-2.js') })
+    await dispatch('fetch', { request: new Request('https://app.test/chunk-3.js') })
+
+    const keys = [...(stores.get('capped-shell-v1')?.keys() ?? [])]
+    // Shell '/' plus the 2 newest runtime entries; oldest runtime entry was evicted.
+    expect(keys).toEqual([
+      'https://app.test/',
+      'https://app.test/chunk-2.js',
+      'https://app.test/chunk-3.js',
+    ])
+  })
+})

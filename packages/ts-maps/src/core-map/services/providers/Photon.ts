@@ -17,6 +17,8 @@ import { RateLimiter } from '../rate-limit'
 export interface PhotonOptions {
   /** A self-hosted instance. Default the public one, which has fair-use limits. */
   baseUrl?: string
+  /** Optional User-Agent header to send with requests. */
+  userAgent?: string
   /**
    * How a 429 is retried and backed off from. While it backs off, calls throw
    * `RateLimitError` without asking, and search falls back to the map's own
@@ -90,11 +92,17 @@ function buildLabel(props?: PhotonFeature['properties']): string {
   return parts.filter(Boolean).join(', ')
 }
 
-function toResult(f: PhotonFeature): GeocodingResult {
-  const coords = f.geometry?.coordinates ?? [0, 0]
+function toResult(f: PhotonFeature): GeocodingResult | null {
+  const coords = f.geometry?.coordinates
+  if (!Array.isArray(coords) || coords.length < 2)
+    return null
+  const lng = coords[0]
+  const lat = coords[1]
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng))
+    return null
   const out: GeocodingResult = {
     text: buildLabel(f.properties),
-    center: { lat: coords[1], lng: coords[0] },
+    center: { lat, lng },
     properties: f.properties,
   }
   if (f.properties?.extent) {
@@ -110,13 +118,22 @@ function toResult(f: PhotonFeature): GeocodingResult {
 export class PhotonGeocoder implements GeocoderProvider {
   name: string = 'photon'
   private baseUrl: string
+  private userAgent?: string
   private limiter: RateLimiter
   private fetcher?: typeof fetch
 
   constructor(opts: PhotonOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? 'https://photon.komoot.io').replace(/\/$/, '')
+    this.userAgent = opts.userAgent
     this.limiter = new RateLimiter(this.name, opts.rateLimit)
     this.fetcher = opts.fetch
+  }
+
+  private requestInit(signal?: AbortSignal): RequestInit {
+    const init: RequestInit = { signal }
+    if (this.userAgent)
+      init.headers = { 'User-Agent': this.userAgent }
+    return init
   }
 
   /** Whether the provider is backing off after a 429. */
@@ -139,11 +156,11 @@ export class PhotonGeocoder implements GeocoderProvider {
     if (opts?.bbox)
       params.set('bbox', opts.bbox.join(','))
     const url = `${this.baseUrl}/api?${params.toString()}`
-    const res = await this.limiter.fetch(url, { signal: opts?.signal }, this.fetcher ?? fetch)
+    const res = await this.limiter.fetch(url, this.requestInit(opts?.signal), this.fetcher ?? fetch)
     if (!res.ok)
       throw new Error(`Photon request failed: ${res.status} ${res.statusText}`)
     const raw = (await res.json()) as PhotonResponse
-    return (raw.features ?? []).map(toResult)
+    return (raw.features ?? []).map(toResult).filter((r): r is GeocodingResult => r !== null)
   }
 
   async reverse(center: LatLngLike, opts?: GeocoderOptions): Promise<GeocodingResult[]> {
@@ -155,10 +172,10 @@ export class PhotonGeocoder implements GeocoderProvider {
     if (opts?.language)
       params.set('lang', opts.language)
     const url = `${this.baseUrl}/reverse?${params.toString()}`
-    const res = await this.limiter.fetch(url, { signal: opts?.signal }, this.fetcher ?? fetch)
+    const res = await this.limiter.fetch(url, this.requestInit(opts?.signal), this.fetcher ?? fetch)
     if (!res.ok)
       throw new Error(`Photon reverse request failed: ${res.status} ${res.statusText}`)
     const raw = (await res.json()) as PhotonResponse
-    return (raw.features ?? []).map(toResult)
+    return (raw.features ?? []).map(toResult).filter((r): r is GeocodingResult => r !== null)
   }
 }

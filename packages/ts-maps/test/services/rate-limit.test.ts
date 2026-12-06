@@ -155,4 +155,36 @@ describe('GeocoderChain', () => {
     await expect(new GeocoderChain([fixed('a', abort), b]).search('x')).rejects.toBe(abort)
     expect(b.asked).toBe(0)
   })
+
+  test('a TimeoutError stops the chain without falling through', async () => {
+    const timeout = new DOMException('Timed out', 'TimeoutError')
+    const b = fixed('b', [result('B')])
+    await expect(new GeocoderChain([fixed('a', timeout), b]).search('x')).rejects.toBe(timeout)
+    expect(b.asked).toBe(0)
+  })
+})
+
+describe('PhotonGeocoder coordinate validation and userAgent header', () => {
+  test('skips features with missing or non-finite coordinates and sends optional userAgent', async () => {
+    let seenHeaders: Record<string, string> | undefined
+    const fetcher = (async (_url: unknown, init?: RequestInit) => {
+      seenHeaders = init?.headers as Record<string, string> | undefined
+      return new Response(JSON.stringify({
+        features: [
+          { properties: { name: 'Missing Geometry' } },
+          { geometry: { type: 'Point', coordinates: [Number.NaN, 10] }, properties: { name: 'NaN Lng' } },
+          { geometry: { type: 'Point', coordinates: [10, Number.POSITIVE_INFINITY] }, properties: { name: 'Inf Lat' } },
+          { geometry: { type: 'Point', coordinates: [-122.4194, 37.7749] }, properties: { name: 'San Francisco', country: 'USA' } },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+
+    const photon = new PhotonGeocoder({ userAgent: 'my-app/1.0', fetch: fetcher })
+    const results = await photon.search('San Francisco')
+
+    expect(seenHeaders).toEqual({ 'User-Agent': 'my-app/1.0' })
+    expect(results).toHaveLength(1)
+    expect(results[0]!.center).toEqual({ lat: 37.7749, lng: -122.4194 })
+    expect(results[0]!.text).toContain('San Francisco')
+  })
 })

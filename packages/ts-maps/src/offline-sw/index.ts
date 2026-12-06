@@ -53,12 +53,23 @@ export interface OfflineServiceWorkerOptions {
   /**
    * Also cache same-origin GETs outside `shell` as they are fetched, to serve
    * when the network fails. The network comes first while there is one, so
-   * a new build is picked up at once. `true` for every one the server lets
-   * be cached; a function to choose. Default false.
+   * a new build is picked up at once. `true` for every non-API one the server
+   * lets be cached; a function to choose. Default false.
    */
   runtime?: boolean | ((url: URL, request: Request) => boolean)
+  /**
+   * Maximum number of non-shell runtime entries kept in the cache. Oldest
+   * entries are evicted when this limit is exceeded. Default 128.
+   */
+  maxRuntimeEntries?: number
   /** Answer requests for map data from downloaded maps when the network fails. Default true. */
   maps?: boolean
+  /**
+   * Optional predicate controlling which requests are treated as map requests
+   * eligible for downloaded-map fallback (including under `/api/`). When
+   * omitted, non-map `/api/` requests are bypassed by the service worker.
+   */
+  isMapRequest?: (url: URL, request: Request) => boolean
   /** Take in Background Fetch downloads of offline maps. Default true. */
   backgroundFetch?: boolean
   /** Take over open pages as soon as installed (`skipWaiting`, `clients.claim`). Default true. */
@@ -84,6 +95,16 @@ export interface OfflineServiceWorker {
 }
 
 const DEFAULT_CACHE = 'ts-maps-shell-v1'
+const DEFAULT_MAX_RUNTIME_ENTRIES = 128
+
+function isApiPath(pathname: string): boolean {
+  return pathname === '/api' || pathname.startsWith('/api/')
+}
+
+function isEventStream(request: Request): boolean {
+  const accept = request.headers?.get('accept') ?? ''
+  return accept.toLowerCase().includes('text/event-stream')
+}
 
 /** Whether a response may be kept in a cache shared by every visit. */
 function cacheable(response: Response): boolean {
@@ -99,6 +120,7 @@ export function offlineServiceWorker(options: OfflineServiceWorkerOptions = {}, 
   const shell = options.shell ?? []
   const fallback = options.fallback ?? shell[0]
   const takeOver = options.takeOver ?? true
+  const maxRuntimeEntries = options.maxRuntimeEntries ?? DEFAULT_MAX_RUNTIME_ENTRIES
   const network = (request: Request | string): Promise<Response> => (scope.fetch ?? fetch)(request)
   const origin = scope.location?.origin ?? (typeof location === 'undefined' ? '' : location.origin)
   // Relative shell URLs are relative to the worker's own script, as
@@ -119,8 +141,17 @@ export function offlineServiceWorker(options: OfflineServiceWorkerOptions = {}, 
 
   scope.addEventListener('install', (event: any) => {
     event.waitUntil((async () => {
-      if (shell.length)
-        await (await scope.caches.open(cacheName)).addAll(shell)
+      if (shell.length) {
+        const cache = await scope.caches.open(cacheName)
+        // Precache each shell item independently so one missing optional asset
+        // does not fail the entire service worker installation.
+        await Promise.allSettled(shell.map(async (item) => {
+          const resolved = new URL(item, base).href
+          const response = await network(resolved)
+          if (response.ok)
+            await cache.put(new Request(resolved), response)
+        }))
+      }
       if (takeOver)
         await scope.skipWaiting?.()
     })())
@@ -150,13 +181,16 @@ export function offlineServiceWorker(options: OfflineServiceWorkerOptions = {}, 
     const request = event.request as Request
     if (request.method !== 'GET')
       return
+    if (isEventStream(request))
+      return
     const url = new URL(request.url)
     const sameOrigin = !origin || url.origin === origin
 
     if (sameOrigin && request.mode === 'navigate') {
       // The network first: HTML can carry a session, and should be fresh.
       event.respondWith(network(request).catch(async () => {
-        const cached = await scope.caches.match(request) ?? (fallback ? await scope.caches.match(fallback) : undefined)
+        const cached = await scope.caches.match(request, { ignoreSearch: true })
+          ?? (fallback ? await scope.caches.match(fallback, { ignoreSearch: true }) : undefined)
         return cached ?? Response.error()
       }))
       return
@@ -164,16 +198,35 @@ export function offlineServiceWorker(options: OfflineServiceWorkerOptions = {}, 
 
     // The shell, from the cache: it is versioned by the cache's name.
     if (sameOrigin && shellPaths.has(url.pathname)) {
-      event.respondWith(scope.caches.match(request).then(cached => cached ?? network(request)))
+      event.respondWith(scope.caches.match(request, { ignoreSearch: true }).then(cached => cached ?? network(request)))
       return
     }
     // Anything else kept as it loads, from the network while there is one,
     // so a new build is picked up at once, and from the cache when not.
-    const runtime = typeof options.runtime === 'function' ? options.runtime(url, request) : !!options.runtime
+    const apiRequest = isApiPath(url.pathname)
+    const runtime = typeof options.runtime === 'function'
+      ? options.runtime(url, request)
+      : (!!options.runtime && !apiRequest)
     if (sameOrigin && runtime) {
       event.respondWith(network(request).then(async (response) => {
-        if (cacheable(response))
-          await (await scope.caches.open(cacheName)).put(request, response.clone())
+        if (cacheable(response)) {
+          const cache = await scope.caches.open(cacheName)
+          await cache.put(request, response.clone())
+          if (maxRuntimeEntries > 0 && typeof cache.keys === 'function' && typeof cache.delete === 'function') {
+            const allKeys = await cache.keys()
+            const runtimeKeys = allKeys.filter((req) => {
+              try {
+                return !shellPaths.has(new URL(req.url, base).pathname)
+              }
+              catch {
+                return true
+              }
+            })
+            const excess = runtimeKeys.length - maxRuntimeEntries
+            for (let i = 0; i < excess; i++)
+              await cache.delete(runtimeKeys[i]!)
+          }
+        }
         return response
       }, async (error) => {
         const cached = await scope.caches.match(request)
@@ -185,6 +238,9 @@ export function offlineServiceWorker(options: OfflineServiceWorkerOptions = {}, 
     }
 
     if (options.maps === false)
+      return
+    const handleAsMap = options.isMapRequest ? options.isMapRequest(url, request) : !apiRequest
+    if (!handleAsMap)
       return
     event.respondWith(network(request).catch(async (error) => {
       const stored = await fromDownloads(request.url)

@@ -99,22 +99,83 @@ function parseRaw(raw: NominatimRaw): GeocodingResult {
   return result
 }
 
+function makeAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason
+  if (reason instanceof Error)
+    return reason
+  const err = new Error('The operation was aborted.')
+  err.name = 'AbortError'
+  return err
+}
+
+interface SpacedEntry {
+  run: () => void
+  onAbort?: () => void
+  signal?: AbortSignal
+}
+
 /**
- * Runs each request at least `gap` ms after the one before, in the order they
- * were asked for. None is dropped: the throttle this replaced kept only the
- * latest waiting request, so one queued behind another never ran and its
- * promise never settled.
+ * Runs each request at least `gap` ms after the previous non-aborted request,
+ * in FIFO order. Aborted waiters cancel their timer when no waiters remain and
+ * never consume a future slot.
  */
-function spaced(gap: number): (run: () => void) => void {
-  let next = 0
-  return (run) => {
-    const now = Date.now()
-    const at = Math.max(now, next)
-    next = at + gap
-    if (at <= now)
-      run()
-    else
-      setTimeout(run, at - now)
+function spaced(gap: number): (run: () => void, onAbortReject: (err: Error) => void, signal?: AbortSignal) => void {
+  let lastDispatched = -Infinity
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const queue: SpacedEntry[] = []
+
+  const pump = (): void => {
+    if (timer !== null)
+      return
+    while (queue.length > 0) {
+      const wait = gap > 0 ? Math.max(0, lastDispatched + gap - Date.now()) : 0
+      if (wait > 0) {
+        timer = setTimeout(() => {
+          timer = null
+          pump()
+        }, wait)
+        return
+      }
+      const head = queue.shift()!
+      if (head.signal && head.onAbort)
+        head.signal.removeEventListener('abort', head.onAbort)
+      lastDispatched = Date.now()
+      head.run()
+      if (gap > 0 && queue.length > 0) {
+        timer = setTimeout(() => {
+          timer = null
+          pump()
+        }, gap)
+        return
+      }
+    }
+  }
+
+  return (run, onAbortReject, signal) => {
+    if (signal?.aborted) {
+      onAbortReject(makeAbortError(signal))
+      return
+    }
+    const entry: SpacedEntry = { run, signal }
+    if (signal) {
+      const onAbort = (): void => {
+        const idx = queue.indexOf(entry)
+        if (idx >= 0)
+          queue.splice(idx, 1)
+        signal.removeEventListener('abort', onAbort)
+        if (queue.length === 0 && timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
+        onAbortReject(makeAbortError(signal))
+        if (queue.length > 0 && timer === null)
+          pump()
+      }
+      entry.onAbort = onAbort
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    queue.push(entry)
+    pump()
   }
 }
 
@@ -123,7 +184,7 @@ export class NominatimGeocoder implements GeocoderProvider {
   autocomplete: boolean
   private baseUrl: string
   private userAgent: string
-  private scheduleRequest: (run: () => void) => void
+  private scheduleRequest: (run: () => void, onAbortReject: (err: Error) => void, signal?: AbortSignal) => void
   private limiter: RateLimiter
   private fetcher?: typeof fetch
 
@@ -137,11 +198,15 @@ export class NominatimGeocoder implements GeocoderProvider {
     this.scheduleRequest = spaced(opts.interval ?? (own ? 0 : 1000))
   }
 
-  private gate<T>(work: () => Promise<T>): Promise<T> {
+  private gate<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      this.scheduleRequest(() => {
-        work().then(resolve, reject)
-      })
+      this.scheduleRequest(
+        () => {
+          work().then(resolve, reject)
+        },
+        reject,
+        signal,
+      )
     })
   }
 
@@ -191,7 +256,7 @@ export class NominatimGeocoder implements GeocoderProvider {
     return this.gate(async () => {
       const raw = (await this.fetch(url, opts?.signal)) as NominatimRaw[]
       return Array.isArray(raw) ? raw.map(parseRaw) : []
-    })
+    }, opts?.signal)
   }
 
   async reverse(center: LatLngLike, opts?: GeocoderOptions): Promise<GeocodingResult[]> {
@@ -201,6 +266,6 @@ export class NominatimGeocoder implements GeocoderProvider {
       if (!raw || (raw as { error?: string }).error)
         return []
       return [parseRaw(raw as NominatimRaw)]
-    })
+    }, opts?.signal)
   }
 }

@@ -195,4 +195,41 @@ describe('NominatimGeocoder and the usage policy', () => {
     expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(35)
     expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(35)
   })
+
+  test('aborting a queued spaced request cancels its timer and does not delay subsequent requests', async () => {
+    const order: string[] = []
+    const at: number[] = []
+    const fetcher = (async (input: FetchInput) => {
+      order.push(new URL(String(input)).searchParams.get('q')!)
+      at.push(Date.now())
+      return { ok: true, status: 200, statusText: 'OK', json: async () => [] } as unknown as Response
+    }) as typeof fetch
+
+    const geocoder = new NominatimGeocoder({ fetch: fetcher, interval: 80 })
+    const abort2 = new AbortController()
+    const abort3 = new AbortController()
+
+    const p1 = geocoder.search('first')
+    const p2 = geocoder.search('second', { signal: abort2.signal }).then(() => null, err => err)
+    const p3 = geocoder.search('third', { signal: abort3.signal }).then(() => null, err => err)
+    const p4 = geocoder.search('fourth')
+
+    // Abort the two middle requests immediately while they wait in the queue.
+    const tAbort = Date.now()
+    abort2.abort()
+    abort3.abort()
+
+    const [err2, err3] = await Promise.all([p2, p3])
+    expect(err2).toMatchObject({ name: 'AbortError' })
+    expect(err3).toMatchObject({ name: 'AbortError' })
+    // Rejections must happen immediately, not after waiting 80ms-160ms.
+    expect(Date.now() - tAbort).toBeLessThan(40)
+
+    await Promise.all([p1, p4])
+    expect(order).toEqual(['first', 'fourth'])
+    // 'fourth' runs after a single 80ms gap, not 3 * 80ms (240ms) wasted on aborted slots.
+    const gap = at[1]! - at[0]!
+    expect(gap).toBeGreaterThanOrEqual(70)
+    expect(gap).toBeLessThan(180)
+  })
 })

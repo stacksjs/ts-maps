@@ -29,7 +29,8 @@ function withoutSession(opts: GeocoderSuggestOptions): GeocoderOptions {
 }
 
 function isAbort(err: unknown): boolean {
-  return (err as Error)?.name === 'AbortError'
+  const name = (err as Error)?.name
+  return name === 'AbortError' || name === 'TimeoutError'
 }
 
 export class GeocoderChain implements GeocoderProvider {
