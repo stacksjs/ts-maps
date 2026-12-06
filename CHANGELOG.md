@@ -1,5 +1,24 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.17...v0.5.18)
+
+## ✨ Features
+
+- **map**: deduplicate setStyle repaints, replace CJS require with ESM, add bindTheme and StyleSpec support ([ffda2fd](https://github.com/stacksjs/ts-maps/commit/ffda2fd)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **services**: harden Nominatim, Photon, GeocoderChain, and offline-sw fetch handling ([8d830ba](https://github.com/stacksjs/ts-maps/commit/8d830ba)) _(by Chris)_
+- **symbols**: disconnect Popup ResizeObserver on remove and support grapheme/RTL ordering in GlyphAtlas ([a009ca8](https://github.com/stacksjs/ts-maps/commit/a009ca8)) _(by Chris)_
+- **webgl**: release WebGL contexts on destroy, handle context loss, and detect live DPR in SymbolOverlay ([d69c759](https://github.com/stacksjs/ts-maps/commit/d69c759)) _(by Chris)_
+- **workers**: handle WorkerPool onerror fallback, add ref-counting, and bounds-check decodeMvtFlat ([56f4238](https://github.com/stacksjs/ts-maps/commit/56f4238)) _(by Chris)_
+- **gestures**: fix PinchZoomHandler listener leaks, div-by-zero, and outside-container release ([dccae3d](https://github.com/stacksjs/ts-maps/commit/dccae3d)) _(by Chris)_
+- **mapshq**: drop the batch webhookUrl option MapsHQ refuses ([1ac9067](https://github.com/stacksjs/ts-maps/commit/1ac9067)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.16...v0.5.17)
 
 ## 🐛 Bug Fixes
