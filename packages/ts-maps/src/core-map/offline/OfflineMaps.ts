@@ -327,6 +327,11 @@ export class OfflineMaps extends Evented {
     this._unwatch = undefined
     this._channel?.close()
     this._channel = undefined
+    this._waiting.clear()
+    this._places = null
+    this._graphs.clear()
+    this.map = undefined
+    delete (this as any)._events
   }
 
   // ---------- downloading in the background ----------
@@ -1179,10 +1184,12 @@ export class OfflineMaps extends Evented {
       if (tile?.data.byteLength)
         labelGlyphRanges(tile.data, glyphs.keys, needed)
     }
-    const ranges = [...needed].filter(r => !glyphs.ranges.includes(r)).sort((a, b) => a - b)
+    const existingRanges = new Set(glyphs.ranges)
+    const ranges = [...needed].filter(r => !existingRanges.has(r)).sort((a, b) => a - b)
     if (!ranges.length)
       return true
-    const urls = glyphUrls(glyphs, ranges).filter(url => !plan.urls.includes(url))
+    const existingUrls = new Set(plan.urls)
+    const urls = glyphUrls(glyphs, ranges).filter(url => !existingUrls.has(url))
     region.tiles += urls.length
     let ok = true
     for (const url of urls) {
