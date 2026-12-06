@@ -1384,8 +1384,8 @@ export class VectorTileMapLayer extends GridLayer {
    */
   _labelEntries(isReady: (entry: DecodedTileEntry) => boolean = entry => entry.labels?.version === this._labelVersion): DecodedTileEntry[] {
     const current: DecodedTileEntry[] = []
+    const currentSet = new Set<DecodedTileEntry>()
     const others: DecodedTileEntry[] = []
-    const ready = new Set<DecodedTileEntry>()
     const currentCoords: Array<{ coords: { x: number, y: number, z: number }, ready: boolean }> = []
 
     for (const tile of Object.values(this._tiles ?? {}) as any[]) {
@@ -1396,13 +1396,12 @@ export class VectorTileMapLayer extends GridLayer {
       currentCoords.push({ coords: tile.coords, ready: resolved })
       if (entry?.tile) {
         current.push(entry)
-        if (resolved)
-          ready.add(entry)
+        currentSet.add(entry)
       }
     }
 
     for (const entry of this._decodedTiles.values()) {
-      if (!entry.tile || current.includes(entry))
+      if (!entry.tile || currentSet.has(entry))
         continue
       // Kept only where it still covers something the current level cannot
       // label yet.
@@ -1503,8 +1502,14 @@ export class VectorTileMapLayer extends GridLayer {
           const { height, base, color } = this._prismPaint(styleLayer, feature, source.z)
           if (!(height > base)) {
             // No prism now; a feature-state change may raise one.
-            if (key !== undefined)
-              unraised.set(key, [...(unraised.get(key) ?? []), { styleLayer, feature: i }])
+            if (key !== undefined) {
+              let list = unraised.get(key)
+              if (!list) {
+                list = []
+                unraised.set(key, list)
+              }
+              list.push({ styleLayer, feature: i })
+            }
             continue
           }
           const rings = feature.loadGeometry().map(ring => ring.map(pt => ({ x: pt.x * scale, y: pt.y * scale })))
@@ -1554,8 +1559,14 @@ export class VectorTileMapLayer extends GridLayer {
         if (footprints.length) {
           const item = { layer: styleLayer.id, mesh: buildBuildingMesh(footprints, size, mpp) }
           meshes.push(item)
-          for (const { key, ref } of placed)
-            prisms.set(key, [...(prisms.get(key) ?? []), { ...ref, item }])
+          for (const { key, ref } of placed) {
+            let list = prisms.get(key)
+            if (!list) {
+              list = []
+              prisms.set(key, list)
+            }
+            list.push({ ...ref, item })
+          }
         }
       }
     }
@@ -1969,7 +1980,12 @@ export class VectorTileMapLayer extends GridLayer {
     const shown = new globalThis.Map<string, DecodedTileEntry[]>()
     for (const entry of entries) {
       const key = this._sourceKey(entry.coords)
-      shown.set(key, [...(shown.get(key) ?? []), entry])
+      let list = shown.get(key)
+      if (!list) {
+        list = []
+        shown.set(key, list)
+      }
+      list.push(entry)
     }
     for (const entry of entries) {
       // Once per source tile, however many grid tiles show part of it.
@@ -2592,8 +2608,14 @@ export class VectorTileMapLayer extends GridLayer {
       ctx.setTransform(ratio, 0, 0, ratio, -sub.sx * size * ratio, -sub.sy * size * ratio)
     }
 
+    const buildingsActive = this._buildingsActive()
+
     for (const styleLayer of this._styleLayers) {
       if (styleLayer.layout?.visibility === 'none')
+        continue
+      if (styleLayer.type === 'symbol')
+        continue
+      if (styleLayer.type === 'fill-extrusion' && buildingsActive)
         continue
       if (styleLayer.minzoom !== undefined && mapZoom < styleLayer.minzoom)
         continue
@@ -2610,18 +2632,60 @@ export class VectorTileMapLayer extends GridLayer {
         ? resolvePaintExpression(paint['line-dasharray'], mapZoom, undefined, undefined) as number[] | undefined
         : undefined
 
-      // Compile line-gradient once per draw pass; the sampler below runs it
-      // at five `line-progress` points to build a canvas gradient.
-      let gradientCompiled: CompiledExpression | null = null
-      if (styleLayer.type === 'line' && paint && paint['line-gradient'] !== undefined) {
-        try {
-          gradientCompiled = compileExpression(paint['line-gradient'], 'color')
-        }
-        catch {
-          gradientCompiled = null
+      // Compile line-gradient once and cache by expression object.
+      const gradientCompiled = styleLayer.type === 'line' && paint && paint['line-gradient'] !== undefined
+        ? compiledGradient(paint['line-gradient'])
+        : null
+
+      // Hoist flat-extrusion paint object once per layer instead of per feature.
+      const extrusionFlat = styleLayer.type === 'fill-extrusion' && !glRenderer
+        ? { 'fill-color': paint?.['fill-extrusion-color'], 'fill-opacity': paint?.['fill-extrusion-opacity'] } as VectorTilePaintProperties
+        : undefined
+
+      // Hoist feature-independent Canvas2D line properties once per layer so we
+      // can batch constant-paint opaque lines and avoid per-feature save/restore.
+      let lineBatching = false
+      let hoistedLineColor: string | undefined
+      let hoistedLineWidth: number | undefined
+      let hoistedLineOpacity: number | undefined
+      let hoistedLineCap: CanvasLineCap | undefined
+      let hoistedLineJoin: CanvasLineJoin | undefined
+
+      if (ctx) {
+        ctx.save()
+        if (styleLayer.type === 'line') {
+          if (dashResolved && Array.isArray(dashResolved))
+            ctx.setLineDash(dashResolved)
+          const layout = styleLayer.layout
+          if (
+            !gradientCompiled
+            && isFeatureIndependent(paint?.['line-color'])
+            && isFeatureIndependent(paint?.['line-width'])
+            && isFeatureIndependent(paint?.['line-opacity'])
+            && isFeatureIndependent(layout?.['line-cap'])
+            && isFeatureIndependent(layout?.['line-join'])
+          ) {
+            hoistedLineColor = (resolvePaintExpression(paint?.['line-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
+            hoistedLineWidth = (resolvePaintExpression(paint?.['line-width'], mapZoom, undefined, undefined) as number | undefined) ?? 1
+            hoistedLineOpacity = resolvePaintExpression(paint?.['line-opacity'], mapZoom, undefined, undefined) as number | undefined
+            hoistedLineCap = (resolveLayoutExpression(layout?.['line-cap'], mapZoom, undefined, undefined) as CanvasLineCap | undefined) ?? paint?.['line-cap']
+            hoistedLineJoin = (resolveLayoutExpression(layout?.['line-join'], mapZoom, undefined, undefined) as CanvasLineJoin | undefined) ?? paint?.['line-join']
+            if (hoistedLineOpacity === undefined || hoistedLineOpacity === 1) {
+              lineBatching = true
+              ctx.strokeStyle = hoistedLineColor
+              ctx.lineWidth = hoistedLineWidth
+              ctx.globalAlpha = 1
+              if (hoistedLineCap)
+                ctx.lineCap = hoistedLineCap
+              if (hoistedLineJoin)
+                ctx.lineJoin = hoistedLineJoin
+              ctx.beginPath()
+            }
+          }
         }
       }
 
+      let batchedLineCount = 0
       for (let i = 0; i < mvtLayer.length; i++) {
         const feature = mvtLayer.feature(i)
 
@@ -2632,6 +2696,18 @@ export class VectorTileMapLayer extends GridLayer {
         // The ancestor's extent spans `f` tiles' worth of pixels; the
         // transform above then slides this tile's share into view.
         const scale = (size * sub.f) / feature.extent
+
+        if (lineBatching && ctx) {
+          for (const ring of rings) {
+            if (ring.length === 0)
+              continue
+            ctx.moveTo(ring[0].x * scale, ring[0].y * scale)
+            for (let k = 1; k < ring.length; k++)
+              ctx.lineTo(ring[k].x * scale, ring[k].y * scale)
+            batchedLineCount++
+          }
+          continue
+        }
 
         // Resolve feature state for this feature id, if the host supplied a
         // lookup and the feature carries an id.
@@ -2646,25 +2722,16 @@ export class VectorTileMapLayer extends GridLayer {
             drawFill(ctx, rings, scale, paint, mapZoom, feature, featureState)
         }
         else if (styleLayer.type === 'fill-extrusion') {
-          // Drawn in 3D over the tiles (see `_drawBuildings`) wherever WebGL
-          // is available. Otherwise: through the tile's own renderer, or as
-          // a flat footprint so the layer is at least visible.
-          if (this._buildingsActive())
-            continue
           if (glRenderer)
             drawFillExtrusionGL(glRenderer, rings, scale, paint, mapZoom, feature, featureState)
-          else if (ctx) {
-            // The flat footprint in the extrusion's own colour — its paint
-            // has no `fill-color`, which drew every building black.
-            const flat = { 'fill-color': paint?.['fill-extrusion-color'], 'fill-opacity': paint?.['fill-extrusion-opacity'] } as VectorTilePaintProperties
-            drawFill(ctx, rings, scale, flat, mapZoom, feature, featureState)
-          }
+          else if (ctx)
+            drawFill(ctx, rings, scale, extrusionFlat, mapZoom, feature, featureState)
         }
         else if (styleLayer.type === 'line') {
           if (glRenderer)
             drawLineGL(glRenderer, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState)
           else if (ctx)
-            drawLine(ctx, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState, dashResolved, gradientCompiled)
+            drawLine(ctx, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState, gradientCompiled)
         }
         else if (styleLayer.type === 'circle') {
           if (glRenderer)
@@ -2672,10 +2739,12 @@ export class VectorTileMapLayer extends GridLayer {
           else if (ctx)
             drawCircle(ctx, rings, scale, paint, mapZoom, feature, featureState)
         }
-        // Symbol layers are not drawn here. They go on the overlay canvas
-        // instead, in screen space, so they survive a WebGL tile, stay upright
-        // when the map rotates, and are not cut off at tile edges. See
-        // `_drawSymbols`.
+      }
+
+      if (ctx) {
+        if (lineBatching && batchedLineCount > 0)
+          ctx.stroke()
+        ctx.restore()
       }
     }
 
@@ -2733,6 +2802,10 @@ function resolvePaintExpression(
     const compiled = compiledPaint(value as object)
     if (!compiled)
       return undefined
+    // Fast path: zoom-only and constant expressions never touch `feature` or
+    // `featureState`, so avoid materializing `FlatTileFeature.properties`.
+    if (!compiled.dependsOnFeature && !compiled.dependsOnFeatureState)
+      return compiled.evaluate({ zoom })
     const ctx: EvaluationContext = {
       zoom,
       feature: feature
@@ -2753,6 +2826,31 @@ function resolvePaintExpression(
   catch {
     return undefined
   }
+}
+
+const gradientCache = new WeakMap<object, CompiledExpression | null>()
+
+function compiledGradient(expression: unknown): CompiledExpression | null {
+  if (!expression || typeof expression !== 'object')
+    return null
+  let compiled = gradientCache.get(expression)
+  if (compiled === undefined) {
+    try {
+      compiled = compileExpression(expression as any, 'color')
+    }
+    catch {
+      compiled = null
+    }
+    gradientCache.set(expression, compiled)
+  }
+  return compiled
+}
+
+function isFeatureIndependent(value: unknown): boolean {
+  if (!isExpression(value))
+    return true
+  const compiled = compiledPaint(value as object)
+  return !compiled || (!compiled.dependsOnFeature && !compiled.dependsOnFeatureState)
 }
 
 /**
@@ -2851,22 +2949,15 @@ function drawFill(
       ctx.lineTo(ring[i].x * scale, ring[i].y * scale)
   }
 
-  ctx.save()
-  if (fillOpacity !== undefined)
-    ctx.globalAlpha = fillOpacity
+  ctx.globalAlpha = fillOpacity ?? 1
   ctx.fillStyle = fillColor
   ctx.fill('evenodd')
-  ctx.restore()
 
   if (outline) {
-    ctx.save()
-    if (fillOpacity !== undefined)
-      ctx.globalAlpha = fillOpacity
     ctx.strokeStyle = outline
     ctx.lineWidth = 0.85
     ctx.lineJoin = 'round'
     ctx.stroke()
-    ctx.restore()
   }
 }
 
@@ -2923,7 +3014,6 @@ function drawLine(
   zoom: number,
   feature: DecodedFeature,
   featureState?: Record<string, unknown>,
-  dashResolved?: number[],
   gradientCompiled?: CompiledExpression | null,
 ): void {
   if (rings.length === 0)
@@ -2935,7 +3025,6 @@ function drawLine(
   const cap = (resolveLayoutExpression(layout?.['line-cap'], zoom, feature, featureState) as CanvasLineCap | undefined) ?? paint?.['line-cap']
   const join = (resolveLayoutExpression(layout?.['line-join'], zoom, feature, featureState) as CanvasLineJoin | undefined) ?? paint?.['line-join']
 
-  ctx.save()
   if (gradientCompiled) {
     const strokeStyle = buildLineGradient(ctx, rings[0]!, scale, gradientCompiled, zoom, feature, featureState)
     ctx.strokeStyle = strokeStyle ?? color
@@ -2944,10 +3033,7 @@ function drawLine(
     ctx.strokeStyle = color
   }
   ctx.lineWidth = width
-  if (opacity !== undefined)
-    ctx.globalAlpha = opacity
-  if (dashResolved && Array.isArray(dashResolved))
-    ctx.setLineDash(dashResolved)
+  ctx.globalAlpha = opacity ?? 1
   if (cap)
     ctx.lineCap = cap
   if (join)
@@ -2962,7 +3048,6 @@ function drawLine(
       ctx.lineTo(ring[i].x * scale, ring[i].y * scale)
   }
   ctx.stroke()
-  ctx.restore()
 }
 
 function drawCircle(
@@ -2983,24 +3068,22 @@ function drawCircle(
   const strokeColor = resolvePaintExpression(paint?.['circle-stroke-color'], zoom, feature, featureState) as string | undefined
   const strokeWidth = resolvePaintExpression(paint?.['circle-stroke-width'], zoom, feature, featureState) as number | undefined
 
-  ctx.save()
-  if (opacity !== undefined)
-    ctx.globalAlpha = opacity
+  ctx.globalAlpha = opacity ?? 1
+  ctx.fillStyle = color
+  if (strokeColor && strokeWidth) {
+    ctx.strokeStyle = strokeColor
+    ctx.lineWidth = strokeWidth
+  }
 
   for (const ring of rings) {
     for (const pt of ring) {
       ctx.beginPath()
       ctx.arc(pt.x * scale, pt.y * scale, radius, 0, Math.PI * 2)
-      ctx.fillStyle = color
       ctx.fill()
-      if (strokeColor && strokeWidth) {
-        ctx.strokeStyle = strokeColor
-        ctx.lineWidth = strokeWidth
+      if (strokeColor && strokeWidth)
         ctx.stroke()
-      }
     }
   }
-  ctx.restore()
 }
 
 // ---------------------------------------------------------------------------
