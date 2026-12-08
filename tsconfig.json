@@ -16,6 +16,7 @@
       "ts-maps/symbols": ["./packages/ts-maps/src/core-map/symbols/index.ts"],
       "ts-maps/static": ["./packages/ts-maps/src/core-map/static/index.ts"],
       "ts-maps/pmtiles": ["./packages/ts-maps/src/core-map/pmtiles/index.ts"],
+      "ts-maps/mvt": ["./packages/ts-maps/src/core-map/mvt/index.ts"],
       "ts-maps/server": ["./packages/ts-maps/src/server/index.ts"],
       "ts-maps/worker": ["./packages/ts-maps/src/worker/index.ts"],
       "ts-maps/autocomplete": ["./packages/ts-maps/src/core-map/autocomplete/index.ts"],
