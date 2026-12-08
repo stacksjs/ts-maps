@@ -188,6 +188,19 @@ describe('Map custom layers', () => {
     expect(removeCall!.gl).toBe(gl)
   })
 
+  test('map.remove() hands every custom layer its GL context to free, and forgets them', () => {
+    const container = makeContainer()
+    const map = new Map(container)
+    const { gl } = attachWebGLCanvas(container)
+    const removed: Array<{ id: string, gl: unknown }> = []
+    for (const id of ['first', 'second']) {
+      map.addCustomLayer({ id, type: 'custom', onRemove: (_m, g) => { removed.push({ id, gl: g }) }, render: () => {} })
+    }
+    map.remove()
+    expect(removed).toEqual([{ id: 'first', gl }, { id: 'second', gl }])
+    expect(map.getCustomLayers()).toEqual([])
+  })
+
   test('customlayer:add event fires', () => {
     const map = new Map(makeContainer())
     let addFired = 0

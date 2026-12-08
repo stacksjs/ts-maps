@@ -1286,6 +1286,14 @@ export function activeOfflineMaps(): Promise<OfflineMaps | undefined> {
   return probe
 }
 
+/**
+ * The page's offline maps if one was created, and nothing else: no database
+ * is probed and none is created. For teardown, which must not start either.
+ */
+export function existingOfflineMaps(): OfflineMaps | undefined {
+  return shared
+}
+
 /** The same, without waiting: the manager when it is known to have maps, `'pending'` while that is being found out. */
 export function offlineMapsNow(): OfflineMaps | 'pending' | undefined {
   if (shared)

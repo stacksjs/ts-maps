@@ -220,7 +220,11 @@ function clipLine(line: Ring, minX: number, minY: number, maxX: number, maxY: nu
       const invDx = 1 / dx
       let r1 = (minX - a.x) * invDx
       let r2 = (maxX - a.x) * invDx
-      if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp }
+      if (r1 > r2) {
+        const tmp = r1
+        r1 = r2
+        r2 = tmp
+      }
       if (r1 > t0) t0 = r1
       if (r2 < t1) t1 = r2
       if (t0 > t1) {
@@ -241,7 +245,11 @@ function clipLine(line: Ring, minX: number, minY: number, maxX: number, maxY: nu
       const invDy = 1 / dy
       let r1 = (minY - a.y) * invDy
       let r2 = (maxY - a.y) * invDy
-      if (r1 > r2) { const tmp = r1; r1 = r2; r2 = tmp }
+      if (r1 > r2) {
+        const tmp = r1
+        r1 = r2
+        r2 = tmp
+      }
       if (r1 > t0) t0 = r1
       if (r2 < t1) t1 = r2
       if (t0 > t1) {
@@ -345,10 +353,7 @@ export class GeoJSONTileSource {
 
     if (this._features.length > RTREE_THRESHOLD) {
       const tree = new RTree<IndexedFeature>()
-      tree.load(this._features.map(f => ({
-        bbox: { minX: f.bbox[0], minY: f.bbox[1], maxX: f.bbox[2], maxY: f.bbox[3] },
-        data: f,
-      })))
+      tree.load(this._features.map(f => ({ bbox: f.bbox, data: f })))
       this._tree = tree
     }
     return this
@@ -387,7 +392,7 @@ export class GeoJSONTileSource {
 
     const kept: LocalFeature[] = []
     const candidates = this._tree
-      ? this._tree.search({ minX, minY, maxX, maxY }).map(h => h.data)
+      ? this._tree.search([minX, minY, maxX, maxY]).map(h => h.data)
       : this._features
 
     for (let fi = 0; fi < candidates.length; fi++) {

@@ -419,7 +419,7 @@ interface DecodedTileEntry {
   tile: DecodedTile | null
   coords: { x: number, y: number, z: number }
   abort: AbortController
-  /** Per-tile spatial index built once decoding completes. */
+  /** Per-tile spatial index, built on the first query that needs it; null until then. */
   index: RTree<RTreeItem> | null
   /** Lazily-constructed WebGL renderer (only when `renderer: 'webgl'`). */
   gl: WebGLTileRenderer | null
@@ -2261,7 +2261,7 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     entry.tile = tile
-    entry.index = undefined
+    entry.index = null
 
     try {
       this._drawTile(canvas, tile, coords)
@@ -2471,7 +2471,7 @@ export class VectorTileMapLayer extends GridLayer {
     coords: Point & { z: number },
     done: (err: any, tile: HTMLElement) => void,
   ): Promise<void> {
-    let source: { tile: DecodedTile, index: RTree<RTreeItem> }
+    let source: { tile: DecodedTile, index?: RTree<RTreeItem> }
     try {
       source = await this._acquireSource(this._sourceKey(coords), url, entry)
     }
@@ -2488,7 +2488,7 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     entry.tile = source.tile
-    entry.index = source.index
+    entry.index = source.index ?? null
 
     try {
       this._drawTile(canvas, source.tile, coords)

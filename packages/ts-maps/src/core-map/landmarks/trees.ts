@@ -191,9 +191,13 @@ export function buildTreeMesh(trees: Array<{ x: number, y: number, seed: number 
       const vx = tx + Math.cos(a) * trunk
       const vy = ty + Math.sin(a) * trunk
       const fk = foot[k]!
-      fk[0] = vx; fk[1] = vy; fk[2] = 0
+      fk[0] = vx
+      fk[1] = vy
+      fk[2] = 0
       const nk = neck[k]!
-      nk[0] = vx; nk[1] = vy; nk[2] = crownFoot
+      nk[0] = vx
+      nk[1] = vy
+      nk[2] = crownFoot
     }
     for (let k = 0; k < 3; k++) {
       const n = k === 2 ? 0 : k + 1
@@ -216,8 +220,12 @@ export function buildTreeMesh(trees: Array<{ x: number, y: number, seed: number 
       bk[1] = ty + Math.sin(a) * radius
       bk[2] = crownBelly
     }
-    bottom[0] = tx; bottom[1] = ty; bottom[2] = crownFoot
-    top[0] = tx; top[1] = ty; top[2] = height
+    bottom[0] = tx
+    bottom[1] = ty
+    bottom[2] = crownFoot
+    top[0] = tx
+    top[1] = ty
+    top[2] = height
     for (let k = 0; k < SIDES; k++) {
       const n = k === SIDES - 1 ? 0 : k + 1
       out.face(belly[k]!, top, belly[n]!, mpp)

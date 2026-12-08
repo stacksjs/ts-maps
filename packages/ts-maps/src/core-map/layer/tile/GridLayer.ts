@@ -68,7 +68,7 @@ export class GridLayer extends Layer {
         cancelAnimationFrame(this._fadeFrame)
       this._fadeFrame = undefined
     }
-    this._grids = {}
+    this._grids = undefined
     this._levels = {}
   }
 

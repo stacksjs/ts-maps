@@ -38,6 +38,18 @@ describe('GeoJSONTileSource', () => {
     expect(source.getTile(2, 0, 0)).toBeNull()
   })
 
+  test('finds features in a tile once the dataset is large enough to be indexed', () => {
+    // Past 64 features the source answers tiles from an R-tree; every point
+    // must still land in its tile.
+    const points = Array.from({ length: 200 }, (_, i) => point(-170 + i * 1.7, (i % 2 === 0 ? 1 : -1) * (5 + (i % 50)), { i }))
+    const source = new GeoJSONTileSource(collection(...points))
+    const counted = (z: number, x: number, y: number) => source.getTile(z, x, y)?.layers.geojson.length ?? 0
+    // At least once each: a point within a tile's buffer of an edge is in both tiles.
+    expect(counted(1, 0, 0) + counted(1, 1, 0) + counted(1, 0, 1) + counted(1, 1, 1)).toBeGreaterThanOrEqual(200)
+    expect(counted(1, 0, 0)).toBeGreaterThan(0)
+    expect(counted(1, 1, 1)).toBeGreaterThan(0)
+  })
+
   test('projects into tile-local extent coordinates', () => {
     const source = new GeoJSONTileSource(collection(point(0, 0)))
     const tile = source.getTile(1, 1, 0)!

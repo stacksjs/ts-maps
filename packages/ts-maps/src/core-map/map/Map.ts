@@ -21,7 +21,7 @@ import { diffStyles } from '../style-spec/diff'
 import type { OfflineMaps } from '../offline/OfflineMaps'
 import type { RequestHeaders, RequestTransformFunction, ResourceType } from './transformRequest'
 import type { Control } from '../control/Control'
-import { activeOfflineMaps, offlineFetch, offlineMaps, offlineMapsNow } from '../offline/OfflineMaps'
+import { activeOfflineMaps, existingOfflineMaps, offlineFetch, offlineMaps } from '../offline/OfflineMaps'
 import { resolveStyleSources, tileJSONSources } from '../styles/tilejson'
 import { composeTransform, mergeRequestHeaders, needsFetch, requestInitFor, styleRequestHeaders, transformingFetch, transformRequestFor } from './transformRequest'
 import type { Layer } from '../layer/Layer'
@@ -1009,6 +1009,19 @@ export class Map extends Evented {
 
     this._stop()
 
+    // Custom 3D layers free their GL resources while the canvas still exists.
+    if (this._customLayers?.size) {
+      const gl = this._getCustomLayerGL()
+      for (const layer of this._customLayers.values()) {
+        try {
+          if (gl)
+            layer.onRemove?.(this, gl)
+        }
+        catch {}
+      }
+      this._customLayers.clear()
+    }
+
     PointerEvents.disablePointerDetection(this._container)
     this._mapPane.remove()
 
@@ -1053,20 +1066,12 @@ export class Map extends Evented {
     this._featureState?.clear()
     this._glyphSource?.clear()
     this._glyphSource = undefined
-    if (this._customLayers?.length) {
-      for (const layer of this._customLayers) {
-        try {
-          layer.onRemove?.(this, undefined as any)
-        }
-        catch {}
-      }
-      this._customLayers = []
-    }
 
     // Offline maps outlive any one map, but should not keep this one alive.
-    // Use offlineMapsNow() so tearing down a map never instantiates OfflineMaps.
-    const maps = offlineMapsNow()
-    if (maps && maps.map === this)
+    // Only one already created: tearing down a map never creates OfflineMaps
+    // or probes for its database.
+    const maps = existingOfflineMaps()
+    if (maps?.map === this)
       maps.map = undefined
 
     delete (this as any)._events

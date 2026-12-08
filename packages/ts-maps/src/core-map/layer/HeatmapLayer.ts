@@ -183,7 +183,7 @@ export class HeatmapLayer extends Layer {
     let buffer = this._bufferCanvas
     if (!buffer) {
       buffer = this._bufferCanvas = document.createElement('canvas')
-      this._bufferCtx = buffer.getContext('2d', { willReadFrequently: true } as any) ?? undefined
+      this._bufferCtx = buffer.getContext('2d', { willReadFrequently: true }) ?? undefined
     }
     if (buffer.width !== w || buffer.height !== h) {
       buffer.width = w

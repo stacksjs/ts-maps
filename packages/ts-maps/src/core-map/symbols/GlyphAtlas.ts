@@ -16,7 +16,7 @@ const RESOLVED_FONT_CACHE = new Map<string, { family: string, bold: boolean, ita
  */
 export function resolveFontStack(
   textFont: string | string[] | undefined,
-  fallbackFamily = DEFAULT_FALLBACK_FONT,
+  fallbackFamily: string = DEFAULT_FALLBACK_FONT,
 ): { family: string, bold: boolean, italic: boolean } {
   const namesKey = Array.isArray(textFont) ? textFont.join('\0') : (textFont ?? '')
   const cacheKey = `${fallbackFamily}\u0001${namesKey}`
@@ -41,10 +41,22 @@ export function resolveFontStack(
       continue
     let name = raw
     // Longest first: "Semibold" must not be consumed by "Bold".
-    if (name.includes('Semibold')) { bold = true; name = name.replace('Semibold', '') }
-    if (name.includes('Bold')) { bold = true; name = name.replace('Bold', '') }
-    if (name.includes('Italic')) { italic = true; name = name.replace('Italic', '') }
-    if (name.includes('Oblique')) { italic = true; name = name.replace('Oblique', '') }
+    if (name.includes('Semibold')) {
+      bold = true
+      name = name.replace('Semibold', '')
+    }
+    if (name.includes('Bold')) {
+      bold = true
+      name = name.replace('Bold', '')
+    }
+    if (name.includes('Italic')) {
+      italic = true
+      name = name.replace('Italic', '')
+    }
+    if (name.includes('Oblique')) {
+      italic = true
+      name = name.replace('Oblique', '')
+    }
     if (name.includes('Regular')) name = name.replace('Regular', '')
     if (name.includes('Medium')) name = name.replace('Medium', '')
     if (name.includes('Light')) name = name.replace('Light', '')

@@ -1,6 +1,6 @@
 export { extractTile, labelGlyphRanges, mergePlaces } from './extract'
 export type { ExtractLayers } from './extract'
-export { activeOfflineMaps, offlineFetch, OfflineMaps, offlineMaps, offlineMapsNow, setOfflineMaps } from './OfflineMaps'
+export { activeOfflineMaps, existingOfflineMaps, offlineFetch, OfflineMaps, offlineMaps, offlineMapsNow, setOfflineMaps } from './OfflineMaps'
 export type { AutoUpdateOptions, OfflineDownloadOptions, OfflineEstimate, OfflineMapsOptions, OfflineStorage } from './OfflineMaps'
 export { base64ToBytes, bytesToBase64, KeyValueOfflineStore } from './KeyValueOfflineStore'
 export type { KeyValueOfflineStoreOptions, KeyValueStorage } from './KeyValueOfflineStore'
