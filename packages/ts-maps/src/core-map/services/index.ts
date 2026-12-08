@@ -73,9 +73,13 @@ export {
   MapsHQBatchFailedError,
   MapsHQBatchGeocoder,
   MapsHQClient,
+  MapsHQDirections,
+  MapsHQElevation,
   MapsHQError,
   mapsHQError,
   MapsHQGeocoder,
+  MapsHQIsochrone,
+  MapsHQMatrix,
   MapsHQQuotaError,
   MapsHQRateLimitError,
   normalizeMapsHQResult,
@@ -92,6 +96,7 @@ export type {
   MapsHQBatchWaitOptions,
   MapsHQClientOptions,
   MapsHQGeocoderOptions,
+  MapsHQRoutingOptions,
 } from './providers/MapsHQ'
 export { MaptilerGeocoder } from './providers/Maptiler'
 export { NominatimGeocoder } from './providers/Nominatim'

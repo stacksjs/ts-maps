@@ -5,6 +5,10 @@
 //   GET  /v1/retrieve/{id}?session_token=&language=
 //   GET  /v1/search?q=&limit=&lat=&lng=&bbox=&countries=&language=
 //   GET  /v1/reverse?lat=&lng=&limit=&language=
+//   POST /v1/directions  { waypoints, profile, alternatives, language, departAt }
+//   POST /v1/matrix      { origins, destinations, profile, metric }
+//   GET  /v1/isochrone?center=&profile=&contours=&contourMetric=&denoise=&generalize=
+//   POST /v1/elevation   { points }
 //
 // Every answer is `{ results: GeocodingResult[], attribution }`: `/v1/search`
 // and `/v1/reverse` follow the Gazetteer wire contract, so `GazetteerGeocoder`
@@ -15,16 +19,29 @@
 // problem-style JSON (`{ code, message, param? }`) with an `X-Request-Id`.
 
 import type {
+  DirectionsOptions,
+  DirectionsProvider,
+  ElevationOptions,
+  ElevationProvider,
   GeocoderOptions,
   GeocoderProvider,
   GeocoderRetrieveOptions,
   GeocoderSuggestOptions,
   GeocodingResult,
   GeocodingSuggestion,
+  IsochroneOptions,
+  IsochronePolygon,
+  IsochroneProvider,
   LatLngLike,
+  MatrixOptions,
+  MatrixProvider,
+  MatrixResult,
+  Route,
+  RouteStep,
 } from '../types'
 import type { AddressVerificationOptions, AddressVerificationProvider, StructuredAddressInput, VerifiedAddress } from './AddressVerifier'
 import { RateLimitError, retryAfterMs } from '../rate-limit'
+import { streetProfile } from '../transit'
 import { isAddressConfidence, validAddressCoordinates } from './AddressVerifier'
 
 export const MAPSHQ_API_URL = 'https://api.mapshq.org'
@@ -791,5 +808,193 @@ async function* ndjsonLines(response: Response, signal?: AbortSignal): AsyncGene
     if (!finished)
       await reader.cancel().catch(() => {})
     reader.releaseLock()
+  }
+}
+
+/*
+ * Routing (#173 to #178 in MapsHQ): directions, matrices, isochrones and
+ * elevation on the same key and client as the geocoder. MapsHQ answers in
+ * ts-maps' own shapes (`Route`, `RouteStep`, `IsochronePolygon`), so these
+ * providers check what came back rather than translate it, and the route
+ * layers and turn-by-turn navigation read it as they read any provider's.
+ * Each keeps the data credit of its latest answer in `attribution`.
+ */
+
+/** A coordinate as MapsHQ's routing parameters take it: `"lat,lng"`. */
+function routingPoint(point: LatLngLike): string {
+  return `${point.lat},${point.lng}`
+}
+
+function isPoint(value: unknown): value is LatLngLike {
+  const point = value as LatLngLike | null
+  return !!point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
+}
+
+function points(value: unknown, what: string): LatLngLike[] {
+  if (!Array.isArray(value) || !value.every(isPoint))
+    throw new MapsHQError(`MapsHQ answered ${what} that is not a list of coordinates`, { status: 200, code: 'invalid_response' })
+  return value.map(point => ({ lat: point.lat, lng: point.lng }))
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function routeStep(raw: RouteStep): RouteStep {
+  return {
+    ...raw,
+    distance: finiteOr(raw.distance, 0),
+    duration: finiteOr(raw.duration, 0),
+    instruction: typeof raw.instruction === 'string' ? raw.instruction : '',
+    geometry: points(raw.geometry ?? [], 'a step geometry'),
+  }
+}
+
+function route(raw: Route): Route {
+  return {
+    ...raw,
+    distance: finiteOr(raw.distance, 0),
+    duration: finiteOr(raw.duration, 0),
+    geometry: points(raw.geometry, 'a route geometry'),
+    steps: Array.isArray(raw.steps) ? raw.steps.map(routeStep) : [],
+    ...(Array.isArray(raw.legs) ? { legs: raw.legs.map(route) } : {}),
+  }
+}
+
+/** MapsHQ answers `null` for a pair it cannot route; ts-maps reads that as unreachable, as OSRM's does. */
+function matrixRows(value: unknown): number[][] | undefined {
+  if (!Array.isArray(value))
+    return undefined
+  return value.map(row => (Array.isArray(row) ? row : []).map(cell => (typeof cell === 'number' && Number.isFinite(cell) ? cell : Number.POSITIVE_INFINITY)))
+}
+
+export type MapsHQRoutingOptions = MapsHQClientOptions
+
+/** Driving, walking and cycling routes from `POST /v1/directions`, with up to 25 waypoints. */
+export class MapsHQDirections implements DirectionsProvider {
+  name: string = 'mapshq'
+  attribution?: string
+  private client: MapsHQClient
+
+  constructor(opts: MapsHQRoutingOptions) {
+    this.client = new MapsHQClient(opts)
+  }
+
+  async getDirections(waypoints: LatLngLike[], opts?: DirectionsOptions): Promise<Route[]> {
+    if (waypoints.length < 2)
+      throw new Error('MapsHQ directions need at least two waypoints')
+    const body: Record<string, unknown> = {
+      waypoints: waypoints.map(routingPoint),
+      profile: streetProfile(opts?.profile, 'MapsHQ'),
+    }
+    if (opts?.alternatives)
+      body.alternatives = true
+    if (opts?.language)
+      body.language = opts.language
+    if (opts?.departAt)
+      body.departAt = opts.departAt.toISOString()
+    if (opts?.arriveBy)
+      throw new Error('MapsHQ directions take a departure time, not an arrival time')
+    const response = await this.client.request('directions', { method: 'POST', body, signal: opts?.signal })
+    const answer = await response!.json() as { routes?: Route[], attribution?: string }
+    this.attribution = answer.attribution ?? this.attribution
+    return (answer.routes ?? []).map(route)
+  }
+}
+
+/** Travel times and distances between every origin and destination, from `POST /v1/matrix`. */
+export class MapsHQMatrix implements MatrixProvider {
+  name: string = 'mapshq'
+  attribution?: string
+  private client: MapsHQClient
+
+  constructor(opts: MapsHQRoutingOptions) {
+    this.client = new MapsHQClient(opts)
+  }
+
+  async getMatrix(origins: LatLngLike[], destinations: LatLngLike[], opts?: MatrixOptions): Promise<MatrixResult> {
+    if (origins.length === 0 || destinations.length === 0)
+      throw new Error('MapsHQ matrix requires at least one origin and one destination')
+    const response = await this.client.request('matrix', {
+      method: 'POST',
+      body: {
+        origins: origins.map(routingPoint),
+        destinations: destinations.map(routingPoint),
+        profile: streetProfile(opts?.profile, 'MapsHQ'),
+        metric: opts?.metric ?? 'time',
+      },
+      signal: opts?.signal,
+    })
+    const answer = await response!.json() as { durations?: unknown, distances?: unknown, attribution?: string }
+    this.attribution = answer.attribution ?? this.attribution
+    const result: MatrixResult = {}
+    const durations = matrixRows(answer.durations)
+    const distances = matrixRows(answer.distances)
+    if (durations)
+      result.durations = durations
+    if (distances)
+      result.distances = distances
+    return result
+  }
+}
+
+/** The area reachable within each contour, from `GET /v1/isochrone`, smallest contour first. */
+export class MapsHQIsochrone implements IsochroneProvider {
+  name: string = 'mapshq'
+  attribution?: string
+  private client: MapsHQClient
+
+  constructor(opts: MapsHQRoutingOptions) {
+    this.client = new MapsHQClient(opts)
+  }
+
+  async getIsochrones(center: LatLngLike, opts: IsochroneOptions): Promise<IsochronePolygon[]> {
+    if (!opts?.contours?.length)
+      throw new Error('MapsHQ isochrones need at least one contour')
+    const params = new URLSearchParams({
+      center: routingPoint(center),
+      profile: streetProfile(opts.profile, 'MapsHQ'),
+      contours: opts.contours.join(','),
+      contourMetric: opts.contourMetric ?? 'time',
+    })
+    if (opts.denoise !== undefined)
+      params.set('denoise', String(opts.denoise))
+    if (opts.generalize !== undefined)
+      params.set('generalize', String(opts.generalize))
+    const response = await this.client.request('isochrone', { params, signal: opts.signal })
+    const answer = await response!.json() as { isochrones?: IsochronePolygon[], attribution?: string }
+    this.attribution = answer.attribution ?? this.attribution
+    return (answer.isochrones ?? []).map(polygon => ({
+      contour: finiteOr(polygon.contour, 0),
+      geometry: points(polygon.geometry, 'an isochrone ring'),
+      ...(Array.isArray(polygon.holes) ? { holes: polygon.holes.map(hole => points(hole, 'an isochrone hole')) } : {}),
+    }))
+  }
+}
+
+/** Surface height in metres at each point, from `POST /v1/elevation`; `null` outside the elevation model's coverage. */
+export class MapsHQElevation implements ElevationProvider {
+  name: string = 'mapshq'
+  attribution?: string
+  private client: MapsHQClient
+
+  constructor(opts: MapsHQRoutingOptions) {
+    this.client = new MapsHQClient(opts)
+  }
+
+  async getElevations(locations: LatLngLike[], opts?: ElevationOptions): Promise<Array<number | null>> {
+    if (locations.length === 0)
+      return []
+    const response = await this.client.request('elevation', {
+      method: 'POST',
+      body: { points: locations.map(routingPoint) },
+      signal: opts?.signal,
+    })
+    const answer = await response!.json() as { elevations?: unknown[], attribution?: string }
+    this.attribution = answer.attribution ?? this.attribution
+    const elevations = Array.isArray(answer.elevations) ? answer.elevations : []
+    if (elevations.length !== locations.length)
+      throw new MapsHQError(`MapsHQ answered ${elevations.length} elevations for ${locations.length} points`, { status: 200, code: 'invalid_response' })
+    return elevations.map(value => (typeof value === 'number' && Number.isFinite(value) ? value : null))
   }
 }

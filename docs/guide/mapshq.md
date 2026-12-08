@@ -157,6 +157,24 @@ for await (const row of batch.results(id)) {
 
 A job holds up to 100,000 rows (`MAPSHQ_BATCH_MAX_ROWS`). A larger input is split into several jobs for you; the id then names them all, and `status`, `wait`, `results` and `cancel` treat them as one, with `index` counting across the whole input. If MapsHQ refuses one part, the parts already accepted are cancelled before the error reaches you. To hear when a job ends without polling, register a webhook endpoint for `batch.completed` and `batch.failed` in the MapsHQ dashboard (or with `POST /api/webhooks`): MapsHQ signs and retries those deliveries, and takes no per-job callback URL. Aborting the signal stops polling or the download at once. Each row counts as one request. The result file is downloaded straight from the link MapsHQ gives; the key is never sent to it.
 
+## Routes, matrices, isochrones and elevation
+
+The same key routes too. The providers plug in wherever ts-maps takes a directions, matrix, isochrone or elevation provider, including `TurnByTurn`:
+
+```ts
+import { MapsHQDirections, MapsHQIsochrone, MapsHQMatrix } from 'ts-maps/services'
+
+const options = { apiKey: 'mapshq_pk_…' }
+const [route] = await new MapsHQDirections(options).getDirections(
+  [{ lat: 38.8977, lng: -77.0365 }, { lat: 38.8893, lng: -77.0502 }],
+  { profile: 'cycling', alternatives: true },
+)
+const polygons = await new MapsHQIsochrone(options).getIsochrones({ lat: 38.8977, lng: -77.0365 }, { contours: [10, 20] })
+const { durations } = await new MapsHQMatrix(options).getMatrix(origins, destinations, { profile: 'walking' })
+```
+
+MapsHQ bills a route per request, a matrix per element and an isochrone per contour; your plan sets how large one request may be. `MapsHQElevation` answers a height in metres per point. The [services reference](../concepts/services.md#mapshq) lists every option.
+
 ## Errors and fallbacks
 
 Failures are typed: `MapsHQAuthError` (a missing, wrong or origin-restricted key), `MapsHQRateLimitError` (a `RateLimitError`, with `retryAfter`), `MapsHQQuotaError` (with `upgradeUrl`) and `MapsHQError`, each with the `requestId` to quote. To keep search working when MapsHQ is unreachable or busy, chain a second geocoder after it. A rate-limited MapsHQ is skipped until it may be asked again:

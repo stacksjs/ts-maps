@@ -16,10 +16,10 @@ const geocoder = new services.NominatimGeocoder()
 | Capability | Default | Others |
 | ---------- | ------- | ------ |
 | Geocoding | `NominatimGeocoder` | `PhotonGeocoder`, `GazetteerGeocoder` (self-hosted), `MapsHQGeocoder`, `MapboxGeocoder`, `MaptilerGeocoder`, `GoogleGeocoder` |
-| Directions | `OSRMDirections` | `ValhallaDirections`, `MapboxDirections`, `GoogleDirections`, `OpenTripPlannerDirections` (transit) |
-| Isochrones | `ValhallaIsochrone` | `MapboxIsochrone` |
-| Matrix | `OSRMMatrix` | `ValhallaMatrix`, `MapboxMatrix` |
-| Elevation | | `ValhallaElevation` |
+| Directions | `OSRMDirections` | `ValhallaDirections`, `MapsHQDirections`, `MapboxDirections`, `GoogleDirections`, `OpenTripPlannerDirections` (transit) |
+| Isochrones | `ValhallaIsochrone` | `MapsHQIsochrone`, `MapboxIsochrone` |
+| Matrix | `OSRMMatrix` | `ValhallaMatrix`, `MapsHQMatrix`, `MapboxMatrix` |
+| Elevation | | `ValhallaElevation`, `MapsHQElevation` |
 
 `defaultGeocoder()`, `defaultDirections()`, `defaultIsochrone()` and `defaultMatrix()` return the defaults; `valhallaDirections()` and `valhallaMatrix()` return Valhalla's.
 
@@ -72,6 +72,8 @@ Failures are typed: `MapsHQAuthError` for 401 and 403 (`missing_key`, `invalid_k
 `MapsHQBatchGeocoder` geocodes many addresses as an asynchronous job, with a secret key: `submit(rows)`, `status(id)`, `wait(id)`, `results(id)` (an async iterable, in input order) and `cancel(id)`, splitting inputs over 100,000 rows into several jobs. See [batch geocoding](../guide/mapshq.md#batch-geocoding).
 
 `/v1/search` and `/v1/reverse` follow the Gazetteer wire contract, so `new GazetteerGeocoder({ baseUrl: 'https://api.mapshq.org/v1', headers: { 'X-MapsHQ-Key': key } })` reaches them too, without sessions or typed errors.
+
+`MapsHQDirections`, `MapsHQMatrix`, `MapsHQIsochrone` and `MapsHQElevation` route through the same API and take the same options as `MapsHQGeocoder`. They send `POST /v1/directions`, `POST /v1/matrix`, `GET /v1/isochrone` and `POST /v1/elevation`, with each point as `"lat,lng"`. Each one keeps the data credit of its latest answer in `attribution`, and fails with the same typed errors. The profiles are `driving` (the default), `walking` and `cycling`. MapsHQ has no transit and plans by departure time only, so `profile: 'transit'` and `arriveBy` throw before any request is sent. A matrix asks for `metric: 'time'` unless you pass `'distance'` or `'both'`, and a pair MapsHQ cannot route comes back as `Infinity`. An elevation outside the model's coverage comes back as `null`. Your plan limits how many matrix elements, isochrone minutes and elevation points one request may carry. Above that limit, MapsHQ refuses the request with a `MapsHQError`.
 
 ### Rate limits and fallbacks
 
