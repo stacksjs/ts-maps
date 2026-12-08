@@ -80,6 +80,15 @@ for (const symbol of ['Map', 'CircleMarker', 'Polygon', 'Polyline', 'tileLayer']
     missing.push(`declarations do not expose ${symbol}`)
 }
 
+// The entry points a bundler tree-shakes, built one at a time (build.ts): a
+// lazy `__esm` initialiser means they were built together again, and every
+// import from one pulls in all of it.
+for (const entry of ['core-map/services/index.js', 'core-map/autocomplete/index.js', 'core-map/geo/index.js', 'core-map/geometry/index.js', 'core-map/style-spec/index.js']) {
+  const file = resolve(packageRoot, 'dist', entry)
+  if (existsSync(file) && /\b__esm\(/.test(readFileSync(file, 'utf8')))
+    missing.push(`dist/${entry} wraps its modules, so imports from it cannot be tree-shaken`)
+}
+
 if (missing.length) {
   for (const problem of missing)
     console.error(`[package] ${problem}`)

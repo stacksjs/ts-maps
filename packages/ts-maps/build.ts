@@ -1,4 +1,5 @@
 /* eslint-disable no-console, ts/no-top-level-await */
+import type { BunPlugin } from 'bun'
 import { dts } from '@dtsx/bun'
 
 const entrypoints = [
@@ -37,39 +38,41 @@ const declarationEntrypoints = [...entrypoints, ...serverEntrypoints]
 
 await Bun.$`rm -rf dist`
 
-const result = await Bun.build({
-  target: 'browser',
-  entrypoints,
-  // Pin the root: Bun otherwise derives it from the module graph, and one
-  // entry's imports can shift every output path under `dist/src/`.
-  root: './src',
-  outdir: './dist',
-  plugins: [dts({
+/*
+ * One build per entry point. Built together, Bun wrapped every module two
+ * entry points share in a lazy `__esm` initialiser and the entry itself in a
+ * namespace object, and a consumer's bundler cannot tree-shake through
+ * either: `import { MapsHQGeocoder } from 'ts-maps/services'` bundled to
+ * 34 KB gzipped, every provider included, instead of 7.5 KB.
+ */
+async function build(target: 'browser' | 'bun', entrypoint: string, plugins: BunPlugin[] = []): Promise<void> {
+  const result = await Bun.build({
+    target,
+    entrypoints: [entrypoint],
+    // Pin the root: Bun otherwise derives it from the module graph, and one
+    // entry's imports can shift every output path under `dist/src/`.
     root: './src',
     outdir: './dist',
-    tsconfigPath: './tsconfig.build.json',
-    entrypoints: declarationEntrypoints,
-    keepComments: true,
-  })],
-})
-
-if (!result.success) {
-  for (const log of result.logs)
-    console.error(log)
-  throw new Error('ts-maps build failed')
+    plugins,
+  })
+  if (!result.success) {
+    for (const log of result.logs)
+      console.error(log)
+    throw new Error(`ts-maps build failed: ${entrypoint}`)
+  }
 }
 
-const serverResult = await Bun.build({
-  target: 'bun',
-  entrypoints: serverEntrypoints,
+// The declarations for every entry point come from the first build's plugin.
+const declarations = dts({
   root: './src',
   outdir: './dist',
+  tsconfigPath: './tsconfig.build.json',
+  entrypoints: declarationEntrypoints,
+  keepComments: true,
 })
-
-if (!serverResult.success) {
-  for (const log of serverResult.logs)
-    console.error(log)
-  throw new Error('ts-maps server build failed')
-}
+for (const [index, entrypoint] of entrypoints.entries())
+  await build('browser', entrypoint, index === 0 ? [declarations] : [])
+for (const entrypoint of serverEntrypoints)
+  await build('bun', entrypoint)
 
 await Bun.$`bun scripts/verify-package.ts`
