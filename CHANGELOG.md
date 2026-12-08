@@ -1,5 +1,43 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.20...v0.5.21)
+
+## ✨ Features
+
+- **mvt**: export the vector tile decoder as ts-maps/mvt ([d7b0cd6](https://github.com/stacksjs/ts-maps/commit/d7b0cd6)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- map ts-maps/mvt to its source in the tsconfig paths ([45a1ed8](https://github.com/stacksjs/ts-maps/commit/45a1ed8)) _(by Chris)_
+- repair main's typecheck and lint, and the teardown and index bugs behind them ([6798c2a](https://github.com/stacksjs/ts-maps/commit/6798c2a)) _(by Chris)_
+- **memory**: plug Blob URL, canvas, WebGL VBO, and glyph cache leaks on teardown ([7b44cae](https://github.com/stacksjs/ts-maps/commit/7b44cae)) _(by Chris)_
+- **storage**: bound default TileCache and enforce O(1) LRU eviction on put ([c942c12](https://github.com/stacksjs/ts-maps/commit/c942c12)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **gazetteer,frameworks**: ASCII fast-path gazetteer text normalization and eliminate React/Vue wrapper render churn ([7b1b534](https://github.com/stacksjs/ts-maps/commit/7b1b534)) _(by Chris)_
+- **layers,3d**: reuse HeatmapLayer canvases, byte-budget TerrainSource, abort DEM fetches, and cut tree/roof/panorama RAM ([9eb62af](https://github.com/stacksjs/ts-maps/commit/9eb62af)) _(by Chris)_
+- **expressions,geo**: O(1) match/in tables, RTree GeoJSONTileSource, and zero-alloc projection/GridLayer/Canvas/SVG/KDBush ([948d7ce](https://github.com/stacksjs/ts-maps/commit/948d7ce)) _(by Chris)_
+- **symbols**: O(V+G) line placement, binary max-heap polylabel, cached SDF fields, and parallel loadSprite ([68cd256](https://github.com/stacksjs/ts-maps/commit/68cd256)) _(by Chris)_
+- **mvt**: lazy tile R-tree, direct FlatTileFeature property lookup, Pbf ASCII fast path, and canvas-free isFontAvailable ([e95bf3d](https://github.com/stacksjs/ts-maps/commit/e95bf3d)) _(by Chris)_
+- **vue**: ref-guard styleKey and subscribe only to listened map events ([82a72e5](https://github.com/stacksjs/ts-maps/commit/82a72e5)) _(by Chris)_
+- **worker**: push ETag preconditions to R2 via onlyIf in objectResponse ([ce6947e](https://github.com/stacksjs/ts-maps/commit/ce6947e)) _(by Chris)_
+- **3d**: cache MAX_TEXTURE_SIZE, reuse depth/patch buffers, hoist GlobeView basis, and zero-alloc buildingMatrix ([28d6893](https://github.com/stacksjs/ts-maps/commit/28d6893)) _(by Chris)_
+- **symbols**: eliminate per-frame GC churn, 3x SDF buffer waste, and uncapped atlas growth ([a8cbcb8](https://github.com/stacksjs/ts-maps/commit/a8cbcb8)) _(by Chris)_
+- **vector-layer**: hoist non-feature expressions, cache gradients, batch constant lines, and pre-parse interpolate stops ([802c1bc](https://github.com/stacksjs/ts-maps/commit/802c1bc)) _(by Chris)_
+- **mvt**: use growable typed arrays and cached DataView in decodeMvtFlat ([825497c](https://github.com/stacksjs/ts-maps/commit/825497c)) _(by Chris)_
+- **core-map**: cache color parses, eliminate hot-loop allocations, and memoize React MapContext ([ad3eb93](https://github.com/stacksjs/ts-maps/commit/ad3eb93)) _(by Chris)_
+- **webgl**: reuse persistent scratch VBOs/IBO, cache active program, and pre-allocate tessellateLine ([1c44bcf](https://github.com/stacksjs/ts-maps/commit/1c44bcf)) _(by Chris)_
+- **workers**: use fast transferable extractors, support input transfer, and speed up MVT decode ([4341212](https://github.com/stacksjs/ts-maps/commit/4341212)) _(by Chris)_
+- **gazetteer**: rank rowids by population, stream GeoNames build, and add grid reverse index ([91658ac](https://github.com/stacksjs/ts-maps/commit/91658ac)) _(by Chris)_
+- **server**: skip tile I/O on 304/HEAD, coalesce reads, memoize TileJSON, and cap zlib output ([d1ec02c](https://github.com/stacksjs/ts-maps/commit/d1ec02c)) _(by Chris)_
+- **worker**: cap archive directory memory, avoid tile clone copies, and stop caching store 404s ([2b79929](https://github.com/stacksjs/ts-maps/commit/2b79929)) _(by Chris)_
+- **pmtiles**: store directories in compact typed arrays and add locateTile ([0e47130](https://github.com/stacksjs/ts-maps/commit/0e47130)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.19...v0.5.20)
 
 ## 🐛 Bug Fixes
