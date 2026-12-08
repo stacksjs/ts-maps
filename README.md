@@ -512,6 +512,7 @@ build script, or a page that only geocodes.
 | `ts-maps/symbols` | Glyphs, sprites and label collision |
 | `ts-maps/static` | A map drawn once as SVG |
 | `ts-maps/pmtiles` | Read and write PMTiles archives |
+| `ts-maps/mvt` | Decode a vector tile with no renderer or DOM |
 | `ts-maps/server` | A tile server for a PMTiles archive. Bun only |
 | `ts-maps/worker` | The same tile server on Cloudflare Workers, from R2 |
 | `ts-maps/offline-sw` | A service worker that keeps an offline-capable app loading |

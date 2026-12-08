@@ -175,6 +175,7 @@ and the server-side ones are only there:
 | `ts-maps/symbols` | `CollisionIndex`, `GlyphAtlas`, `IconAtlas`, glyph and sprite loaders. |
 | `ts-maps/static` | `renderStaticMap` and `staticMapSvg`. |
 | `ts-maps/pmtiles` | Read and write PMTiles archives. |
+| `ts-maps/mvt` | Decode a vector tile with no renderer and no DOM (`decodeVectorTile`), on a server or in a Worker. |
 | `ts-maps/server` | A vector tile server for Bun, from a PMTiles archive on disk, a URL or S3. |
 | `ts-maps/worker` | A tile server for Cloudflare Workers over R2. |
 | `ts-maps/gazetteer` | A self-hosted place search for Bun, from GeoNames. |

@@ -76,6 +76,11 @@
       "bun": "./src/core-map/pmtiles/index.ts",
       "import": "./dist/core-map/pmtiles/index.js"
     },
+    "./mvt": {
+      "types": "./dist/core-map/mvt/index.d.ts",
+      "bun": "./src/core-map/mvt/index.ts",
+      "import": "./dist/core-map/mvt/index.js"
+    },
     "./server": {
       "types": "./dist/server/index.d.ts",
       "bun": "./src/server/index.ts",

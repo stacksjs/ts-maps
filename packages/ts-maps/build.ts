@@ -11,6 +11,8 @@ const entrypoints = [
   './src/core-map/symbols/index.ts',
   './src/core-map/static/index.ts',
   './src/core-map/pmtiles/index.ts',
+  // The vector tile decoder alone: no renderer, no DOM.
+  './src/core-map/mvt/index.ts',
   // Address autocomplete with no map: no renderer.
   './src/core-map/autocomplete/index.ts',
   // Conformance suites: no renderer, no runner import (they use the test
