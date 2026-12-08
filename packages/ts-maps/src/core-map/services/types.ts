@@ -170,6 +170,13 @@ export interface DirectionsOptions {
   alternatives?: boolean
   signal?: AbortSignal
   language?: string
+  /**
+   * Groups the requests of one navigation trip: the routes previewed and
+   * every reroute on the way. A provider that bills a trip as one session
+   * (MapsHQ) counts it once; others ignore it. `TurnByTurn` makes one per
+   * trip.
+   */
+  sessionToken?: string
   // the waypoints are the first argument — not repeated here
 }
 

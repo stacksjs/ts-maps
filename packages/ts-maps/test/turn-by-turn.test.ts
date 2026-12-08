@@ -98,6 +98,36 @@ describe('TurnByTurn', () => {
     nav.stop()
   })
 
+  // One trip is one session for a provider that bills by session (MapsHQ):
+  // the preview and every reroute share a token, and the next trip has its own.
+  test('the preview and its reroutes share one trip token', async () => {
+    const map = makeMap()
+    const tokens: Array<string | undefined> = []
+    const directions: DirectionsProvider = {
+      name: 'fake',
+      getDirections: async (_waypoints, opts) => {
+        tokens.push(opts?.sessionToken)
+        return [fast]
+      },
+    }
+    const nav = new TurnByTurn(map, { directions, voice: false })
+    await nav.preview(P(0, 0), P(5, 3))
+    nav.start()
+    for (let t = 0; t <= 5; t++)
+      nav.update({ ...P(2, 2), time: t * 1000 })
+    await new Promise(r => setTimeout(r, 0))
+    expect(tokens).toHaveLength(2)
+    expect(tokens[0]).toBeString()
+    expect(tokens[1]).toBe(tokens[0])
+    nav.stop()
+    expect(nav._trip).toBeUndefined()
+
+    await nav.preview(P(0, 0), P(5, 3))
+    expect(tokens[2]).toBeString()
+    expect(tokens[2]).not.toBe(tokens[0])
+    nav.stop()
+  })
+
   test('End clears everything off the map', async () => {
     const map = makeMap()
     const nav = new TurnByTurn(map, { directions: provider([fast]), voice: false })

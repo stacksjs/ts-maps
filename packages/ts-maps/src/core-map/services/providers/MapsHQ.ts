@@ -895,6 +895,9 @@ export class MapsHQDirections implements DirectionsProvider {
       body.departAt = opts.departAt.toISOString()
     if (opts?.arriveBy)
       throw new Error('MapsHQ directions take a departure time, not an arrival time')
+    // One navigation session per trip: the reroutes that share it are not billed again.
+    if (opts?.sessionToken)
+      body.session_token = opts.sessionToken
     const response = await this.client.request('directions', { method: 'POST', body, signal: opts?.signal })
     const answer = await response!.json() as { routes?: Route[], attribution?: string }
     this.attribution = answer.attribution ?? this.attribution

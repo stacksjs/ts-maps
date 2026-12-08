@@ -173,7 +173,18 @@ const polygons = await new MapsHQIsochrone(options).getIsochrones({ lat: 38.8977
 const { durations } = await new MapsHQMatrix(options).getMatrix(origins, destinations, { profile: 'walking' })
 ```
 
-MapsHQ bills a route per request, a matrix per element and an isochrone per contour; your plan sets how large one request may be. `MapsHQElevation` answers a height in metres per point. The [services reference](../concepts/services.md#mapshq) lists every option.
+MapsHQ bills a route per request, a matrix per element and an isochrone per contour; your plan sets how large one request may be. A navigation trip is the exception: directions that share a `sessionToken` count once, as one navigation session, however many times the driver is rerouted, until 30 minutes pass without a request. `TurnByTurn` makes a token for each trip on its own, when it previews the routes, and sends it with every reroute; pass `sessionToken` to `getDirections` to group your own requests the same way.
+
+```ts
+import { TurnByTurn } from 'ts-maps'
+import { MapsHQDirections } from 'ts-maps/services'
+
+const nav = new TurnByTurn(map, { directions: new MapsHQDirections({ apiKey: 'mapshq_pk_…' }) })
+await nav.preview(from, to) // opens the trip's session
+nav.start() // reroutes on the way are part of it
+```
+
+ `MapsHQElevation` answers a height in metres per point. The [services reference](../concepts/services.md#mapshq) lists every option.
 
 ## Errors and fallbacks
 

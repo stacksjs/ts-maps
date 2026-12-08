@@ -14,6 +14,7 @@ import '../layer/vector/Renderer.getRenderer'
 import { controlLocale, formatDate, languageOf, message, translator } from '../i18n'
 import { formatDistance, laneIcon, maneuverIcon, parseManeuver, prefersImperial } from '../services/instructions'
 import { Navigator } from '../services/navigator'
+import { createSessionToken } from '../services/session'
 import { RouteSimulator } from '../services/simulator'
 import { transitRides } from '../services/transit'
 import { OSRMDirections } from '../services/providers/OSRM'
@@ -189,6 +190,12 @@ export class TurnByTurn extends Evented {
   _target: { from: LatLngLike | null, to: LatLngLike | null, active: boolean } = { from: null, to: null, active: false }
   _syncs = 0
   _previews = 0
+  /**
+   * The trip's session token, from its preview to its stop: sent with the
+   * preview and every reroute, so a provider that bills by session (MapsHQ)
+   * counts one trip once.
+   */
+  _trip: string | undefined = undefined
   _givenDirections: DirectionsProvider | undefined
   _interrupt = (): void => this._pauseFollow()
 
@@ -231,9 +238,11 @@ export class TurnByTurn extends Evented {
     // Routes for a trip that has since been replaced arrive late and are
     // dropped: typing a new destination must not be overwritten by the last.
     const call = ++this._previews
+    this._trip = createSessionToken()
     const routes = await this.options.directions.getDirections([from, to], {
       profile: this.options.profile,
       alternatives: this.options.alternatives,
+      sessionToken: this._trip,
       ...this._language(),
     })
     if (call !== this._previews)
@@ -321,6 +330,7 @@ export class TurnByTurn extends Evented {
   /** End navigation, or clear a preview, and put the map back. */
   stop(): void {
     const wasNavigating = this.state === 'navigating' || this.state === 'arrived'
+    this._trip = undefined
     this._stopPositions()
     if (this._frame !== null)
       cancelAnimationFrame(this._frame)
@@ -563,7 +573,11 @@ export class TurnByTurn extends Evented {
     this._speak(message(this.locale, 'nav.rerouting'))
     this.fire('reroute', { progress })
     try {
-      const [route] = await this.options.directions.getDirections([progress.raw, this.to], { profile: this.options.profile, ...this._language() })
+      const [route] = await this.options.directions.getDirections([progress.raw, this.to], {
+        profile: this.options.profile,
+        ...(this._trip ? { sessionToken: this._trip } : {}),
+        ...this._language(),
+      })
       if (route && this.navigator) {
         this.routes = [route]
         this.selected = 0

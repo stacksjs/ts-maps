@@ -113,6 +113,14 @@ describe('MapsHQDirections', () => {
     })
   })
 
+  it('sends the trip\'s session token, so reroutes in one trip are billed once', async () => {
+    const fetcher = backend()
+    const directions = new MapsHQDirections(options(fetcher))
+    await directions.getDirections([A, C], { sessionToken: 'trip-7d1c' })
+    await directions.getDirections([B, C], { sessionToken: 'trip-7d1c' })
+    expect(fetcher.requests.map(r => JSON.parse(r.body!).session_token)).toEqual(['trip-7d1c', 'trip-7d1c'])
+  })
+
   it('asks for alternatives only when told to, and drives by default', async () => {
     const fetcher = backend()
     const routes = await new MapsHQDirections(options(fetcher)).getDirections([A, C], { alternatives: true })
