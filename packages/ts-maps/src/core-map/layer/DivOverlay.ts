@@ -64,17 +64,30 @@ export class DivOverlay extends Layer {
     this._zoomAnimated = map._zoomAnimated
 
     if (!this._container)
-    this._initLayout()
+      this._initLayout()
 
-    if (map._fadeAnimated)
-    this._container!.style.opacity = '0'
+    const fadeAnimated = !!map._fadeAnimated
+      && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+    if (fadeAnimated) {
+      this._container!.classList.remove('tsmap-popup-open')
+      this._container!.style.opacity = '0'
+    }
 
     clearTimeout(this._removeTimeout as any)
     this.getPane().appendChild(this._container!)
     this.update()
 
-    if (map._fadeAnimated)
-    this._container!.style.opacity = '1'
+    if (fadeAnimated) {
+      // Flush initial opacity/transform state so the browser plays the entrance transition.
+      void this._container!.offsetWidth
+      this._container!.style.opacity = '1'
+      this._container!.classList.add('tsmap-popup-open')
+    }
+    else {
+      this._container!.style.opacity = '1'
+      this._container!.classList.add('tsmap-popup-open')
+    }
 
     this.bringToFront()
 
@@ -85,9 +98,13 @@ export class DivOverlay extends Layer {
   }
 
   onRemove(map: any): void {
-    if (map._fadeAnimated) {
+    const fadeAnimated = !!map._fadeAnimated
+      && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+    this._container!.classList.remove('tsmap-popup-open')
+    if (fadeAnimated) {
       this._container!.style.opacity = '0'
-      this._removeTimeout = setTimeout(() => this._container!.remove(), 200)
+      this._removeTimeout = setTimeout(() => this._container!.remove(), 180)
     }
     else {
       this._container!.remove()
