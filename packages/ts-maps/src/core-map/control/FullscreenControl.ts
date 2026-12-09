@@ -34,6 +34,7 @@ export class FullscreenControl extends Control {
   declare _button?: HTMLAnchorElement
   declare _pseudo?: boolean
   declare _onDocumentChange?: () => void
+  declare _onPseudoKeyDown?: (e: KeyboardEvent) => void
 
   onAdd(_map: any): HTMLElement {
     const options = this.options as FullscreenControlOptions
@@ -121,6 +122,11 @@ export class FullscreenControl extends Control {
       return
     this._pseudo = true
     this._target()?.classList.add(PSEUDO)
+    this._onPseudoKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape')
+        this._exitPseudo()
+    }
+    document.addEventListener('keydown', this._onPseudoKeyDown)
     this._onChanged(true)
   }
 
@@ -128,6 +134,10 @@ export class FullscreenControl extends Control {
     if (!this._pseudo)
       return
     this._pseudo = false
+    if (this._onPseudoKeyDown) {
+      document.removeEventListener('keydown', this._onPseudoKeyDown)
+      this._onPseudoKeyDown = undefined
+    }
     this._target()?.classList.remove(PSEUDO)
     this._onChanged(false)
   }

@@ -111,4 +111,14 @@ describe('MapTypeControl', () => {
     const urls = planArea({ bounds: [-122.425, 37.775, -122.415, 37.785], minZoom: 14, maxZoom: 15, map }).build().urls
     expect(urls.some(u => u.startsWith('https://imagery.test/15/'))).toBe(true)
   })
+
+  test('clicking outside the open map-type card on the map dismisses it', () => {
+    const map = makeMap()
+    const picker = control.mapType({ types }).addTo(map)
+    picker.open()
+    expect(picker.isOpen).toBe(true)
+
+    map.getContainer().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(picker.isOpen).toBe(false)
+  })
 })

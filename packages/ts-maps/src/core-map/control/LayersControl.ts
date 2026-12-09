@@ -12,9 +12,9 @@ interface LayerEntry {
 export class LayersControl extends Control {
   declare _layerControlInputs: any[]
   declare _layers: LayerEntry[]
-  _lastZIndex = 0
-  _handlingClick = false
-  _preventClick = false
+  declare _lastZIndex: number
+  declare _handlingClick: boolean
+  declare _preventClick: boolean
   declare _section: HTMLElement
   declare _separator: HTMLElement
   declare _baseLayersList: HTMLElement
@@ -57,9 +57,11 @@ export class LayersControl extends Control {
   }
 
   onRemove(): void {
+    clearTimeout(this._collapseDelayTimeout as any)
     this._map.off('zoomend', this._checkDisabledLayers, this)
+    this._map.off('click', this.collapse, this)
     for (const layer of this._layers)
-    layer.layer.off('add remove', this._onLayerChange, this)
+      layer.layer.off('add remove', this._onLayerChange, this)
     this._map.off('resize', this._expandIfNotCollapsed, this)
   }
 
@@ -84,6 +86,7 @@ export class LayersControl extends Control {
   expand(): this {
     clearTimeout(this._collapseDelayTimeout as any)
     this._container!.classList.add('tsmap-control-layers-expanded')
+    this._layersLink?.setAttribute('aria-expanded', 'true')
     this._section.style.height = ''
     const acceptableHeight = this._map.getSize().y - (this._container!.offsetTop + 50)
     if (acceptableHeight < this._section.clientHeight) {
@@ -101,11 +104,13 @@ export class LayersControl extends Control {
     if (!ev || !((ev.type === 'pointerleave' || ev.type === 'pointerout') && ev.pointerType === 'touch')) {
       if (this.options!.collapseDelay > 0) {
         this._collapseDelayTimeout = setTimeout(() => {
-          this._container!.classList.remove('tsmap-control-layers-expanded')
+          this._container?.classList.remove('tsmap-control-layers-expanded')
+          this._layersLink?.setAttribute('aria-expanded', 'false')
         }, this.options!.collapseDelay)
         return this
       }
       this._container!.classList.remove('tsmap-control-layers-expanded')
+      this._layersLink?.setAttribute('aria-expanded', 'false')
     }
     return this
   }
@@ -132,6 +137,15 @@ export class LayersControl extends Control {
     link.href = '#'
     link.title = 'Layers'
     link.setAttribute('role', 'button')
+    link.setAttribute('aria-label', 'Layers')
+    link.setAttribute('aria-expanded', String(!collapsed))
+
+    DomEvent.on(container, 'keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && collapsed) {
+        this.collapse()
+        link.focus()
+      }
+    }, this)
 
     DomEvent.on(link, {
       keydown(this: LayersControl, e: any) {

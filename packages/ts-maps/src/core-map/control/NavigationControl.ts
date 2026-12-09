@@ -39,12 +39,18 @@ export interface NavigationControlOptions {
 }
 
 const CLASS = 'tsmap-control-navigation'
+const HOLD_DELAY_MS = 380
+const HOLD_INTERVAL_MS = 220
 
 export class NavigationControl extends Control {
   declare _zoomInButton?: HTMLAnchorElement
   declare _zoomOutButton?: HTMLAnchorElement
   declare _compassButton?: HTMLAnchorElement
   declare _needle?: HTMLElement
+  declare _holdTimer?: ReturnType<typeof setTimeout>
+  declare _holdInterval?: ReturnType<typeof setInterval>
+  declare _heldZoom?: boolean
+  declare _onHoldEndBound?: () => void
 
   onAdd(map: any): HTMLElement {
     const options = this.options as NavigationControlOptions
@@ -58,6 +64,7 @@ export class NavigationControl extends Control {
         '<span aria-hidden="true">+</span>',
         container,
         this._zoomIn,
+        true,
       )
       this._zoomOutButton = this._createButton(
         `${CLASS}-zoom-out`,
@@ -65,6 +72,7 @@ export class NavigationControl extends Control {
         '<span aria-hidden="true">&#x2212;</span>',
         container,
         this._zoomOut,
+        true,
       )
       this._updateDisabled()
       map.on('zoom zoomend zoomlevelschange', this._updateDisabled, this)
@@ -89,12 +97,17 @@ export class NavigationControl extends Control {
   }
 
   onRemove(map: any): void {
+    this._stopHold()
     map.off('zoom zoomend zoomlevelschange', this._updateDisabled, this)
     map.off('rotate rotateend', this._updateCompass, this)
     map.off('pitch pitchend', this._updateCompass, this)
   }
 
   _zoomIn(event: any): void {
+    if (this._heldZoom) {
+      this._heldZoom = false
+      return
+    }
     const map = this._map
     const current = map._zoomAnimTarget ?? map._zoom
     if (current < map.getMaxZoom() - 1e-6)
@@ -102,10 +115,54 @@ export class NavigationControl extends Control {
   }
 
   _zoomOut(event: any): void {
+    if (this._heldZoom) {
+      this._heldZoom = false
+      return
+    }
     const map = this._map
     const current = map._zoomAnimTarget ?? map._zoom
     if (current > map.getMinZoom() + 1e-6)
       map.zoomOut(map.options.zoomDelta * (event?.shiftKey ? 3 : 1))
+  }
+
+  _startHold(fn: (event: any) => void, event: PointerEvent): void {
+    if (event.button !== undefined && event.button !== 0)
+      return
+    this._stopHold()
+    this._heldZoom = false
+    const step = (): void => {
+      if (!this._map) {
+        this._stopHold()
+        return
+      }
+      this._heldZoom = false
+      fn.call(this, {})
+      this._heldZoom = true
+    }
+    this._holdTimer = setTimeout(() => {
+      this._holdTimer = undefined
+      step()
+      this._holdInterval = setInterval(step, HOLD_INTERVAL_MS)
+    }, HOLD_DELAY_MS)
+    this._onHoldEndBound = () => this._stopHold()
+    document.addEventListener('pointerup', this._onHoldEndBound)
+    document.addEventListener('pointercancel', this._onHoldEndBound)
+  }
+
+  _stopHold(): void {
+    if (this._holdTimer !== undefined) {
+      clearTimeout(this._holdTimer)
+      this._holdTimer = undefined
+    }
+    if (this._holdInterval !== undefined) {
+      clearInterval(this._holdInterval)
+      this._holdInterval = undefined
+    }
+    if (this._onHoldEndBound) {
+      document.removeEventListener('pointerup', this._onHoldEndBound)
+      document.removeEventListener('pointercancel', this._onHoldEndBound)
+      this._onHoldEndBound = undefined
+    }
   }
 
   _resetNorth(): void {
@@ -179,7 +236,7 @@ export class NavigationControl extends Control {
     }
   }
 
-  _createButton(className: string, title: string, html: string, container: HTMLElement, fn: (event: any) => void): HTMLAnchorElement {
+  _createButton(className: string, title: string, html: string, container: HTMLElement, fn: (event: any) => void, repeatable = false): HTMLAnchorElement {
     const link = DomUtil.create('a', className, container) as HTMLAnchorElement
     link.innerHTML = html
     link.href = '#'
@@ -191,6 +248,10 @@ export class NavigationControl extends Control {
     DomEvent.on(link, 'click', DomEvent.stop)
     DomEvent.on(link, 'click', fn, this)
     DomEvent.on(link, 'click', this._refocusOnMap, this)
+    if (repeatable) {
+      DomEvent.on(link, 'pointerdown', (e: PointerEvent) => this._startHold(fn, e), this)
+      DomEvent.on(link, 'pointerleave', this._stopHold, this)
+    }
     return link
   }
 }

@@ -53,6 +53,7 @@ export class LocateControl extends Control {
   declare _watchId?: number
   declare _following?: boolean
   declare _selfMoving?: boolean
+  declare _hasFix?: boolean
   declare _marker?: Marker
   declare _accuracyCircle?: Circle
 
@@ -98,6 +99,7 @@ export class LocateControl extends Control {
   stop(): this {
     this._clearWatch()
     this._clearMarker()
+    this._hasFix = false
     this._setState('idle')
     return this
   }
@@ -158,13 +160,23 @@ export class LocateControl extends Control {
     this._setState(this._following ? 'active' : 'idle')
 
     if (recenter && this._map) {
-      const zoom = options.zoom === null ? this._map.getZoom() : (options.zoom ?? 16)
+      const map = this._map
+      const zoom = options.zoom === null ? map.getZoom() : (options.zoom ?? 16)
+      const firstFix = !this._hasFix
+      this._hasFix = true
+      const animate = map.options?.zoomAnimation !== false
+        && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
       // The recentre fires the same dragstart/zoomstart the "user took over"
       // guard listens for, so without this flag the control cancels its own
       // following on the very first fix.
       this._selfMoving = true
       try {
-        this._map.setView(latlng, zoom)
+        if (animate && firstFix && typeof map.flyTo === 'function')
+          map.flyTo(latlng, zoom, { maxDuration: 1200 })
+        else if (animate && typeof map.easeTo === 'function')
+          map.easeTo({ center: latlng, zoom, duration: 450 })
+        else
+          map.setView(latlng, zoom, { animate: false })
       }
       finally {
         this._selfMoving = false

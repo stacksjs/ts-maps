@@ -81,6 +81,18 @@ describe('FullscreenControl', () => {
     expect(events).toEqual(['start', 'end'])
   })
 
+  test('pressing Escape exits pseudo-fullscreen mode', () => {
+    const map = makeMap()
+    const fullscreen: any = control.fullscreen().addTo(map)
+
+    fullscreen.toggle()
+    expect(fullscreen.isFullscreen()).toBe(true)
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(fullscreen.isFullscreen()).toBe(false)
+    expect(map.getContainer().classList.contains('tsmap-pseudo-fullscreen')).toBe(false)
+  })
+
   test('the map re-measures on every change', () => {
     const map = makeMap()
     let measured = 0

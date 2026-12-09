@@ -123,6 +123,7 @@ export class MapTypeControl extends Control {
   declare value?: string
   declare _button?: HTMLAnchorElement
   declare _card?: HTMLElement
+  declare _onOutsidePointer?: (e: Event) => void
   declare _listeners?: Set<(type: MapTypeEvent, event: any) => void>
   /** Layer and source ids of the style this control last set, to tell a page's own additions from it. */
   declare _base?: { layers: Set<string>, sources: Set<string> }
@@ -195,6 +196,17 @@ export class MapTypeControl extends Control {
     this._card = card
     this._render()
     this._button?.setAttribute('aria-expanded', 'true')
+    void card.offsetWidth
+    card.classList.add(`${CLASS}-open`)
+    // Clicking anywhere outside the picker on the map dismisses it cleanly.
+    const container = this._map.getContainer()
+    this._onOutsidePointer = (e: Event) => {
+      const target = e.target as Node | null
+      if (target && (this._card?.contains(target) || this._button?.contains(target)))
+        return
+      this.close()
+    }
+    container.addEventListener('pointerdown', this._onOutsidePointer)
     card.querySelector<HTMLElement>(`[data-type="${this.value}"]`)?.focus?.()
     this._emit('openchange', { open: true })
     return this
@@ -203,6 +215,10 @@ export class MapTypeControl extends Control {
   close(): this {
     if (!this._card)
       return this
+    if (this._onOutsidePointer && this._map) {
+      this._map.getContainer()?.removeEventListener('pointerdown', this._onOutsidePointer)
+      this._onOutsidePointer = undefined
+    }
     this._card.remove()
     this._card = undefined
     this._button?.setAttribute('aria-expanded', 'false')
