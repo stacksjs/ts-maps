@@ -57,4 +57,20 @@ describe('_abortLoading', () => {
     const layer = new VectorTileMapLayer({ url: 'https://example.com/{z}/{x}/{y}.pbf' })
     expect(() => layer._abortLoading()).not.toThrow()
   })
+
+  test('removes unloaded stale canvases from _tiles on _abortLoading', () => {
+    const layer = new VectorTileMapLayer({ url: 'https://example.com/{z}/{x}/{y}.pbf' })
+    const canvas = document.createElement('canvas')
+    const abort = new AbortController()
+    const coords = { x: 2, y: 3, z: 14 }
+    layer._decodedTiles.set(canvas, { canvas, tile: null, coords, abort, index: null, gl: null })
+    layer._tiles = {
+      '2:3:14': { el: canvas, coords: coords as any, current: false },
+    }
+
+    layer._abortLoading()
+
+    expect(abort.signal.aborted).toBe(true)
+    expect(layer._tiles['2:3:14']).toBeUndefined()
+  })
 })

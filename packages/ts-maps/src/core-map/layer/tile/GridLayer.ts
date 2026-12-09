@@ -196,7 +196,12 @@ export class GridLayer extends Layer {
     let willPrune = false
 
     for (const tile of Object.values(this._tiles ?? {})) {
-      if (!tile.current || !tile.loaded)
+      if (!tile.loaded)
+        continue
+      // Already-opaque non-current tiles don't need work; tiles that loaded
+      // before/during a zoom transition must still finish fading to 1 so
+      // retained fallback tiles never freeze invisible at opacity 0.
+      if (!tile.current && tile.active)
         continue
 
       const raw = fadeDuration > 0 ? Math.min(1, (now - tile.loaded) / fadeDuration) : 1
@@ -406,8 +411,9 @@ export class GridLayer extends Layer {
     // Treat every continuous zoom/camera frame (buttons, wheel, easeTo, pinch,
     // flyTo) as animated so intermediate frames only update transforms and
     // retain existing tiles underneath instead of thrashing/pruning 60x/sec.
-    const animating = !!(e && (e.pinch || e.flyTo || e.relayout || e.zoomAnim || e.wheelZoom || e.easeTo))
-    this._setView(this._map.getCenter(), this._map.getZoom(), animating, animating)
+    const isFlyTo = !!e?.flyTo
+    const animating = !!(e && (e.pinch || isFlyTo || e.relayout || e.zoomAnim || e.wheelZoom || e.easeTo))
+    this._setView(this._map.getCenter(), this._map.getZoom(), animating, animating, isFlyTo)
   }
 
   _animateZoom(e: any): void {
@@ -433,33 +439,77 @@ export class GridLayer extends Layer {
     return this._clampZoom(tileZoom)
   }
 
-  _setView(center: any, zoom: number, noPrune?: boolean, noUpdate?: boolean): void {
+  _setView(center: any, zoom: number, noPrune?: boolean, noUpdate?: boolean, isFlyTo?: boolean): void {
     const tileZoom = this._tileZoomFor(zoom)
 
     // If an animated zoom already pre-warmed the destination tile level, keep
     // that level active on intermediate frames instead of flipping back and
     // aborting the pre-warmed fetches before zoom crosses the midpoint.
     const holdingPrewarm = !!noUpdate && this._prewarmTileZoom !== undefined && this._tileZoom === this._prewarmTileZoom
-    const tileZoomChanged = !holdingPrewarm && this.options!.updateWhenZooming && (tileZoom !== this._tileZoom)
+    // During high-speed flyTo arcs, step by 2 zoom levels instead of requesting
+    // every transient intermediate zoom, avoiding browser connection exhaustion.
+    const zoomDelta = this._tileZoom !== undefined && tileZoom !== undefined
+      ? Math.abs(tileZoom - this._tileZoom)
+      : Infinity
+    const flyStepSkip = !!isFlyTo && zoomDelta === 1 && !this._map?._globeActive?.()
+    const tileZoomChanged = !holdingPrewarm && !flyStepSkip && this.options!.updateWhenZooming && (tileZoom !== this._tileZoom)
 
     if (!noUpdate || tileZoomChanged) {
       this._tileZoom = tileZoom
-      if (this._abortLoading)
-      this._abortLoading()
 
       this._updateLevels()
       this._resetGrid()
 
       if (tileZoom !== undefined)
-      this._update(center)
+        this._update(center)
+
+      // Run `_abortLoading` AFTER `_update` so `tile.current` flags already
+      // reflect the new view and stale in-flight fetches are cancelled promptly.
+      if (this._abortLoading)
+        this._abortLoading()
 
       if (!noPrune)
-      this._pruneTiles()
+        this._pruneTiles()
+      else if (isFlyTo)
+        this._pruneStaleZoomLevels()
 
       this._noPrune = !!noPrune
     }
 
     this._setZoomTransforms(center, zoom)
+  }
+
+  /**
+   * During multi-zoom `flyTo` arcs, drop unloaded tiles and extreme-scale
+   * zoom containers (> 3 levels away once a closer loaded level exists) so
+   * stale `.tsmap-tile-container` elements never pile up at 20x–40x scale.
+   */
+  _pruneStaleZoomLevels(): void {
+    const currentZ = this._tileZoom
+    if (currentZ === undefined)
+      return
+    let hasCloserLoaded = false
+    for (const tile of Object.values(this._tiles)) {
+      if (tile.loaded && Math.abs(tile.coords.z - currentZ) <= 3) {
+        hasCloserLoaded = true
+        break
+      }
+    }
+    for (const [key, tile] of Object.entries(this._tiles)) {
+      if (tile.current)
+        continue
+      const dist = Math.abs(tile.coords.z - currentZ)
+      if (!tile.loaded || dist > 4 || (hasCloserLoaded && dist > 3))
+        this._removeTile(key)
+    }
+    for (const zKey of Object.keys(this._levels)) {
+      const zNum = Number(zKey)
+      if (zNum !== currentZ && this._levels[zNum] && !this._levels[zNum].el.children.length) {
+        this._levels[zNum].el.remove()
+        this._onRemoveLevel(zNum)
+        delete this._levels[zNum]
+      }
+    }
   }
 
   _setZoomTransforms(center: any, zoom: number): void {
@@ -652,11 +702,11 @@ export class GridLayer extends Layer {
    * high-resolution tiles begin fetching on frame 0 instead of halfway through,
    * while keeping existing tiles intact underneath (`noPrune: true`).
    */
-  _onZoomTarget(e: { center: any, zoom: number }): void {
+  _onZoomTarget(e: { center: any, zoom: number, force?: boolean }): void {
     if (!this._map || !this.options!.updateWhenZooming)
       return
     const targetTileZoom = this._tileZoomFor(e.zoom)
-    if (targetTileZoom === undefined || targetTileZoom === this._tileZoom)
+    if (targetTileZoom === undefined || (!e.force && targetTileZoom === this._tileZoom))
       return
 
     this._tileZoom = targetTileZoom
@@ -665,6 +715,8 @@ export class GridLayer extends Layer {
     this._resetGrid()
     this._noPrune = true
     this._update(e.center, e.zoom)
+    if (this._abortLoading)
+      this._abortLoading()
     this._setZoomTransforms(this._map.getCenter(), this._map.getZoom())
   }
 
@@ -942,13 +994,27 @@ export class GridLayer extends Layer {
   }
 
   _tileReady(coords: Point & { z: number }, err?: any, tile?: HTMLElement): void {
-    if (err)
-    this.fire('tileerror', { error: err, tile, coords })
-
     const key = this._tileCoordsToKey(coords)
     const entry = this._tiles[key]
+
+    // An aborted tile fetch is not a displayable tile; remove its empty
+    // placeholder so revisiting these coordinates later fetches fresh data
+    // instead of hitting a permanently invisible `visibility: hidden` canvas.
+    if (err && (err.name === 'AbortError' || err.code === 20)) {
+      if (entry)
+        this._removeTile(key)
+      if (this._loading && this._noTilesToLoad()) {
+        this._loading = false
+        this.fire('load')
+      }
+      return
+    }
+
+    if (err)
+      this.fire('tileerror', { error: err, tile, coords })
+
     if (!entry)
-    return
+      return
 
     entry.loaded = Date.now()
     const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches

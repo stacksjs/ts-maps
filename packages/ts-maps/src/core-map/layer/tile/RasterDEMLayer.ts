@@ -122,10 +122,13 @@ export class RasterDEMLayer extends TileLayer {
     }
 
     const img = new Image()
+    this._images ??= new Map()
+    this._images.set(canvas, img)
     if (this.options!.crossOrigin || this.options!.crossOrigin === '')
       img.crossOrigin = this.options!.crossOrigin === true ? '' : this.options!.crossOrigin
 
     DomEvent.on(img, 'load', () => {
+      this._images?.delete(canvas)
       try {
         this._shadeInto(img, canvas)
         done(null, canvas)
@@ -134,7 +137,10 @@ export class RasterDEMLayer extends TileLayer {
         done(err, canvas)
       }
     })
-    DomEvent.on(img, 'error', (e: any) => done(e, canvas))
+    DomEvent.on(img, 'error', (e: any) => {
+      this._images?.delete(canvas)
+      done(e, canvas)
+    })
 
     const url = this.getTileUrl(coords)
     const request = transformRequestFor(this._map?._transformRequest, url, 'Tile')
@@ -173,12 +179,35 @@ export class RasterDEMLayer extends TileLayer {
   declare _scratchElev?: Float32Array
   declare _scratchOut?: ImageData
   declare _aborts?: Map<HTMLCanvasElement, AbortController>
+  declare _images?: Map<HTMLCanvasElement, HTMLImageElement>
+
+  _abortLoading(): void {
+    for (const key of Object.keys(this._tiles ?? {})) {
+      const entry = this._tiles[key]
+      if (!entry || entry.loaded || entry.current)
+        continue
+      if (entry.coords.z !== this._tileZoom) {
+        const coords = entry.coords
+        const el = entry.el
+        this._removeTile(key)
+        this.fire('tileabort', { tile: el, coords })
+      }
+    }
+  }
 
   onRemove(map: any): void {
     if (this._aborts) {
       for (const abort of this._aborts.values())
         abort.abort()
       this._aborts.clear()
+    }
+    if (this._images) {
+      for (const img of this._images.values()) {
+        img.onload = null
+        img.onerror = null
+        img.src = ''
+      }
+      this._images.clear()
     }
     if (this._scratchCanvas) {
       this._scratchCanvas.width = 0
@@ -198,6 +227,13 @@ export class RasterDEMLayer extends TileLayer {
       if (abort) {
         abort.abort()
         this._aborts!.delete(canvas)
+      }
+      const img = this._images?.get(canvas)
+      if (img) {
+        img.onload = null
+        img.onerror = null
+        img.src = ''
+        this._images!.delete(canvas)
       }
       canvas.width = 0
       canvas.height = 0

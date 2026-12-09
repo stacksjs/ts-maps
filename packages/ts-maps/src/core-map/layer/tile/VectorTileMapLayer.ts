@@ -2321,10 +2321,35 @@ export class VectorTileMapLayer extends GridLayer {
    */
   _abortLoading(): void {
     const wanted = new Set<string>()
+    const staleKeys: string[] = []
     for (const key of Object.keys(this._tiles ?? {})) {
       const tile = this._tiles![key]
-      if (tile?.current && tile.coords)
+      if (!tile)
+        continue
+      if (tile.current && tile.coords) {
         wanted.add(this._sourceKey(tile.coords))
+      }
+      else if (!tile.loaded) {
+        staleKeys.push(key)
+      }
+    }
+
+    // Remove abandoned unloaded tile canvases right away so they release their
+    // `_sourcePending` refcounts, abort unused fetches, and never linger as
+    // invisible placeholders in `_tiles`.
+    for (const key of staleKeys) {
+      const tile = this._tiles?.[key]
+      if (!tile)
+        continue
+      if (tile.el) {
+        const coords = tile.coords
+        const el = tile.el
+        this._removeTile(key)
+        this.fire('tileabort', { tile: el, coords })
+      }
+      else {
+        delete this._tiles![key]
+      }
     }
 
     for (const [key, pending] of [...this._sourcePending.entries()]) {

@@ -421,4 +421,30 @@ describe('animated zoom', () => {
     customMap.remove()
     custom.remove()
   })
+
+  test('GridLayer finishes fading non-current loaded tiles to opacity 1 and cleans up AbortError placeholders', () => {
+    const map = makeMap()
+    const layer = new GridLayer({ fadeDuration: 100 } as any)
+    layer.addTo(map)
+    pump()
+
+    const firstKey = Object.keys(layer._tiles)[0]!
+    const firstTile = layer._tiles[firstKey]!
+    // Simulate a tile that loaded right before zoom flipped `current = false`.
+    firstTile.loaded = Date.now() - 200
+    firstTile.active = false
+    firstTile.current = false
+    firstTile.el.style.opacity = '0'
+
+    layer._updateOpacity()
+    expect(firstTile.el.style.opacity).toBe('1')
+    expect(firstTile.active).toBe(true)
+
+    // An aborted tile must be removed from `_tiles` rather than lingering as an unloaded placeholder.
+    const fakeCoords = Object.assign(new Point(999, 999), { z: 12 })
+    const fakeEl = document.createElement('div')
+    layer._tiles['999:999:12'] = { el: fakeEl, coords: fakeCoords, current: true }
+    layer._tileReady(fakeCoords, new DOMException('aborted', 'AbortError'), fakeEl)
+    expect(layer._tiles['999:999:12']).toBeUndefined()
+  })
 })
