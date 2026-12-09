@@ -17,8 +17,20 @@ export class TwoFingerPitchHandler extends Handler {
   declare _startX1: number
   declare _startX2: number
   declare _startPitch: number
+  declare _nextPitch: number
   declare _startDist: number
   declare _animRequest?: number
+
+  private _boundApply = (): void => {
+    this._animRequest = undefined
+    const map = this._map
+    const clamped = map._clampPitch(this._nextPitch)
+    if (clamped === map._pitch)
+      return
+    map._pitch = clamped
+    map._applyCameraTransform()
+    map.fire('pitch', { pitch: clamped })
+  }
 
   addHooks(): void {
     DomEvent.on(this._map._container, 'pointerdown', this._onPointerStart, this)
@@ -26,6 +38,24 @@ export class TwoFingerPitchHandler extends Handler {
 
   removeHooks(): void {
     DomEvent.off(this._map._container, 'pointerdown', this._onPointerStart, this)
+    this._detachGestureListeners()
+    if (this._animRequest !== undefined) {
+      cancelAnimationFrame(this._animRequest)
+      this._animRequest = undefined
+    }
+    this._pitching = false
+    this._moved = false
+  }
+
+  _gestureDoc(): Document | undefined {
+    return this._map._container?.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined)
+  }
+
+  _detachGestureListeners(): void {
+    DomEvent.off(this._map._container, 'pointermove', this._onPointerMove, this)
+    const doc = this._gestureDoc()
+    if (doc)
+      DomEvent.off(doc as any, 'pointerup pointercancel', this._onPointerEnd, this)
   }
 
   _onPointerStart(_e: PointerEvent): void {
@@ -42,13 +72,16 @@ export class TwoFingerPitchHandler extends Handler {
     this._startX2 = p2.x
     this._startY2 = p2.y
     this._startPitch = map.getPitch()
+    this._nextPitch = this._startPitch
     this._startDist = p1.distanceTo(p2)
 
     this._pitching = true
     this._moved = false
 
     DomEvent.on(this._map._container, 'pointermove', this._onPointerMove, this)
-    DomEvent.on(this._map._container, 'pointerup pointercancel', this._onPointerEnd, this)
+    const doc = this._gestureDoc()
+    if (doc)
+      DomEvent.on(doc as any, 'pointerup pointercancel', this._onPointerEnd, this)
   }
 
   _onPointerMove(e: PointerEvent): void {
@@ -77,44 +110,54 @@ export class TwoFingerPitchHandler extends Handler {
       return
 
     // If the pair-distance changed much, bail (pinch-zoom territory).
-    const nowDist = p1.distanceTo(p2)
-    const distRatio = nowDist / this._startDist
-    if (Math.abs(distRatio - 1) > 0.1)
-      return
+    if (this._startDist > 0) {
+      const nowDist = p1.distanceTo(p2)
+      const distRatio = nowDist / this._startDist
+      if (Math.abs(distRatio - 1) > 0.1)
+        return
+    }
 
     if (!this._moved && Math.abs(meanDy) < 5)
       return
 
     if (!this._moved) {
       this._moved = true
-      map.fire('pitchstart')
+      map.fire('pitchstart', { pitch: map._pitch })
     }
 
     // Upward drag (negative meanDy in screen coords) increases pitch.
-    const nextPitch = this._startPitch - meanDy * 0.3
+    this._nextPitch = this._startPitch - meanDy * 0.3
 
     if (this._animRequest !== undefined)
       cancelAnimationFrame(this._animRequest)
 
-    this._animRequest = requestAnimationFrame(() => {
-      map.setPitch(nextPitch)
-    })
+    this._animRequest = requestAnimationFrame(this._boundApply)
 
     e.preventDefault()
   }
 
   _onPointerEnd(): void {
-    if (this._animRequest !== undefined)
+    if (this._animRequest !== undefined) {
       cancelAnimationFrame(this._animRequest)
+      this._animRequest = undefined
+    }
 
-    DomEvent.off(this._map._container, 'pointermove', this._onPointerMove, this)
-    DomEvent.off(this._map._container, 'pointerup pointercancel', this._onPointerEnd, this)
+    this._detachGestureListeners()
 
-    if (this._moved)
-      this._map.fire('pitchend')
-
+    const map = this._map
+    const wasMoved = this._moved
     this._pitching = false
     this._moved = false
+
+    if (wasMoved) {
+      const clamped = map._clampPitch(this._nextPitch)
+      if (clamped !== map._pitch) {
+        map._pitch = clamped
+        map._applyCameraTransform()
+        map.fire('pitch', { pitch: clamped })
+      }
+      map.fire('pitchend', { pitch: map._pitch })
+    }
   }
 }
 

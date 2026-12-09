@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Map } from '../src/core-map/map/Map'
+import '../src/core-map/map/handler/DoubleClickZoomHandler'
 import '../src/core-map/map/handler/PinchZoomHandler'
 import { TwoFingerPitchHandler } from '../src/core-map/map/handler/TwoFingerPitchHandler'
 import { TwoFingerRotateHandler } from '../src/core-map/map/handler/TwoFingerRotateHandler'
@@ -242,5 +243,84 @@ describe('PinchZoomHandler cleanup, div-by-zero guard, and outside-container rel
       ;(globalThis as any).cancelAnimationFrame = origCAF
       ;(globalThis as any).requestAnimationFrame = origRAF
     }
+  })
+
+  test('applies rubber-band damping when pinching past maxZoom', () => {
+    const map = makeMap({ zoom: 5, maxZoom: 5, bounceAtZoomLimits: true })
+    const handler = map.pinchZoom
+    const damped = handler._rubberBandZoom(8)
+    expect(damped).toBeGreaterThan(5)
+    expect(damped).toBeLessThan(5.6)
+
+    const dampedLow = handler._rubberBandZoom(-3)
+    expect(dampedLow).toBeLessThan(0)
+    expect(dampedLow).toBeGreaterThan(-0.6)
+  })
+
+  test('quick two-finger touch tap zooms out smoothly', () => {
+    const map = makeMap({ zoom: 8, zoomAnimation: false })
+    const container = map.getContainer()
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+    map._size = new Point(800, 600)
+    map._sizeChanged = false
+
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 30, pointerType: 'touch', clientX: 350, clientY: 300 }))
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 31, pointerType: 'touch', clientX: 450, clientY: 300 }))
+    document.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { pointerId: 31, pointerType: 'touch' }))
+
+    expect(map.getZoom()).toBe(7)
+  })
+
+  test('double-tap-and-drag zooms continuously with one finger on touch', () => {
+    const map = makeMap({ zoom: 8, zoomAnimation: false })
+    const container = map.getContainer()
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+    map._size = new Point(800, 600)
+    map._sizeChanged = false
+
+    // First tap down + up (dispatched on container so it bubbles to document like a real browser)
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 40, pointerType: 'touch', clientX: 400, clientY: 300 }))
+    container.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { pointerId: 40, pointerType: 'touch', clientX: 400, clientY: 300 }))
+
+    // Second tap down + drag down 140px -> +1 zoom level
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 41, pointerType: 'touch', clientX: 400, clientY: 300 }))
+    container.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { pointerId: 41, pointerType: 'touch', clientX: 400, clientY: 440 }))
+    expect(map.getZoom()).toBeCloseTo(9, 2)
+
+    container.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { pointerId: 41, pointerType: 'touch', clientX: 400, clientY: 440 }))
+    expect(map.getZoom()).toBeCloseTo(9, 2)
+  })
+
+  test('TwoFingerRotateHandler ignores small accidental twist within deadzone and fires rotatestart/rotateend once', () => {
+    const map = makeMap({ zoom: 8 })
+    const container = map.getContainer()
+    container.setPointerCapture = () => {}
+    container.releasePointerCapture = () => {}
+    ;(map as any).pointerEventToContainerPoint = (ev: PointerEvent) => new Point(ev.clientX, ev.clientY)
+
+    let starts = 0
+    let ends = 0
+    map.on('rotatestart', () => { starts++ })
+    map.on('rotateend', () => { ends++ })
+
+    // Horizontal pair: (200,300) and (400,300)
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 50, clientX: 200, clientY: 300 }))
+    container.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerId: 51, clientX: 400, clientY: 300 }))
+    // Tiny 2-degree twist: ignored by deadzone
+    container.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { pointerId: 51, clientX: 400, clientY: 307 }))
+    expect(starts).toBe(0)
+
+    // Real ~25-degree twist engages rotation cleanly
+    container.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { pointerId: 51, clientX: 380, clientY: 390 }))
+    expect(starts).toBe(1)
+
+    document.dispatchEvent(Object.assign(new Event('pointerup', { bubbles: true }), { pointerId: 51 }))
+    expect(starts).toBe(1)
+    expect(ends).toBe(1)
+    expect(map.getBearing()).not.toBe(0)
   })
 })

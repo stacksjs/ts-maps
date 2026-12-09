@@ -122,7 +122,7 @@ export class DragHandler extends Handler {
   }
 
   _prunePositions(time: number): void {
-    while (this._positions.length > 1 && time - this._times[0] > 50) {
+    while (this._positions.length > 1 && time - this._times[0] > 100) {
       this._positions.shift()
       this._times.shift()
     }
@@ -214,14 +214,22 @@ export class DragHandler extends Handler {
     }
     else {
       this._prunePositions(Date.now())
+      const duration = this._positions.length >= 2 ? ((this._lastTime as number) - this._times[0]) / 1000 : 0
+      if (duration <= 0.005) {
+        map.fire('moveend')
+        return
+      }
       const direction = (this._lastPos as Point).subtract(this._positions[0])
-      const duration = ((this._lastTime as number) - this._times[0]) / 1000
       const ease = options.easeLinearity
       const speedVector = direction.multiplyBy(ease / duration)
       const speed = speedVector.distanceTo([0, 0])
+      if (!Number.isFinite(speed) || speed < 10) {
+        map.fire('moveend')
+        return
+      }
       const limitedSpeed = Math.min(options.inertiaMaxSpeed, speed)
       const limitedSpeedVector = speedVector.multiplyBy(limitedSpeed / speed)
-      const decelerationDuration = limitedSpeed / (options.inertiaDeceleration * ease)
+      const decelerationDuration = Math.min(1.1, limitedSpeed / (options.inertiaDeceleration * ease))
       let offset = limitedSpeedVector.multiplyBy(-decelerationDuration / 2).round()
 
       if (!offset.x && !offset.y) {
