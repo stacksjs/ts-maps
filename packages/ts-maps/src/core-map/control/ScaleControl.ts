@@ -92,8 +92,11 @@ export class ScaleControl extends Control {
   }
 
   _updateScale(scale: HTMLElement, text: string, ratio: number): void {
-    scale.style.width = `${Math.round(this.options!.maxWidth * ratio)}px`
-    scale.innerHTML = text
+    const width = `${Math.round(this.options!.maxWidth * ratio)}px`
+    if (scale.style.width !== width)
+      scale.style.width = width
+    if (scale.textContent !== text)
+      scale.textContent = text
   }
 
   _getRoundNum(num: number): number {

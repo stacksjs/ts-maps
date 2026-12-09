@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import * as DomUtil from '../src/core-map/dom/DomUtil'
 import { Point } from '../src/core-map/geometry/Point'
 import { BlanketOverlay } from '../src/core-map/layer/BlanketOverlay'
+import { ImageOverlay } from '../src/core-map/layer/ImageOverlay'
 import { Marker } from '../src/core-map/layer/marker/Marker'
 import { GridLayer } from '../src/core-map/layer/tile/GridLayer'
 import { Map } from '../src/core-map/map/Map'
@@ -320,5 +321,21 @@ describe('animated zoom', () => {
     for (let i = 0; i < 40 && queue.length; i++)
       pump()
     expect(layer._noPrune).toBe(false)
+  })
+
+  test('ImageOverlay scales via GPU transform during zoom frames without mutating layout width/height', () => {
+    const map = makeMap()
+    const overlay = new ImageOverlay('https://example.com/floor.png', [[37.76, -122.43], [37.78, -122.41]]).addTo(map)
+    const img = overlay.getElement() as HTMLImageElement
+    const initialWidth = img.style.width
+
+    map._move(map.getCenter(), 12.5, { round: false, zoomAnim: true })
+    // Layout width stayed untouched during zoom; GPU scale() drove the visual growth.
+    expect(img.style.width).toBe(initialWidth)
+    expect(img.style.transform).toContain('scale(')
+
+    // Settling on zoomend resets layout width cleanly to the new zoom.
+    map._moveEnd(true)
+    expect(img.style.width).not.toBe(initialWidth)
   })
 })

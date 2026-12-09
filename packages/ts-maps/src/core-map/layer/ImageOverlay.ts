@@ -8,6 +8,8 @@ export class ImageOverlay extends Layer {
   declare _url: any
   declare _bounds: LatLngBounds
   declare _image?: HTMLImageElement | HTMLVideoElement | SVGElement | any
+  declare _baseZoom?: number
+  declare _baseTopLeftWorld?: any
 
   initialize(url: any, bounds: any, options?: any): void {
     this._url = url
@@ -77,9 +79,13 @@ export class ImageOverlay extends Layer {
   }
 
   getEvents(): Record<string, any> {
-    const events: Record<string, any> = { zoom: this._reset, viewreset: this._reset }
+    const events: Record<string, any> = {
+      zoom: this._onZoom,
+      zoomend: this._reset,
+      viewreset: this._reset,
+    }
     if (this._zoomAnimated)
-    events.zoomanim = this._animateZoom
+      events.zoomanim = this._animateZoom
     return events
   }
 
@@ -130,6 +136,19 @@ export class ImageOverlay extends Layer {
     img.alt = this.options!.alt
   }
 
+  _onZoom(e?: any): void {
+    const animating = !!(e && (e.zoomAnim || e.wheelZoom || e.easeTo || e.pinch || e.flyTo))
+    if (animating && this._image && this._baseZoom !== undefined && this._baseTopLeftWorld) {
+      const map = this._map
+      const zoom = map.getZoom()
+      const scale = map.getZoomScale(zoom, this._baseZoom)
+      const offset = this._baseTopLeftWorld.multiplyBy(scale)._subtract(map._getNewPixelOrigin(map.getCenter(), zoom))
+      DomUtil.setTransform(this._image, offset, scale)
+      return
+    }
+    this._reset()
+  }
+
   _animateZoom(e: any): void {
     const scale = this._map.getZoomScale(e.zoom)
     const offset = this._map._latLngBoundsToNewLayerBounds(this._bounds, e.zoom, e.center).min
@@ -138,13 +157,17 @@ export class ImageOverlay extends Layer {
 
   _reset(): void {
     const image = this._image
-    const bounds = new Bounds(
-    this._map.latLngToLayerPoint(this._bounds.getNorthWest()),
-    this._map.latLngToLayerPoint(this._bounds.getSouthEast()),
-    )
+    if (!image || !this._map)
+      return
+    const nw = this._map.latLngToLayerPoint(this._bounds.getNorthWest())
+    const se = this._map.latLngToLayerPoint(this._bounds.getSouthEast())
+    const bounds = new Bounds(nw, se)
     const size = bounds.getSize()
 
-    DomUtil.setPosition(image, bounds.min)
+    this._baseZoom = this._map.getZoom()
+    this._baseTopLeftWorld = this._map.project(this._bounds.getNorthWest(), this._baseZoom)
+
+    DomUtil.setTransform(image, bounds.min, 1)
     image.style.width = `${size.x}px`
     image.style.height = `${size.y}px`
   }
