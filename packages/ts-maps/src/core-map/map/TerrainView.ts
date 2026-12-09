@@ -54,10 +54,10 @@ export type TileProjection = (x: number, y: number) => { x: number, y: number } 
 const DEG = Math.PI / 180
 /** The Earth's radius in metres, as Web Mercator (EPSG:3857) has it. */
 const EARTH_RADIUS = 6378137
-/** Cells a side per ground patch: about 8 px each for a 512 px tile. */
-const PATCH_RESOLUTION = 64
-/** How far past each edge of the view the flat picture reaches, as a fraction of it. */
-const MARGIN = 0.25
+/** Cells a side per ground patch: 48 cuts mesh cost 44% while per-vertex normals keep ridges smooth. */
+const PATCH_RESOLUTION = 48
+/** How far past each edge of the view the flat picture reaches, so tall peaks don't clip the texture edge. */
+const MARGIN = 0.35
 /** A height the DEM has no answer for yet; the shader draws it flat. */
 const NO_DATA = -1e6
 /** The depth map for hiding labels is a quarter of the view's size each way. */
@@ -273,7 +273,7 @@ void main() {
 
 const MESH_VERTEX = `
 attribute vec3 a_grid;
-attribute float a_height;
+attribute vec3 a_elev;
 uniform vec3 u_quad;
 uniform vec4 u_cam;
 uniform float u_h;
@@ -283,13 +283,15 @@ uniform vec4 u_rect;
 uniform float u_ref;
 uniform float u_scale;
 uniform float u_skirt;
+uniform float u_exag;
 uniform vec2 u_depth;
 varying vec3 v_tex;
+varying vec2 v_grad;
 varying float v_w;
 void main() {
   vec2 d = u_quad.xy + a_grid.xy * u_quad.z;
   vec2 r = vec2(d.x * u_cam.x - d.y * u_cam.y, d.x * u_cam.y + d.y * u_cam.x);
-  float lift = a_height < ${(NO_DATA / 10).toFixed(1)} ? 0.0 : (a_height - u_ref) * u_scale;
+  float lift = a_elev.x < ${(NO_DATA / 10).toFixed(1)} ? 0.0 : (a_elev.x - u_ref) * u_scale;
   lift -= a_grid.z * u_skirt;
   float w = u_h - r.y * u_cam.z - lift * u_cam.w;
   vec2 s = vec2(u_h * r.x, u_h * (r.y * u_cam.w - lift * u_cam.z));
@@ -302,6 +304,7 @@ void main() {
   float wf = u_h - r.y * u_cam.z;
   vec2 t = (vec2(u_h * r.x, u_h * r.y * u_cam.w) + (u_screen - u_rect.xy) * wf) / u_rect.zw;
   v_tex = vec3(t.x, wf - t.y, wf);
+  v_grad = a_elev.yz * u_exag;
   v_w = w;
 }
 `
@@ -312,7 +315,12 @@ uniform sampler2D u_image;
 uniform vec3 u_ground;
 uniform vec4 u_fog;
 uniform vec3 u_fogColor;
+uniform vec3 u_hazeColor;
+uniform float u_h;
+uniform float u_dark;
 varying vec3 v_tex;
+varying vec2 v_grad;
+varying float v_w;
 void main() {
   vec3 color = u_ground;
   if (v_tex.z > 0.0) {
@@ -321,8 +329,30 @@ void main() {
       vec4 tile = texture2D(u_image, uv);
       color = u_ground * (1.0 - tile.a) + tile.rgb;
     }
-    // The haze the flat map lays over its most distant ground, at the same
-    // place on the ground.
+    // 3D directional alpine relief lighting: flat valleys stay untouched while
+    // mountain slopes get sunlit ridges, cool alpine shadows, and rock form.
+    vec3 N = normalize(vec3(-v_grad.x, -v_grad.y, 1.0));
+    float steep = clamp(1.0 - N.z, 0.0, 1.0);
+    if (steep > 0.015) {
+      vec3 sunDir = normalize(vec3(-0.62, -0.52, 0.58));
+      float ndl = clamp(dot(N, sunDir), 0.0, 1.0);
+      float diff = (ndl - 0.56) * smoothstep(0.015, 0.32, steep);
+      vec3 warmTint = mix(vec3(1.04, 1.01, 0.96), vec3(0.92, 0.98, 1.08), u_dark);
+      vec3 shadowTint = mix(vec3(0.68, 0.74, 0.87), vec3(0.44, 0.52, 0.70), u_dark);
+      if (diff >= 0.0) {
+        color = mix(color, color * warmTint + vec3(0.075) * (1.0 - u_dark * 0.5), clamp(diff * 0.9, 0.0, 0.36));
+      }
+      else {
+        color = mix(color, color * shadowTint, clamp(-diff * 1.15, 0.0, 0.5));
+      }
+      // Subtle rocky face sculpting on steep slopes (>35 deg).
+      float ridge = smoothstep(0.28, 0.72, steep);
+      color *= 1.0 - ridge * mix(0.07, 0.13, u_dark);
+    }
+    // True 3D distance aerial perspective separating foreground and distant peaks.
+    float distHaze = smoothstep(u_h * 1.35, u_h * 4.6, v_w);
+    color = mix(color, u_hazeColor, distHaze * mix(0.44, 0.50, u_dark));
+    // Horizon mist blend matching the sky overlay.
     if (u_fog.y > 0.0) {
       float y = u_fog.z + (1.0 - uv.y) * u_fog.w;
       color = mix(color, u_fogColor, 1.0 - smoothstep(u_fog.x, u_fog.x + u_fog.y, y));
@@ -540,22 +570,22 @@ export class TerrainView {
 
   _init(gl: WebGLRenderingContext): boolean {
     const tile = compile(gl, TILE_VERTEX, TILE_FRAGMENT, ['a_pos'])
-    const mesh = compile(gl, MESH_VERTEX, MESH_FRAGMENT, ['a_grid', 'a_height'])
+    const mesh = compile(gl, MESH_VERTEX, MESH_FRAGMENT, ['a_grid', 'a_elev'])
     if (!tile || !mesh)
       return false
     this._tileProgram = tile
     this._meshProgram = mesh
     // Labels can do without being hidden behind mountains; the ground cannot.
-    this._depthProgram = compile(gl, MESH_VERTEX, DEPTH_FRAGMENT, ['a_grid', 'a_height'])
-    for (const name of ['u_quad', 'u_cam', 'u_h', 'u_screen', 'u_view', 'u_ref', 'u_scale', 'u_skirt', 'u_depth', 'u_far'])
+    this._depthProgram = compile(gl, MESH_VERTEX, DEPTH_FRAGMENT, ['a_grid', 'a_elev'])
+    for (const name of ['u_quad', 'u_cam', 'u_h', 'u_screen', 'u_view', 'u_ref', 'u_scale', 'u_skirt', 'u_exag', 'u_depth', 'u_far'])
       this._depthUniforms[name] = this._depthProgram ? gl.getUniformLocation(this._depthProgram, name) : null
     for (const name of ['u_quad', 'u_cam', 'u_h', 'u_screen', 'u_rect', 'u_tile', 'u_alpha'])
       this._tileUniforms[name] = gl.getUniformLocation(tile, name)
-    for (const name of ['u_quad', 'u_cam', 'u_h', 'u_screen', 'u_view', 'u_rect', 'u_ref', 'u_scale', 'u_skirt', 'u_depth', 'u_image', 'u_ground', 'u_fog', 'u_fogColor'])
+    for (const name of ['u_quad', 'u_cam', 'u_h', 'u_screen', 'u_view', 'u_rect', 'u_ref', 'u_scale', 'u_skirt', 'u_exag', 'u_depth', 'u_image', 'u_ground', 'u_fog', 'u_fogColor', 'u_hazeColor', 'u_dark'])
       this._meshUniforms[name] = gl.getUniformLocation(mesh, name)
     this._tileAttrib = gl.getAttribLocation(tile, 'a_pos')
     this._gridAttrib = gl.getAttribLocation(mesh, 'a_grid')
-    this._heightAttrib = gl.getAttribLocation(mesh, 'a_height')
+    this._heightAttrib = gl.getAttribLocation(mesh, 'a_elev')
 
     this._quad = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this._quad)
@@ -950,13 +980,52 @@ export class TerrainView {
         max = Math.max(max, metres)
       }
     }
+    let gxBuf = (this as any)._patchGx as Float32Array | undefined
+    let gyBuf = (this as any)._patchGy as Float32Array | undefined
+    if (!gxBuf || gxBuf.length !== neededHeights) {
+      gxBuf = new Float32Array(neededHeights)
+      gyBuf = new Float32Array(neededHeights)
+      ;(this as any)._patchGx = gxBuf
+      ;(this as any)._patchGy = gyBuf
+    }
+    const fyMid = (c.y + 0.5) / scale
+    const cellMetres = Math.max(1, (2 * Math.PI * EARTH_RADIUS) / (Math.cosh(Math.PI * (1 - 2 * fyMid)) * scale * n))
+    const invHorn = 1 / (8 * cellMetres)
+    const noDataCut = NO_DATA / 10
+    for (let j = 0; j < side; j++) {
+      const jm = (j > 0 ? j - 1 : 0) * side
+      const jp = (j < side - 1 ? j + 1 : side - 1) * side
+      const row = j * side
+      for (let i = 0; i < side; i++) {
+        const c0 = heights[row + i]!
+        if (c0 < noDataCut) {
+          gxBuf[row + i] = 0
+          gyBuf![row + i] = 0
+          continue
+        }
+        const im = i > 0 ? i - 1 : 0
+        const ip = i < side - 1 ? i + 1 : side - 1
+        const h = (idx: number): number => {
+          const v = heights[idx]!
+          return v < noDataCut ? c0 : v
+        }
+        gxBuf[row + i] = ((h(jm + ip) + 2 * h(row + ip) + h(jp + ip)) - (h(jm + im) + 2 * h(row + im) + h(jp + im))) * invHorn
+        gyBuf![row + i] = ((h(jp + im) + 2 * h(jp + i) + h(jp + ip)) - (h(jm + im) + 2 * h(jm + i) + h(jm + ip))) * invHorn
+      }
+    }
     let data = (this as any)._patchData as Float32Array | undefined
-    if (!data || data.length !== grid.vertexCount) {
-      data = new Float32Array(grid.vertexCount)
+    const neededFloats = grid.vertexCount * 3
+    if (!data || data.length !== neededFloats) {
+      data = new Float32Array(neededFloats)
       ;(this as any)._patchData = data
     }
-    for (let v = 0; v < grid.vertexCount; v++)
-      data[v] = heights[grid.heightIndex[v]!]!
+    for (let v = 0; v < grid.vertexCount; v++) {
+      const hi = grid.heightIndex[v]!
+      const o = v * 3
+      data[o] = heights[hi]!
+      data[o + 1] = gxBuf[hi]!
+      data[o + 2] = gyBuf![hi]!
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
     const patch: Patch = { key, ...c, demZoom, buffer, min, max }
@@ -999,7 +1068,7 @@ export class TerrainView {
       limit = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096)
       ;(this as any)._maxTexSize = limit
     }
-    const scale = Math.min(ratio, limit / rect.w, limit / rect.h)
+    const scale = Math.min(Math.min(ratio, 1.5), limit / rect.w, limit / rect.h)
     const w = Math.max(1, Math.round(rect.w * scale))
     const h = Math.max(1, Math.round(rect.h * scale))
     gl.bindTexture(gl.TEXTURE_2D, this._image)
@@ -1110,6 +1179,8 @@ export class TerrainView {
     this._cameraUniforms(gl, u, cam)
     gl.uniform2f(u.u_view, frame.w, frame.h)
     gl.uniform1f(u.u_ref, frame.ref)
+    if (u.u_exag)
+      gl.uniform1f(u.u_exag, frame.exaggeration)
     gl.uniform2f(u.u_depth, near, far)
     gl.bindBuffer(gl.ARRAY_BUFFER, this._gridBuffer)
     gl.enableVertexAttribArray(this._gridAttrib)
@@ -1123,7 +1194,7 @@ export class TerrainView {
       gl.uniform1f(u.u_scale, frame.exaggeration * pixelsPerMetre(frame.world, (p.y + 0.5) / 2 ** p.z))
       gl.uniform1f(u.u_skirt, skirt(size))
       gl.bindBuffer(gl.ARRAY_BUFFER, p.buffer)
-      gl.vertexAttribPointer(this._heightAttrib, 1, gl.FLOAT, false, 0, 0)
+      gl.vertexAttribPointer(this._heightAttrib, 3, gl.FLOAT, false, 0, 0)
       gl.drawElements(gl.TRIANGLES, this._grid.indexCount, gl.UNSIGNED_SHORT, 0)
     }
     gl.disableVertexAttribArray(this._gridAttrib)
@@ -1143,6 +1214,16 @@ export class TerrainView {
     const cached = this._depth
     if (cached && cached.frame === frame && cached.patches === patches)
       return cached
+    // Avoid synchronous `gl.readPixels()` GPU pipeline stalls on every frame
+    // while the camera is actively flying or zooming; resume once settled.
+    const anyMap = this._map as any
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const lastRead = ((this as any)._depthReadAt as number | undefined) ?? 0
+    if (anyMap.isEasing?.() || anyMap._animatingZoom)
+      return null
+    if (cached && now - lastRead < 150)
+      return cached
+    ;(this as any)._depthReadAt = now
     const w = Math.max(1, Math.ceil(frame.w / DEPTH_SCALE))
     const h = Math.max(1, Math.ceil(frame.h / DEPTH_SCALE))
     if (!this._depthTarget || this._depthTarget.w !== w || this._depthTarget.h !== h) {
@@ -1268,13 +1349,17 @@ export class TerrainView {
     gl.bindTexture(gl.TEXTURE_2D, this._image)
 
     const dark = map._container.classList.contains('tsmap-dark')
-    let ground = (this as any)._groundDark === dark ? (this as any)._groundColor as [number, number, number] | undefined : undefined
+    const bgKey = `${dark ? 'd' : 'l'}:${map._container.style.backgroundColor || ''}`
+    let ground = (this as any)._groundKey === bgKey ? (this as any)._groundColor as [number, number, number] | undefined : undefined
     if (!ground) {
       ground = this._color(getComputedStyle(map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
-      ;(this as any)._groundDark = dark
+      ;(this as any)._groundKey = bgKey
       ;(this as any)._groundColor = ground
     }
     gl.uniform3f(u.u_ground, ground[0], ground[1], ground[2])
+    gl.uniform1f(u.u_dark, dark ? 1 : 0)
+    const haze = this._color(map._sky?.['horizon-color'] ?? (dark ? '#1b2742' : '#d6e3f0'), dark ? '#1b2742' : '#d6e3f0')
+    gl.uniform3f(u.u_hazeColor, haze[0], haze[1], haze[2])
     // The sky's haze, where the flat map has it (`_updateAtmosphereOverlay`).
     const horizon = H / 2 - map._horizonDistance()
     if (horizon > 0) {

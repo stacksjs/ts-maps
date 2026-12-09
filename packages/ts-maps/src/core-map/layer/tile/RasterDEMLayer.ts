@@ -130,7 +130,7 @@ export class RasterDEMLayer extends TileLayer {
     DomEvent.on(img, 'load', () => {
       this._images?.delete(canvas)
       try {
-        this._shadeInto(img, canvas)
+        this._shadeInto(img, canvas, coords)
         done(null, canvas)
       }
       catch (err) {
@@ -241,7 +241,7 @@ export class RasterDEMLayer extends TileLayer {
     super._removeTile(key)
   }
 
-  _shadeInto(img: HTMLImageElement, out: HTMLCanvasElement): void {
+  _shadeInto(img: HTMLImageElement, out: HTMLCanvasElement, coords?: Point & { z: number }): void {
     const size = out.width
     const ctx = out.getContext('2d')
     if (!ctx) return
@@ -271,8 +271,18 @@ export class RasterDEMLayer extends TileLayer {
       elev[i] = decode(px[p]!, px[p + 1]!, px[p + 2]!)
     }
 
-    const azimuthDeg = (this.options!.azimuth ?? 335) as number
-    const altitudeDeg = (this.options!.altitude ?? 45) as number
+    // Physical ground metres per DEM pixel so slopes are scale-accurate across
+    // zoom levels and latitudes instead of blowing out into harsh noise.
+    let mpp = 12
+    if (coords) {
+      const z = this._getZoomForUrl ? this._getZoomForUrl(coords.z) : coords.z
+      const n = 2 ** Math.max(0, z)
+      const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * (coords.y + 0.5)) / n)))
+      mpp = Math.max(0.5, (40075016.686 * Math.cos(latRad)) / (size * n))
+    }
+
+    const azimuthDeg = (this.options!.azimuth ?? 315) as number
+    const altitudeDeg = (this.options!.altitude ?? 42) as number
     const exaggeration = (this.options!.exaggeration ?? 0.5) as number
     const az = azimuthDeg * Math.PI / 180
     const al = altitudeDeg * Math.PI / 180
@@ -280,10 +290,11 @@ export class RasterDEMLayer extends TileLayer {
     const ly = -Math.cos(az) * Math.cos(al)
     const lz = Math.sin(al)
 
-    const [ar, ag, ab] = parseCssColor(this.options!.accentColor ?? '#ffffff')
-    const [sr, sg, sb] = parseCssColor(this.options!.shadowColor ?? '#000000')
+    const [ar, ag, ab] = parseCssColor(this.options!.accentColor ?? '#fff9ee')
+    const [sr, sg, sb] = parseCssColor(this.options!.shadowColor ?? '#283652')
     const opacity = (this.options!.opacity ?? 1) as number
-    const halfExag = 0.5 * exaggeration
+    // Horn's 3x3 weighted Sobel kernel uses weight sum 8 across two pixels.
+    const hornScale = (exaggeration * 2.2) / (8 * mpp)
     const alphaScale = 255 * opacity
 
     let out2 = this._scratchOut
@@ -292,8 +303,8 @@ export class RasterDEMLayer extends TileLayer {
       this._scratchOut = out2
     }
     const dpx = out2.data
-    // Edge pixels clamp to the interior (1-pixel seam accepted for now;
-    // neighbour-sampling across tiles is a later enhancement).
+    // Horn's 3x3 weighted gradient suppresses DEM quantization speckles while
+    // preserving crisp alpine ridgelines.
     for (let y = 0; y < size; y++) {
       const ym = (y > 0 ? y - 1 : 0) * size
       const yp = (y < size - 1 ? y + 1 : size - 1) * size
@@ -301,25 +312,31 @@ export class RasterDEMLayer extends TileLayer {
       for (let x = 0; x < size; x++) {
         const xm = x > 0 ? x - 1 : 0
         const xp = x < size - 1 ? x + 1 : size - 1
-        const dzdx = (elev[row + xp]! - elev[row + xm]!) * halfExag
-        const dzdy = (elev[yp + x]! - elev[ym + x]!) * halfExag
+        const dzdx = (
+          (elev[ym + xp]! + 2 * elev[row + xp]! + elev[yp + xp]!)
+          - (elev[ym + xm]! + 2 * elev[row + xm]! + elev[yp + xm]!)
+        ) * hornScale
+        const dzdy = (
+          (elev[yp + xm]! + 2 * elev[yp + x]! + elev[yp + xp]!)
+          - (elev[ym + xm]! + 2 * elev[ym + x]! + elev[ym + xp]!)
+        ) * hornScale
         const invN = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1)
         const dot = Math.max(0, (-dzdx * lx - dzdy * ly + lz) * invN)
         const delta = dot - lz
         const i = (row + x) * 4
         if (delta < 0) {
-          const alpha = -delta * 1.4
+          const alpha = -delta * 1.15
           dpx[i] = sr
           dpx[i + 1] = sg
           dpx[i + 2] = sb
-          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.6 ? alpha : 0.6))
+          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.48 ? alpha : 0.48))
         }
         else {
-          const alpha = delta * 1.4
+          const alpha = delta * 0.9
           dpx[i] = ar
           dpx[i + 1] = ag
           dpx[i + 2] = ab
-          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.4 ? alpha : 0.4))
+          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.36 ? alpha : 0.36))
         }
       }
     }
