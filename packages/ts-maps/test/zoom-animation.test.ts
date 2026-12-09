@@ -82,4 +82,102 @@ describe('animated zoom', () => {
       pump()
     expect(events).toEqual(['zoomstart', 'zoomend'])
   })
+
+  test('retargeting zoomIn mid-flight keeps a single zoomstart/zoomend pair without stutter', () => {
+    const map = makeMap()
+    const events: string[] = []
+    map.on('zoomstart', () => events.push('zoomstart'))
+    map.on('zoomend', () => events.push('zoomend'))
+
+    map.zoomIn()
+    pump()
+    pump()
+    map.zoomIn()
+    pump()
+    map.zoomIn()
+    for (let i = 0; i < 80 && queue.length; i++)
+      pump()
+
+    expect(map.getZoom()).toBeCloseTo(15, 6)
+    expect(events).toEqual(['zoomstart', 'zoomend'])
+  })
+
+  test('easeTo with simultaneous pan and zoom uses zoom-compensated screen trajectory', () => {
+    const map = makeMap()
+    const startCenter = map.getCenter()
+    const endCenter = map.containerPointToLatLng(new Point(700, 100))
+
+    const distances: number[] = []
+    map.on('zoom', () => {
+      // Track apparent screen distance from viewport center to destination.
+      const centerPt = map.getSize().divideBy(2)
+      const destPt = map.project(endCenter).subtract(map.getPixelOrigin())
+      distances.push(destPt.distanceTo(centerPt))
+    })
+
+    map.easeTo({ center: endCenter, zoom: 15, duration: 200 })
+    for (let i = 0; i < 30 && queue.length; i++)
+      pump()
+
+    expect(map.getZoom()).toBeCloseTo(15, 6)
+    expect(map.getCenter().distanceTo(endCenter)).toBeLessThan(1)
+    expect(distances.length).toBeGreaterThan(3)
+    // Screen distance to target decreases monotonically without swooping outward.
+    for (let i = 1; i < distances.length; i++)
+      expect(distances[i]!).toBeLessThanOrEqual(distances[i - 1]! + 0.5)
+    void startCenter
+  })
+
+  test('easeTo with around keeps the screen point pinned while zooming', () => {
+    const map = makeMap()
+    const anchor = new Point(250, 420)
+    const anchorLatLng = map.containerPointToLatLng(anchor)
+
+    let maxDrift = 0
+    map.on('zoom', () => {
+      const exact = map.project(anchorLatLng).subtract(map.getPixelOrigin())
+      maxDrift = Math.max(maxDrift, exact.distanceTo(anchor))
+    })
+
+    map.easeTo({ zoom: 14, around: anchor, duration: 200 })
+    for (let i = 0; i < 30 && queue.length; i++)
+      pump()
+
+    expect(map.getZoom()).toBeCloseTo(14, 6)
+    expect(maxDrift).toBeLessThan(0.5)
+  })
+
+  test('flyTo handles in-place zoom without NaN or singularity', () => {
+    const map = makeMap()
+    const center = map.getCenter()
+    map.flyTo(center, 15, { duration: 160 })
+    for (let i = 0; i < 30 && queue.length; i++)
+      pump()
+
+    expect(Number.isFinite(map.getZoom())).toBe(true)
+    expect(map.getZoom()).toBeCloseTo(15, 6)
+    expect(map.getCenter().distanceTo(center)).toBeLessThan(1)
+  })
+
+  test('animated zoom respects prefers-reduced-motion unless essential', () => {
+    const origMatchMedia = globalThis.matchMedia
+    ;(globalThis as any).matchMedia = () => ({ matches: true })
+    try {
+      const map = makeMap()
+      map.setZoom(13)
+      // Snaps synchronously with no pending animation frames.
+      expect(map.getZoom()).toBeCloseTo(13, 6)
+      expect(map.isEasing()).toBe(false)
+
+      // essential: true still animates.
+      map.setZoom(14, { essential: true })
+      expect(map.isEasing()).toBe(true)
+      for (let i = 0; i < 40 && queue.length; i++)
+        pump()
+      expect(map.getZoom()).toBeCloseTo(14, 6)
+    }
+    finally {
+      globalThis.matchMedia = origMatchMedia
+    }
+  })
 })

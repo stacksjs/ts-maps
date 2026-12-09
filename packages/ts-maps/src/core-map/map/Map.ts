@@ -6,7 +6,7 @@ import * as PointerEvents from '../dom/DomEvent.PointerEvents'
 import * as DomUtil from '../dom/DomUtil'
 import { Evented } from '../core/Events'
 import { Animation } from '../dom/Animation'
-import { easeOutCubic } from '../dom/easing'
+import { easeInOutCubic, easeSmooth } from '../dom/easing'
 import { PosAnimation } from '../dom/PosAnimation'
 import { EPSG3857 } from '../geo/crs/EPSG3857'
 import { LatLng } from '../geo/LatLng'
@@ -346,6 +346,8 @@ export class Map extends Evented {
   declare _animatingZoom?: boolean
   /** Where a script-driven zoom animation is heading, while one runs. */
   declare _zoomAnimTarget?: number
+  declare _zoomAnimActive?: boolean
+  declare _zoomRetargeting?: boolean
   /** The pitch and bearing the pane transforms currently show. */
   declare _appliedPitch?: number
   declare _appliedBearing?: number
@@ -484,7 +486,11 @@ export class Map extends Evented {
     center = this._limitCenter(new LatLng(center), zoom as number, this.options.maxBounds)
     options ??= {}
 
-    this._stop()
+    const willAnimatedZoom = this._loaded && !options.reset && options !== true && this._zoom !== zoom
+    // Keep an active animated zoom alive so `_animateZoomAround` can retarget
+    // seamlessly without firing a spurious `zoomend` + `zoomstart` stutter.
+    if (!willAnimatedZoom || !this._zoomAnimActive)
+      this._stop()
 
     if (this._loaded && !options.reset && options !== true) {
       if (options.animate !== undefined) {
@@ -502,6 +508,8 @@ export class Map extends Evented {
       }
     }
 
+    if (this._zoomAnimActive)
+      this._stop()
     this._resetView(center, zoom as number, options.pan?.noMoveStart)
     return this
   }
@@ -531,6 +539,7 @@ export class Map extends Evented {
     const scale = this.getZoomScale(zoom)
     const viewHalf = this.getSize().divideBy(2)
     const containerPoint = latlng instanceof Point ? latlng : this.latLngToContainerPoint(latlng)
+    const zoomOpts = { around: containerPoint, ...options }
     // Measured on the ground, so the point stays put on a rotated or tilted
     // map too, not only a flat north-up one.
     if (this._bearing || this._pitch) {
@@ -538,11 +547,11 @@ export class Map extends Evented {
       // from the whole-pixel origin, which `getCenter()` does not see.
       const offset = this._groundOffset(containerPoint).multiplyBy(1 - 1 / scale)
       const newCenter = this.layerPointToLatLng(this._getCenterLayerPoint().add(offset))
-      return this.setView(newCenter, zoom, { zoom: options })
+      return this.setView(newCenter, zoom, { zoom: zoomOpts })
     }
     const centerOffset = containerPoint.subtract(viewHalf).multiplyBy(1 - 1 / scale)
     const newCenter = this.containerPointToLatLng(viewHalf.add(centerOffset))
-    return this.setView(newCenter, zoom, { zoom: options })
+    return this.setView(newCenter, zoom, { zoom: zoomOpts })
   }
 
   _getBoundsCenterZoom(bounds: any, options?: any): { center: LatLng, zoom: number } {
@@ -701,11 +710,33 @@ export class Map extends Evented {
     : startBearing
     const targetPitch = typeof options.pitch === 'number' ? this._clampPitch(options.pitch) : startPitch
 
-    const w0 = Math.max(size.x, size.y)
+    const w0 = Math.max(size.x, size.y) || 1
     const w1 = w0 * this.getZoomScale(startZoom, tz)
-    const u1 = to.distanceTo(from) || 1
-    const rho = 1.42
+    const dist = to.distanceTo(from)
+    const rho = typeof options.curve === 'number' && options.curve > 0 ? options.curve : 1.42
     const rho2 = rho * rho
+    const speed = typeof options.speed === 'number' && options.speed > 0 ? options.speed : 1.2
+
+    const bearingChanged = Math.abs(((targetBearing - startBearing + 540) % 360) - 180) > 1e-6
+    const pitchChanged = Math.abs(targetPitch - startPitch) > 1e-6
+    const zoomChanged = Math.abs(tz - startZoom) > 1e-6
+
+    // Pure in-place move (zero ground travel): skip hyperbolic arc singularity
+    // and smoothly ease zoom/bearing/pitch directly.
+    if (dist < 1e-3) {
+      return this.easeTo({
+        center: targetCenter,
+        zoom: tz,
+        bearing: targetBearing,
+        pitch: targetPitch,
+        duration: typeof options.duration === 'number' ? options.duration : undefined,
+        easing: options.easing ?? easeSmooth,
+        noMoveStart: options.noMoveStart,
+        essential: options.essential,
+      })
+    }
+
+    const u1 = dist
 
     function r(i: number): number {
       const s1 = i ? -1 : 1
@@ -726,15 +757,26 @@ export class Map extends Evented {
     function u(s: number): number { return w0 * (cosh(r0) * tanh(r0 + rho * s) - sinh(r0)) / rho2 }
 
     const S = (r(1) - r0) / rho
-    // Duration is in **milliseconds**. Older callers that passed seconds
-    // (e.g. `duration: 0.8`) will animate roughly instantaneously — the
-    // unified animation engine standardises on ms.
-    const duration = options.duration ? options.duration : 1000 * S * 0.8
+    if (!Number.isFinite(S) || S <= 1e-6) {
+      return this.easeTo({
+        center: targetCenter,
+        zoom: tz,
+        bearing: targetBearing,
+        pitch: targetPitch,
+        duration: typeof options.duration === 'number' ? options.duration : undefined,
+        easing: options.easing ?? easeSmooth,
+        noMoveStart: options.noMoveStart,
+        essential: options.essential,
+      })
+    }
+
+    // Duration is in **milliseconds**. Scale from hyperbolic path length `S`
+    // and `speed` (matching van Wijk & Nuij / Mapbox GL JS) with optional cap.
+    let duration = typeof options.duration === 'number' ? options.duration : 1000 * (S / speed)
+    if (typeof options.maxDuration === 'number' && duration > options.maxDuration)
+      duration = options.maxDuration
 
     const anim = this._getCamAnim()
-    const bearingChanged = Math.abs(((targetBearing - startBearing + 540) % 360) - 180) > 1e-6
-    const pitchChanged = Math.abs(targetPitch - startPitch) > 1e-6
-    const zoomChanged = Math.abs(tz - startZoom) > 1e-6
 
     this._moveStart(true, options.noMoveStart)
     if (bearingChanged)
@@ -744,7 +786,7 @@ export class Map extends Evented {
 
     anim.run({
       duration,
-      easing: t => 1 - (1 - t) ** 1.5,
+      easing: options.easing ?? easeInOutCubic,
       onFrame: ({ t }) => {
         const s = t * S
         const center = this.unproject(from.add(to.subtract(from).multiplyBy(u(s) / u1)), startZoom)
@@ -753,7 +795,7 @@ export class Map extends Evented {
           this._bearing = Map._lerpBearing(startBearing, targetBearing, t)
         if (pitchChanged)
           this._pitch = startPitch + (targetPitch - startPitch) * t
-        this._move(center, zoom, { flyTo: true })
+        this._move(center, zoom, { flyTo: true, round: false })
         if (bearingChanged || pitchChanged)
           this._applyCameraTransform()
         if (bearingChanged)
@@ -1223,6 +1265,7 @@ export class Map extends Evented {
     zoom?: number
     bearing?: number
     pitch?: number
+    around?: Point | [number, number]
     duration?: number
     easing?: EasingFunction
     padding?: any
@@ -1239,16 +1282,27 @@ export class Map extends Evented {
     const startBearing = this._bearing
     const startPitch = this._pitch
 
-    const endCenter = options.center !== undefined ? new LatLng(options.center) : startCenter
     const endZoom = options.zoom !== undefined ? this._limitZoom(options.zoom) : startZoom
     const endBearing = typeof options.bearing === 'number'
       ? ((options.bearing % 360) + 360) % 360
       : startBearing
     const endPitch = typeof options.pitch === 'number' ? this._clampPitch(options.pitch) : startPitch
 
+    // When `around` is given without an explicit `center`, keep the world
+    // position under `around` pinned throughout the zoom transition.
+    const aroundPt = options.around !== undefined ? new Point(options.around) : null
+    const aroundLatLng = aroundPt ? this.containerPointToLatLng(aroundPt) : null
+    const aroundGroundOffset = aroundPt ? this._groundOffset(aroundPt) : null
+
+    const endCenter = options.center !== undefined
+      ? new LatLng(options.center)
+      : aroundLatLng && aroundGroundOffset && Math.abs(endZoom - startZoom) > 1e-9
+        ? this.unproject(this.project(aroundLatLng, endZoom).subtract(aroundGroundOffset), endZoom)
+        : startCenter
+
     // A reader who asked for less motion gets the view without the journey,
     // unless the animation is the point (`essential`, as Mapbox has it).
-    const duration = prefersReducedMotion() && !(options as { essential?: boolean }).essential ? 0 : options.duration ?? 300
+    const duration = prefersReducedMotion() && !options.essential ? 0 : options.duration ?? 300
 
     const centerChanged = !startCenter.equals(endCenter)
     const zoomChanged = Math.abs(endZoom - startZoom) > 1e-9
@@ -1265,10 +1319,12 @@ export class Map extends Evented {
     }
 
     // Project both centers to **start-zoom** world pixels so the lerp stays
-    // consistent even as zoom changes mid-animation. Unproject each frame
-    // at the interpolated zoom so marker positions track correctly.
+    // consistent even as zoom changes mid-animation.
     const fromPx = this.project(startCenter, startZoom)
     const toPx = this.project(endCenter, startZoom)
+    // Scale-compensated weight keeps screen-space pan velocity constant while
+    // zoom changes exponentially (`2^z`), eliminating swooping/acceleration.
+    const zoomScaleDenom = zoomChanged ? 1 - 2 ** (startZoom - endZoom) : 0
 
     // Zero-duration: snap instantly but still drive the engine so we fire
     // events in the right order.
@@ -1308,16 +1364,25 @@ export class Map extends Evented {
 
     anim.run({
       duration,
-      easing: options.easing,
+      easing: options.easing ?? easeSmooth,
       onFrame: ({ t }) => {
         const lerpZoom = startZoom + (endZoom - startZoom) * t
-        const px = fromPx.add(toPx.subtract(fromPx).multiplyBy(t))
-        const center = this.unproject(px, startZoom)
         if (bearingChanged)
           this._bearing = Map._lerpBearing(startBearing, endBearing, t)
         if (pitchChanged)
           this._pitch = startPitch + (endPitch - startPitch) * t
-        this._move(center, lerpZoom, { easeTo: true })
+        let center: LatLng
+        if (aroundLatLng && aroundPt && options.center === undefined) {
+          center = this.unproject(this.project(aroundLatLng, lerpZoom).subtract(this._groundOffset(aroundPt)), lerpZoom)
+        }
+        else {
+          const centerT = zoomChanged && Math.abs(zoomScaleDenom) > 1e-6
+            ? (1 - 2 ** (startZoom - lerpZoom)) / zoomScaleDenom
+            : t
+          const px = fromPx.add(toPx.subtract(fromPx).multiplyBy(centerT))
+          center = this.unproject(px, startZoom)
+        }
+        this._move(center, lerpZoom, { easeTo: true, round: false, zoomAnim: zoomChanged })
         if (bearingChanged || pitchChanged)
           this._applyCameraTransform()
         if (bearingChanged)
@@ -1846,9 +1911,10 @@ export class Map extends Evented {
 
   _stop(): this {
     if (this._flyToFrame !== undefined)
-    cancelAnimationFrame(this._flyToFrame)
+      cancelAnimationFrame(this._flyToFrame)
     this._panAnim?.stop()
     this._camAnim?.stop()
+    ;(this as any).scrollWheelZoom?.cancel?.()
     return this
   }
 
@@ -2470,14 +2536,15 @@ export class Map extends Evented {
 
   _tryAnimatedZoom(center: any, zoom: number, options?: any): boolean {
     if (this._animatingZoom)
-    return true
+      return true
 
     options ??= {}
 
     if (
-    !this._zoomAnimated
-    || options.animate === false
-    || Math.abs(zoom - this._zoom) > (this.options.zoomAnimationThreshold as number)
+      !this._zoomAnimated
+      || options.animate === false
+      || (prefersReducedMotion() && !options.essential)
+      || Math.abs(zoom - this._zoom) > (this.options.zoomAnimationThreshold as number)
     ) {
       return false
     }
@@ -2486,11 +2553,14 @@ export class Map extends Evented {
     const offset = this._getCenterOffset(center)._divideBy(1 - 1 / scale)
 
     if (options.animate !== true && !this.getSize().contains(offset))
-    return false
+      return false
 
     this._animateZoomAround(new LatLng(center), zoom, {
       duration: options.duration,
       noMoveStart: options.noMoveStart,
+      easing: options.easing,
+      around: options.around,
+      essential: options.essential,
     })
     return true
   }
@@ -2515,9 +2585,41 @@ export class Map extends Evented {
    * `(C0 + d)·s = C1 + d`. Interpolating the zoom and re-deriving the centre
    * from that point each frame keeps it pinned — a straight lerp of the centre
    * lets it swim, which is what makes a double-click zoom feel like it missed.
+   *
+   * Calling `_animateZoomAround` while another animated zoom is already in
+   * flight retargets smoothly in place without firing a premature `zoomend` /
+   * `zoomstart` pair, so rapid `+`/`-` clicks or double-clicks glide seamlessly
+   * into the combined target.
    */
-  _animateZoomAround(center: LatLng, zoom: number, options?: { duration?: number, noMoveStart?: boolean, easing?: EasingFunction }): void {
-    this._stop()
+  _animateZoomAround(
+    center: LatLng,
+    zoom: number,
+    options?: {
+      duration?: number
+      noMoveStart?: boolean
+      easing?: EasingFunction
+      around?: Point
+      essential?: boolean
+    },
+  ): void {
+    const retargeting = !!this._zoomAnimActive && !!this._camAnim?.isRunning()
+
+    if (prefersReducedMotion() && !options?.essential) {
+      this._stop()
+      this._moveStart(true, options?.noMoveStart ?? false)
+      this._move(center, zoom)
+      this._moveEnd(true)
+      return
+    }
+
+    if (retargeting) {
+      this._zoomRetargeting = true
+      this._camAnim?.stop()
+      this._zoomRetargeting = false
+    }
+    else {
+      this._stop()
+    }
 
     const startZoom = this._zoom
     const startCenter = this.getCenter()
@@ -2525,15 +2627,20 @@ export class Map extends Evented {
     const from = this.project(startCenter, startZoom)
     const to = this.project(center, zoom)
 
-    // Where the still point sits, as an offset from the view centre. A zoom
-    // with no scale change is a pan and has no still point at all.
+    // When an explicit screen `around` point is supplied (double-click,
+    // pinch spring-back, setZoomAround), anchor directly on the ground so the
+    // point stays pinned even under bearing or pitch.
+    const aroundPt = options?.around
+    const aroundLatLng = aroundPt ? this.containerPointToLatLng(aroundPt) : null
+
+    // Otherwise solve for the fixed point from (C0, z0) -> (C1, z1).
     let pivot: Point | null = null
     let pivotLatLng: LatLng | null = null
-    if (Math.abs(scale - 1) > 1e-6) {
+    if (!aroundLatLng && Math.abs(scale - 1) > 1e-6) {
       pivot = to.subtract(from.multiplyBy(scale)).divideBy(scale - 1)
       // A still point far off screen means a zoom that is mostly a pan; the
       // pinned-point maths is exact there too, but the path it implies swings
-      // wide. Fall back to a plain interpolation.
+      // wide. Fall back to zoom-compensated interpolation.
       const size = this.getSize()
       if (Math.abs(pivot.x) > size.x * 2 || Math.abs(pivot.y) > size.y * 2)
         pivot = null
@@ -2542,25 +2649,40 @@ export class Map extends Evented {
     }
     const fromCenterPx = from
     const toCenterPx = this.project(center, startZoom)
+    const zoomScaleDenom = 1 - 2 ** (startZoom - zoom)
 
     const frameCenter = (z: number, t: number): LatLng => {
+      if (aroundLatLng && aroundPt)
+        return this.unproject(this.project(aroundLatLng, z).subtract(this._groundOffset(aroundPt)), z)
       if (pivot && pivotLatLng)
         return this.unproject(this.project(pivotLatLng, z).subtract(pivot), z)
-      return this.unproject(fromCenterPx.add(toCenterPx.subtract(fromCenterPx).multiplyBy(t)), startZoom)
+      const centerT = Math.abs(zoomScaleDenom) > 1e-6 ? (1 - 2 ** (startZoom - z)) / zoomScaleDenom : t
+      return this.unproject(fromCenterPx.add(toCenterPx.subtract(fromCenterPx).multiplyBy(centerT)), startZoom)
     }
 
+    // Scale duration gently with zoom distance when not explicitly configured:
+    // small nudges feel snappy (~240ms), 1 level is 320ms, big jumps glide (~480ms).
+    const delta = Math.abs(zoom - startZoom)
+    const adaptiveDuration = Math.round(Math.min(480, Math.max(240, 210 + delta * 110)))
+    const duration = options?.duration ?? (this.options.zoomAnimationDuration as number | undefined) ?? adaptiveDuration
+
     this._zoomAnimTarget = zoom
-    this._moveStart(true, options?.noMoveStart ?? false)
+    this._zoomAnimActive = true
+    if (!retargeting)
+      this._moveStart(true, options?.noMoveStart ?? false)
 
     this._getCamAnim().run({
-      duration: options?.duration ?? (this.options.zoomAnimationDuration as number | undefined) ?? 320,
-      easing: options?.easing ?? easeOutCubic,
+      duration,
+      easing: options?.easing ?? easeSmooth,
       onFrame: ({ t }) => {
         const z = startZoom + (zoom - startZoom) * t
-        this._move(frameCenter(z, t), z, { round: false })
+        this._move(frameCenter(z, t), z, { round: false, zoomAnim: true })
       },
       onEnd: (completed) => {
+        if (this._zoomRetargeting)
+          return
         this._zoomAnimTarget = undefined
+        this._zoomAnimActive = false
         if (completed)
           this._move(center, zoom)
         this._moveEnd(true)
@@ -4887,7 +5009,7 @@ Map.setDefaultOptions( {
   maxBounds: undefined,
   renderer: undefined,
   zoomAnimation: true,
-  zoomAnimationThreshold: 4,
+  zoomAnimationThreshold: 8,
   fadeAnimation: true,
   markerZoomAnimation: true,
   transform3DLimit: 8388608,
