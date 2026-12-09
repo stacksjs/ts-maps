@@ -200,8 +200,10 @@ export const HYSTERESIS = 3
 const SPRITE_CACHE_LIMIT = 1500
 
 export class LabelPlacer {
-  /** Milliseconds for a label to fade fully in or out. */
+  /** Milliseconds for a label to fade fully in. */
   fadeDuration: number
+  /** Milliseconds for a displaced label to fade out (faster than fade-in to prevent text overlap). */
+  fadeOutDuration: number
   _states: Map<string, FadeState>
   _sprites: Map<string, Sprite | null>
   _spriteRatio: number
@@ -220,8 +222,9 @@ export class LabelPlacer {
   _named: Map<string, Vec[]>
   _lineScreen: Vec[]
 
-  constructor(options?: { fadeDuration?: number }) {
+  constructor(options?: { fadeDuration?: number, fadeOutDuration?: number }) {
     this.fadeDuration = options?.fadeDuration ?? 200
+    this.fadeOutDuration = options?.fadeOutDuration ?? Math.round(this.fadeDuration * 0.65)
     this._states = new Map()
     this._sprites = new Map()
     this._spriteRatio = 0
@@ -307,7 +310,9 @@ export class LabelPlacer {
     const gap = now - this._lastTime
     const elapsed = this._lastTime && gap >= 0 && gap < 100 ? gap : 16
     this._lastTime = now
-    const step = this.fadeDuration > 0 ? elapsed / this.fadeDuration : 1
+    const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const stepIn = reducedMotion || this.fadeDuration <= 0 ? 1 : elapsed / this.fadeDuration
+    const stepOut = reducedMotion || this.fadeOutDuration <= 0 ? 1 : elapsed / this.fadeOutDuration
 
     // --- Project everything that could be on screen ------------------------
     const live = this._live
@@ -440,7 +445,7 @@ export class LabelPlacer {
       if (!this._states.has(label.key))
         this._states.set(label.key, state)
       state.placed = placed
-      state.opacity = placed ? Math.min(1, state.opacity + step) : Math.max(0, state.opacity - step)
+      state.opacity = placed ? Math.min(1, state.opacity + stepIn) : Math.max(0, state.opacity - stepOut)
       if (placed ? state.opacity < 1 : state.opacity > 0)
         fading = true
       if (state.opacity > 0)
@@ -462,7 +467,9 @@ export class LabelPlacer {
     // so if a fading label and its replacement overlap, the winner is on top.
     for (let i = shown.length - 1; i >= 0; i--) {
       const item = shown[i]!
-      ctx.globalAlpha = item.state.opacity
+      const o = item.state.opacity
+      // Smoothstep optical curve: gentle start and settle instead of harsh linear alpha.
+      ctx.globalAlpha = o >= 1 ? 1 : o * o * (3 - 2 * o)
       if (item.label.kind === 'point')
         this._drawPoint(ctx, item.label, item.x, item.y, ratio, options.snap !== false)
       else if (item.glyphs)

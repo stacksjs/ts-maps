@@ -131,6 +131,23 @@ describe('LabelPlacer', () => {
     expect(state.placed).toBe(false)
     expect(state.opacity).toBeGreaterThan(0)
     expect(state.opacity).toBeLessThan(1)
+    // Losing labels fade out faster than incoming labels fade in to avoid double-text muddiness.
+    const cityOpacity = placer._states.get('city')!.opacity
+    expect(1 - state.opacity).toBeGreaterThan(cityOpacity)
+  })
+
+  test('prefers-reduced-motion swaps labels instantly without fading', () => {
+    const origMatchMedia = globalThis.matchMedia
+    ;(globalThis as any).matchMedia = () => ({ matches: true })
+    try {
+      const placer = new LabelPlacer({ fadeDuration: 200 })
+      const fading = frame(placer, [point('instant', 400, 300)], 1000)
+      expect(fading).toBe(false)
+      expect(placer._states.get('instant')!.opacity).toBe(1)
+    }
+    finally {
+      globalThis.matchMedia = origMatchMedia
+    }
   })
 
   test('the same label from two tiles is placed once', () => {
