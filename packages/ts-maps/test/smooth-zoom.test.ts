@@ -108,15 +108,25 @@ describe('slow scroll-wheel zoom', () => {
     // Move pointer far away and continue zooming: the new point must now stay pinned.
     const secondLatLng = map.containerPointToLatLng(second)
     wheel(map, second, -60)
+    // How far a wheel notch zooms depends on the platform (`getWheelPxFactor`),
+    // so on some the gesture ends on a whole zoom, where the pixel origin is
+    // rounded so raster tiles draw one to one. That last frame may move by
+    // up to half a pixel each way; every frame on the way must hold exactly.
     let worstSecond = 0
+    let worstOnWhole = 0
     map.on('zoom', () => {
       const exact = map.project(secondLatLng).subtract(map.getPixelOrigin())
-      worstSecond = Math.max(worstSecond, exact.distanceTo(second))
+      const off = exact.distanceTo(second)
+      if (Number.isInteger(map.getZoom()))
+        worstOnWhole = Math.max(worstOnWhole, off)
+      else
+        worstSecond = Math.max(worstSecond, off)
     })
     for (let i = 0; i < 60 && queue.length; i++)
       pump()
 
     expect(worstSecond).toBeLessThan(0.05)
+    expect(worstOnWhole).toBeLessThanOrEqual(Math.SQRT1_2)
   })
 
   test('scrollWheelZoom: "center" keeps map center fixed while zooming', () => {
