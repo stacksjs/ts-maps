@@ -168,6 +168,22 @@ describe('slow scroll-wheel zoom', () => {
     expect(zoomStarts).toBe(0)
     expect(map.getZoom()).toBe(10)
   })
+
+  test('reverses direction immediately without momentum lag when wheel reverses mid-glide', () => {
+    const map = makeMap()
+    const pt = new Point(400, 300)
+
+    // Scroll strongly inward to build queued target ahead of current zoom.
+    wheel(map, pt, -180)
+    pump()
+    const peakZoom = map.getZoom()
+    expect(peakZoom).toBeGreaterThan(10)
+
+    // Immediately flick wheel outward: the very next frame must zoom OUT, not keep gliding IN.
+    wheel(map, pt, 60)
+    pump()
+    expect(map.getZoom()).toBeLessThan(peakZoom)
+  })
 })
 
 describe('label projection', () => {

@@ -165,7 +165,14 @@ export class ScrollWheelZoomHandler extends Handler {
     }
 
     this._lastWheelTime = now
-    this._targetZoom = map._limitZoom((this._targetZoom as number) + step)
+    const liveZoom = map.getZoom()
+    const remaining = (this._targetZoom as number) - liveZoom
+    // When the user reverses wheel direction mid-glide, drop leftover momentum
+    // from the old direction so the camera reverses immediately on frame 1.
+    const nextBase = Math.abs(remaining) > 1e-6 && Math.sign(step) !== Math.sign(remaining)
+      ? liveZoom
+      : (this._targetZoom as number)
+    this._targetZoom = map._limitZoom(nextBase + step)
 
     // A pinch (or reduced-motion user) applies directly without laggy easing.
     if (pinch || prefersReducedMotion()) {
