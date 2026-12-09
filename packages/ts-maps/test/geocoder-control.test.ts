@@ -240,4 +240,39 @@ describe('GeocoderControl and its provider', () => {
     type(geocoder, 'venice')
     expect(provider.calls.length).toBe(1)
   })
+
+  test('clicking outside on the map dismisses the dropdown without clearing input value', async () => {
+    const provider = new FakeProvider()
+    const map = makeMap()
+    const geocoder: any = control.geocoder({ provider, debounce: 0 }).addTo(map)
+
+    type(geocoder, 'venice')
+    provider.calls[0].resolve([result('Venice Beach', 33.985, -118.469)])
+    await Promise.resolve()
+    expect(geocoder._container.classList.contains('tsmap-control-geocoder-open')).toBe(true)
+
+    map.getContainer().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(geocoder._container.classList.contains('tsmap-control-geocoder-open')).toBe(false)
+    expect(geocoder._input.getAttribute('aria-expanded')).toBe('false')
+    expect(geocoder._input.value).toBe('venice')
+  })
+
+  test('selecting a bbox result flies smoothly when zoomAnimation is enabled', async () => {
+    const container = document.createElement('div')
+    Object.defineProperty(container, 'clientWidth', { value: 800, configurable: true })
+    Object.defineProperty(container, 'clientHeight', { value: 600, configurable: true })
+    document.body.appendChild(container)
+    const map = new Map(container, { center: [0, 0], zoom: 5, zoomAnimation: true })
+    const provider = new FakeProvider()
+    const geocoder: any = control.geocoder({ provider, debounce: 0, marker: false }).addTo(map)
+
+    type(geocoder, 'venice')
+    provider.calls[0].resolve([result('Venice Beach', 33.985, -118.469, [-118.5, 33.96, -118.44, 34.01])])
+    await Promise.resolve()
+    key(geocoder, 'Enter')
+
+    expect(map.isEasing()).toBe(true)
+    map.remove()
+    container.remove()
+  })
 })

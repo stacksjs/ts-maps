@@ -137,12 +137,37 @@ export class IndoorMap extends Control {
     container.style.display = 'none'
     this._list = container
     DomEvent.disableClickPropagation(container)
+    DomEvent.disableScrollPropagation(container)
     container.addEventListener('click', (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('[data-level]')
       if (button)
         this.setLevel(Number(button.dataset.level))
     })
-    map.on('moveend zoomend', this._draw, this)
+    container.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (!this.venue || this.venue.levels.length < 2)
+        return
+      const ordered = [...this.venue.levels].reverse()
+      const currentIdx = ordered.findIndex(l => l.ordinal === this.level)
+      let nextIdx = -1
+      if (e.key === 'ArrowUp')
+        nextIdx = currentIdx > 0 ? currentIdx - 1 : 0
+      else if (e.key === 'ArrowDown')
+        nextIdx = currentIdx >= 0 && currentIdx < ordered.length - 1 ? currentIdx + 1 : ordered.length - 1
+      else if (e.key === 'Home')
+        nextIdx = 0
+      else if (e.key === 'End')
+        nextIdx = ordered.length - 1
+      else
+        return
+      e.preventDefault()
+      e.stopPropagation()
+      const target = ordered[nextIdx]
+      if (!target)
+        return
+      this.setLevel(target.ordinal)
+      container.querySelector<HTMLElement>(`[data-level="${target.ordinal}"]`)?.focus()
+    })
+    map.on('zoom moveend zoomend', this._draw, this)
     // Added after the map's style, so a style set later does not drop it:
     // the plan is drawn again whenever the style changes.
     map.on('styledata', this._ensureLayers, this)
@@ -153,7 +178,7 @@ export class IndoorMap extends Control {
   onRemove(map: any): void {
     clearGround(map, this, null)
     this._visible = false
-    map.off('moveend zoomend', this._draw, this)
+    map.off('zoom moveend zoomend', this._draw, this)
     map.off('styledata', this._ensureLayers, this)
     for (const id of ['ts-maps-indoor-labels', 'ts-maps-indoor-openings', 'ts-maps-indoor-walls', 'ts-maps-indoor-units']) {
       if (map.getStyleLayer?.(id))

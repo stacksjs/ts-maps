@@ -89,6 +89,7 @@ export class GeocoderControl extends Control {
   declare _credit?: string
   declare _marker?: Marker
   declare _expanded?: boolean
+  declare _onOutsidePointer?: (e: Event) => void
 
   onAdd(_map: any): HTMLElement {
     const options = this.options as GeocoderControlOptions
@@ -134,11 +135,28 @@ export class GeocoderControl extends Control {
     DomEvent.on(input, 'input', this._onInput, this)
     DomEvent.on(input, 'keydown', this._onKeyDown, this)
 
+    this._onOutsidePointer = (e: Event) => {
+      const target = e.target as Node | null
+      if (target && container.contains(target))
+        return
+      if (this._container?.classList.contains(`${CLASS}-open`)) {
+        this._container.classList.remove(`${CLASS}-open`)
+        this._input?.setAttribute('aria-expanded', 'false')
+        this._input?.removeAttribute('aria-activedescendant')
+        this._list?.replaceChildren()
+      }
+    }
+    _map?.getContainer?.()?.addEventListener('pointerdown', this._onOutsidePointer)
+
     this._setExpanded(!options.collapsed)
     return container
   }
 
   onRemove(map: any): void {
+    if (this._onOutsidePointer) {
+      map.getContainer?.()?.removeEventListener('pointerdown', this._onOutsidePointer)
+      this._onOutsidePointer = undefined
+    }
     dropProviderCredit(map, this._credit)
     this._credit = undefined
     for (const stop of this._stops?.splice(0) ?? [])
@@ -358,14 +376,17 @@ export class GeocoderControl extends Control {
 
     if (result.bbox) {
       const [west, south, east, north] = result.bbox
-      map.fitBounds([[south, west], [north, east]])
+      if (options.flyTo !== false && map.options?.zoomAnimation !== false && typeof map.flyToBounds === 'function')
+        map.flyToBounds([[south, west], [north, east]], { padding: [48, 48], maxZoom: options.zoom ?? 16, maxDuration: 1200 })
+      else
+        map.fitBounds([[south, west], [north, east]], { padding: [48, 48], animate: false })
     }
     else {
       const zoom = options.zoom ?? 14
-      if (options.flyTo !== false && typeof map.flyTo === 'function')
-        map.flyTo(center, zoom)
+      if (options.flyTo !== false && map.options?.zoomAnimation !== false && typeof map.flyTo === 'function')
+        map.flyTo(center, zoom, { maxDuration: 1200 })
       else
-        map.setView(center, zoom)
+        map.setView(center, zoom, { animate: false })
     }
 
     if (options.marker !== false) {

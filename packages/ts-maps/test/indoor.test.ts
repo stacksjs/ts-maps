@@ -196,4 +196,23 @@ describe('IndoorMap', () => {
     search.select(gate!)
     expect(indoor.level).toBe(1)
   })
+
+  test('supports ArrowUp/ArrowDown keyboard floor switching and live zoom visibility updates', async () => {
+    const map = makeMap(15)
+    const indoor = await new IndoorMap({ venue: FILES }).addTo(map).ready()
+    expect(indoor.visible).toBe(false)
+
+    // Live zoom crossing minZoom reveals the picker immediately on `zoom` (without waiting for moveend).
+    map._move(map.getCenter(), 16.5, { round: false, zoomAnim: true })
+    expect(indoor.visible).toBe(true)
+    const picker = map.getContainer().querySelector('.tsmap-indoor-control') as HTMLElement
+    expect(picker.style.display).toBe('')
+
+    // ArrowUp moves from level 0 -> level 1; ArrowDown moves back to level 0.
+    expect(indoor.level).toBe(0)
+    picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    expect(indoor.level).toBe(1)
+    picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    expect(indoor.level).toBe(0)
+  })
 })
