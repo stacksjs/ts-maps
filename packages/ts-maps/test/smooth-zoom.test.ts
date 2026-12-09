@@ -95,6 +95,69 @@ describe('slow scroll-wheel zoom', () => {
     expect(map.getZoom()).toBeGreaterThan(10.1)
     expect(worst).toBeLessThan(0.01)
   })
+
+  test('re-anchors smoothly when the cursor moves to a new spot mid-zoom', () => {
+    const map = makeMap()
+    const first = new Point(200, 150)
+    const second = new Point(620, 440)
+
+    wheel(map, first, -60)
+    pump()
+    pump()
+
+    // Move pointer far away and continue zooming: the new point must now stay pinned.
+    const secondLatLng = map.containerPointToLatLng(second)
+    wheel(map, second, -60)
+    let worstSecond = 0
+    map.on('zoom', () => {
+      const exact = map.project(secondLatLng).subtract(map.getPixelOrigin())
+      worstSecond = Math.max(worstSecond, exact.distanceTo(second))
+    })
+    for (let i = 0; i < 60 && queue.length; i++)
+      pump()
+
+    expect(worstSecond).toBeLessThan(0.05)
+  })
+
+  test('scrollWheelZoom: "center" keeps map center fixed while zooming', () => {
+    const map = makeMap({ scrollWheelZoom: 'center' })
+    const startCenter = map.getCenter()
+
+    wheel(map, new Point(120, 90), -60)
+    for (let i = 0; i < 60 && queue.length; i++)
+      pump()
+
+    expect(map.getZoom()).toBeGreaterThan(10.2)
+    expect(map.getCenter().distanceTo(startCenter)).toBeLessThan(1)
+  })
+
+  test('cancels cleanly when map._stop() interrupts an in-flight wheel zoom', () => {
+    const map = makeMap()
+    const events: string[] = []
+    map.on('zoomstart', () => events.push('zoomstart'))
+    map.on('zoomend', () => events.push('zoomend'))
+
+    wheel(map, new Point(400, 300), -120)
+    pump()
+    const midZoom = map.getZoom()
+    map._stop()
+    // Further rAF ticks must not keep pushing the zoom.
+    pump()
+    pump()
+    expect(map.getZoom()).toBeCloseTo(midZoom, 6)
+    expect(events).toEqual(['zoomstart', 'zoomend'])
+  })
+
+  test('skips no-op wheel events when already at maxZoom or minZoom', () => {
+    const map = makeMap({ maxZoom: 10 })
+    let zoomStarts = 0
+    map.on('zoomstart', () => { zoomStarts++ })
+
+    wheel(map, new Point(400, 300), -60)
+    pump()
+    expect(zoomStarts).toBe(0)
+    expect(map.getZoom()).toBe(10)
+  })
 })
 
 describe('label projection', () => {
