@@ -889,10 +889,10 @@ export class Map extends Evented {
             this._pitch = basePitch
           }
         }
-        // Once past the apex and descending toward the destination, pre-warm
-        // the destination tiles while still airborne so they are decoded and
-        // painted before touchdown.
-        if (shouldPrewarm && !prewarmed && t >= 0.56) {
+        // Once past the apex and descending within ~2.5 zooms of the destination,
+        // pre-warm the destination tiles while still airborne so they are decoded
+        // and painted before touchdown (without requesting z16 tiles while still at z4).
+        if (shouldPrewarm && !prewarmed && t >= 0.56 && Math.abs(tz - zoom) <= 2.5) {
           prewarmed = true
           this.fire('zoomtarget', { center: targetCenter, zoom: tz, force: true })
         }
@@ -3306,8 +3306,11 @@ export class Map extends Evented {
         return
       done = true
       this.off('movestart zoomstart', remove)
-      for (const copy of copies)
+      for (const copy of copies) {
+        copy.width = 0
+        copy.height = 0
         copy.remove()
+      }
     }
     this.on('movestart zoomstart', remove)
     // Two frames, so the map has repainted under the copies before they go.

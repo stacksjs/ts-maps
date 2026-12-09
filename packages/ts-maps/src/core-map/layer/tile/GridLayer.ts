@@ -596,15 +596,18 @@ export class GridLayer extends Layer {
    * the view's zoom — but only those the turned view actually touches, rather
    * than the whole box around it.
    */
-  _coveringTiles(center: any): Array<Point & { z: number }> {
+  _coveringTiles(center: any, zoomOverride?: number): Array<Point & { z: number }> {
     const map = this._map
     const tileZoom = this._tileZoom as number
-    const mapZoom = map.getZoom()
+    const mapZoom = zoomOverride ?? map.getZoom()
     const size = map.getSize()
     const T = this.getTileSize().x
     const options = this.options!
     const floor = Math.max(0, options.minNativeZoom ?? options.minZoom ?? 0)
-    const minZ = Math.max(floor, Math.min(tileZoom, tileZoom - (options.detailLevels ?? 5)))
+    // Never start the quadtree walk finer than `mapZoom + 1`: if a caller
+    // passes a high `tileZoom` while `mapZoom` is still low, clamping `minZ`
+    // guarantees the outer loop stays tiny instead of iterating millions of cells.
+    const minZ = Math.max(floor, Math.min(tileZoom, Math.floor(mapZoom), tileZoom - (options.detailLevels ?? 5)))
 
     // The ground the view sees, in pixels at the map's zoom, relative to the
     // centre. A screen rectangle seen through a perspective camera lands on
@@ -686,9 +689,23 @@ export class GridLayer extends Layer {
       maxY = Math.max(maxY, p.y)
     }
     const k = map.getZoomScale(mapZoom, minZ) * T
-    for (let y = Math.floor((centerPx.y + minY) / k); y <= Math.floor((centerPx.y + maxY) / k); y++) {
-      for (let x = Math.floor((centerPx.x + minX) / k); x <= Math.floor((centerPx.x + maxX) / k); x++)
-      visit(x, y, minZ)
+    const y0 = Math.floor((centerPx.y + minY) / k)
+    const y1 = Math.floor((centerPx.y + maxY) / k)
+    const x0 = Math.floor((centerPx.x + minX) / k)
+    const x1 = Math.floor((centerPx.x + maxX) / k)
+    // Hard safety cap on coarse grid cells walked per frame so extreme pitch
+    // or zoom mismatches can never spin the main thread or allocate millions of points.
+    const maxSpan = 64
+    const cy0 = Math.max(y0, Math.floor(centerPx.y / k) - maxSpan)
+    const cy1 = Math.min(y1, Math.floor(centerPx.y / k) + maxSpan)
+    const cx0 = Math.max(x0, Math.floor(centerPx.x / k) - maxSpan)
+    const cx1 = Math.min(x1, Math.floor(centerPx.x / k) + maxSpan)
+    outer: for (let y = cy0; y <= cy1; y++) {
+      for (let x = cx0; x <= cx1; x++) {
+        if (out.length >= limit)
+          break outer
+        visit(x, y, minZ)
+      }
     }
 
     // Nearest the centre first, finest first: what the eye lands on loads
@@ -838,7 +855,7 @@ export class GridLayer extends Layer {
     }
 
     if ((map._bearing || map._pitch) && map._groundOffset && !map._globeActive?.()) {
-      this._updateCovering(center)
+      this._updateCovering(center, zoomOverride)
       return
     }
 
@@ -874,8 +891,8 @@ export class GridLayer extends Layer {
   }
 
   /** `_update` for a rotated or tilted view: see `_coveringTiles`. */
-  _updateCovering(center: any): void {
-    const covering = this._coveringTiles(center)
+  _updateCovering(center: any, zoomOverride?: number): void {
+    const covering = this._coveringTiles(center, zoomOverride)
     for (const tile of Object.values(this._tiles))
     tile.current = false
 

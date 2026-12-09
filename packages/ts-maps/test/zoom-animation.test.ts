@@ -473,4 +473,27 @@ describe('animated zoom', () => {
     expect(zoomTargets[0]!.zoom).toBeCloseTo(15.4, 2)
     expect(zoomTargets[0]!.force).toBe(true)
   })
+
+  test('GridLayer._coveringTiles stays bounded and fast even on mismatched low mapZoom vs high tileZoom at steep pitch', () => {
+    const map = makeMap()
+    map.setView([48.856, 2.343], 6.2, { animate: false })
+    map.setPitch(62)
+    map.setBearing(24)
+
+    const layer = new GridLayer({ tileSize: 512 } as any).addTo(map)
+    // Simulate a high destination tileZoom while live mapZoom is still zoomed far out.
+    layer._tileZoom = 16
+    layer._resetGrid()
+
+    const t0 = performance.now()
+    const covering = layer._coveringTiles(map.getCenter())
+    const elapsed = performance.now() - t0
+    expect(covering.length).toBeLessThanOrEqual(96)
+    expect(elapsed).toBeLessThan(100)
+
+    // With zoomOverride matching tileZoom, covering also returns cleanly bounded tiles.
+    const prewarmed = layer._coveringTiles(map.getCenter(), 16)
+    expect(prewarmed.length).toBeGreaterThan(0)
+    expect(prewarmed.length).toBeLessThanOrEqual(96)
+  })
 })
