@@ -104,29 +104,37 @@ export class Animation extends Evented {
     if (!this._running)
       return
 
+    const runOpts = this._opts
+
     // First tick: snapshot the base time, fire `start` callbacks.
     if (this._pendingStart) {
       this._pendingStart = false
       this._startTime = timestamp
       this._lastTime = timestamp
-      this._opts?.onStart?.()
+      runOpts?.onStart?.()
+      if (!this._running || this._opts !== runOpts)
+        return
       this.fire('start')
+      if (!this._running || this._opts !== runOpts)
+        return
 
       // Zero-duration animations snap to t=1 on the very first frame.
       if (this._duration <= 0) {
         this._emitFrame(1, 1, 0)
-        this._finish(true)
+        if (this._running && this._opts === runOpts)
+          this._finish(true)
         return
       }
     }
 
-    const elapsed = timestamp - this._startTime
-    const dt = (timestamp - this._lastTime) / 1000
+    const elapsed = Math.max(0, timestamp - this._startTime)
+    const dt = Math.max(0, (timestamp - this._lastTime) / 1000)
     this._lastTime = timestamp
 
     if (elapsed >= this._duration) {
       this._emitFrame(1, 1, dt)
-      this._finish(true)
+      if (this._running && this._opts === runOpts)
+        this._finish(true)
       return
     }
 
@@ -134,7 +142,7 @@ export class Animation extends Evented {
     const t = this._easing(progress)
     this._emitFrame(progress, t, dt)
 
-    if (this._running)
+    if (this._running && this._opts === runOpts)
       this._animId = requestAnimationFrame(this._boundTick)
   }
 

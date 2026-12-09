@@ -2,6 +2,12 @@ import type { Point } from '../geometry/Point'
 import * as DomUtil from './DomUtil'
 import { Evented } from '../core/Events'
 
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
 export class PosAnimation extends Evented {
   declare _el?: HTMLElement
   declare _inProgress?: boolean
@@ -10,7 +16,9 @@ export class PosAnimation extends Evented {
   declare _startPos?: Point
   declare _offset?: Point
   declare _startTime?: number
+  declare _lastTime?: number
   declare _animId?: number
+  private _boundAnimate = (timestamp?: number): void => this._animate(timestamp)
 
   run(el: HTMLElement, newPos: Point, duration?: number, easeLinearity?: number): void {
     this.stop()
@@ -20,25 +28,37 @@ export class PosAnimation extends Evented {
     this._easeOutPower = 1 / Math.max(easeLinearity ?? 0.5, 0.2)
     this._startPos = DomUtil.getPosition(el)
     this._offset = newPos.subtract(this._startPos)
-    this._startTime = +new Date()
+    this._startTime = undefined
+    this._lastTime = undefined
     this.fire('start')
-    this._animate()
+    this._runFrame(0)
+    if (this._inProgress)
+      this._animId = requestAnimationFrame(this._boundAnimate)
   }
 
   stop(): void {
     if (!this._inProgress)
-    return
-    this._step(true)
+      return
+    this._step(true, this._lastTime)
     this._complete()
   }
 
-  _animate(): void {
-    this._animId = requestAnimationFrame(this._animate.bind(this))
-    this._step()
+  _animate(timestamp?: number): void {
+    if (!this._inProgress)
+      return
+    const now = typeof timestamp === 'number' ? timestamp : nowMs()
+    this._lastTime = now
+    if (this._startTime === undefined)
+      this._startTime = now
+    this._animId = requestAnimationFrame(this._boundAnimate)
+    this._step(false, now)
   }
 
-  _step(round?: boolean): void {
-    const elapsed = (+new Date()) - (this._startTime as number)
+  _step(round?: boolean, timestamp?: number): void {
+    const now = typeof timestamp === 'number' ? timestamp : nowMs()
+    if (this._startTime === undefined)
+      this._startTime = now
+    const elapsed = Math.max(0, now - this._startTime)
     const duration = (this._duration as number) * 1000
 
     if (elapsed < duration) {
@@ -59,7 +79,10 @@ export class PosAnimation extends Evented {
   }
 
   _complete(): void {
-    cancelAnimationFrame(this._animId as number)
+    if (this._animId !== undefined) {
+      cancelAnimationFrame(this._animId)
+      this._animId = undefined
+    }
     this._inProgress = false
     this.fire('end')
   }

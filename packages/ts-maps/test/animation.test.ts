@@ -1,7 +1,9 @@
 import type { AnimationFrame } from '../src/core-map/dom/Animation'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Animation } from '../src/core-map/dom/Animation'
-import { cubicBezier, easeInOutCubic, easeOutCubic, linear } from '../src/core-map/dom/easing'
+import { cubicBezier, easeInOutCubic, easeInOutQuint, easeOutCubic, easeOutExpo, easeOutQuint, easeSmooth, linear } from '../src/core-map/dom/easing'
+import { PosAnimation } from '../src/core-map/dom/PosAnimation'
+import * as DomUtil from '../src/core-map/dom/DomUtil'
 import { LatLng } from '../src/core-map/geo/LatLng'
 import { Point } from '../src/core-map/geometry/Point'
 import { Map } from '../src/core-map/map/Map'
@@ -261,6 +263,66 @@ describe('Animation', () => {
     expect(anim.isRunning()).toBe(false)
     expect(ends).toEqual([false])
   })
+
+  test('re-entrant run() inside onStart or onFrame does not finish the new animation prematurely', () => {
+    const anim = new Animation()
+    const events: string[] = []
+    anim.run({
+      duration: 0,
+      onStart: () => {
+        events.push('first-start')
+        anim.run({
+          duration: 100,
+          easing: linear,
+          onFrame: ({ t }) => { events.push(`second-${t}`) },
+          onEnd: (c) => { events.push(`second-end-${c}`) },
+        })
+      },
+      onFrame: () => { events.push('first-frame') },
+      onEnd: (c) => { events.push(`first-end-${c}`) },
+    })
+    rafStub.tick(0)
+    expect(anim.isRunning()).toBe(true)
+    expect(events).toEqual(['first-start', 'first-end-false'])
+    rafStub.tick(0)
+    rafStub.tick(100)
+    expect(anim.isRunning()).toBe(false)
+    expect(events[events.length - 1]).toBe('second-end-true')
+  })
+})
+
+describe('PosAnimation', () => {
+  let rafStub: ManualRAF
+
+  beforeEach(() => {
+    rafStub = installManualRAF()
+  })
+
+  afterEach(() => {
+    rafStub.restore()
+  })
+
+  test('drives element position smoothly using rAF timestamps', () => {
+    const el = document.createElement('div')
+    DomUtil.setPosition(el, new Point(0, 0))
+    const anim = new PosAnimation()
+    let ended = false
+    anim.on('end', () => { ended = true })
+
+    anim.run(el, new Point(100, 50), 0.2)
+    rafStub.tick(0)
+    rafStub.tick(100)
+    const mid = DomUtil.getPosition(el)
+    expect(mid.x).toBeGreaterThan(50)
+    expect(mid.x).toBeLessThan(100)
+    expect(ended).toBe(false)
+
+    rafStub.tick(100)
+    const end = DomUtil.getPosition(el)
+    expect(end.x).toBeCloseTo(100, 5)
+    expect(end.y).toBeCloseTo(50, 5)
+    expect(ended).toBe(true)
+  })
 })
 
 describe('easing', () => {
@@ -278,6 +340,33 @@ describe('easing', () => {
 
   test('easeOutCubic pulls ahead past 0.5 at t=0.5', () => {
     expect(easeOutCubic(0.5)).toBeGreaterThan(0.5)
+  })
+
+  test('easeOutQuint, easeInOutQuint, easeOutExpo, and easeSmooth are monotonic on [0, 1]', () => {
+    for (const fn of [easeOutQuint, easeInOutQuint, easeOutExpo, easeSmooth]) {
+      expect(fn(0)).toBe(0)
+      expect(fn(1)).toBe(1)
+      let prev = 0
+      for (let i = 1; i <= 20; i++) {
+        const v = fn(i / 20)
+        expect(v).toBeGreaterThanOrEqual(prev)
+        expect(v).toBeLessThanOrEqual(1.0001)
+        prev = v
+      }
+    }
+    expect(easeSmooth(0.5)).toBeGreaterThan(0.75)
+  })
+
+  test('cubicBezier handles steep curves accurately via bisection fallback', () => {
+    const steep = cubicBezier(0.05, 0.9, 0.1, 1)
+    expect(steep(0)).toBe(0)
+    expect(steep(1)).toBe(1)
+    let prev = 0
+    for (let i = 1; i <= 20; i++) {
+      const v = steep(i / 20)
+      expect(v).toBeGreaterThanOrEqual(prev)
+      prev = v
+    }
   })
 
   test('cubicBezier(0.25, 0.1, 0.25, 1)(0.5) is in (0.6, 0.9) — canonical CSS ease', () => {

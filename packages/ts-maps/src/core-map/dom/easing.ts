@@ -51,6 +51,26 @@ export function easeInOutQuart(t: number): number {
   return t < 0.5 ? 8 * t * t * t * t : 1 - ((-2 * t + 2) ** 4) / 2
 }
 
+export function easeInQuint(t: number): number {
+  return t * t * t * t * t
+}
+
+export function easeOutQuint(t: number): number {
+  return 1 - (1 - t) ** 5
+}
+
+export function easeInOutQuint(t: number): number {
+  return t < 0.5 ? 16 * t * t * t * t * t : 1 - ((-2 * t + 2) ** 5) / 2
+}
+
+export function easeOutExpo(t: number): number {
+  if (t <= 0)
+    return 0
+  if (t >= 1)
+    return 1
+  return 1 - 2 ** (-10 * t)
+}
+
 /**
  * `easeOutBack` overshoots slightly past 1 before settling — useful for tiny
  * button-like pops. Do **not** use this as a camera-easing default because
@@ -73,8 +93,8 @@ export function easeOutBack(t: number): number {
  * so `cubicBezier(0.25, 0.1, 0.25, 1)` reproduces the CSS `ease` curve.
  *
  * Newton-Raphson is used to find the Bezier parameter `s` that matches the
- * requested `x = t`. We cap iteration to 10 with an epsilon of 1e-5, which
- * is plenty for frame-rate-driven animation.
+ * requested `x = t`, falling back to bisection on flat slopes so steep curves
+ * remain exact and monotonic.
  */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): EasingFunction {
   // Polynomial coefficients: B(s) = 3(1-s)^2 s P1 + 3(1-s) s^2 P2 + s^3
@@ -97,7 +117,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
 
     // Newton-Raphson on sampleX(s) = t, starting from s = t.
     let s = t
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 8; i++) {
       const xEst = sampleX(s) - t
       if (Math.abs(xEst) < 1e-5)
         return sampleY(s)
@@ -105,7 +125,31 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
       if (Math.abs(d) < 1e-6)
         break
       s -= xEst / d
+      if (s < 0 || s > 1)
+        break
+    }
+
+    // Bisection fallback guarantees convergence on steep or flat-tangent curves.
+    let lo = 0
+    let hi = 1
+    s = t
+    for (let i = 0; i < 20; i++) {
+      const xEst = sampleX(s)
+      if (Math.abs(xEst - t) < 1e-5)
+        break
+      if (t > xEst)
+        lo = s
+      else
+        hi = s
+      s = (lo + hi) * 0.5
     }
     return sampleY(s)
   }
 }
+
+/**
+ * Crisp deceleration curve (`cubic-bezier(0.22, 1, 0.36, 1)`) tuned for map
+ * zoom and camera transitions: responds immediately on frame 1 and glides to
+ * an imperceptible settle without overshooting.
+ */
+export const easeSmooth: EasingFunction = cubicBezier(0.22, 1, 0.36, 1)
