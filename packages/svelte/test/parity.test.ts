@@ -24,6 +24,14 @@ async function settle(): Promise<void> {
   flushSync()
 }
 
+// A followed zoom animates when the change is within the map's
+// `zoomAnimationThreshold`, as a zoom button does: wait for it to land.
+function arrived(map: any): Promise<void> {
+  return map._zoomAnimActive || map._animatingZoom
+    ? new Promise(r => map.once('zoomend', () => r()))
+    : Promise.resolve()
+}
+
 function setup(props: Record<string, unknown>): { app: any, el: HTMLDivElement, map: () => any } {
   const el = host()
   let map: any = null
@@ -157,6 +165,7 @@ describe('<Map> camera', () => {
 
     app.setMap({ center: [34.02, -118.47], zoom: 11 })
     await settle()
+    await arrived(map())
     expect(map().getZoom()).toBe(11)
     expect(map().getCenter().lat).toBeCloseTo(34.02, 3)
     expect(map().getCenter().lng).toBeCloseTo(-118.47, 3)

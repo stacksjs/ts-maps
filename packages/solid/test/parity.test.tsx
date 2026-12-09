@@ -26,6 +26,14 @@ function host(): HTMLDivElement {
 
 const settle = (): Promise<void> => new Promise(r => setTimeout(r, 0))
 
+// A followed zoom animates when the change is within the map's
+// `zoomAnimationThreshold`, as a zoom button does: wait for it to land.
+function arrived(map: any): Promise<void> {
+  return map._zoomAnimActive || map._animatingZoom
+    ? new Promise(r => map.once('zoomend', () => r()))
+    : Promise.resolve()
+}
+
 /** Hands the map back to a test, from inside a <Map>. */
 function probe(into: (map: any) => void): () => null {
   return () => {
@@ -65,6 +73,7 @@ describe('<Map> style', () => {
 
     setZoom(9)
     await settle()
+    await arrived(map)
     expect(map.getZoom()).toBe(9)
     expect(styleLoads).toBe(1)
 
@@ -176,7 +185,7 @@ describe('<Map> events', () => {
 })
 
 describe('<Map> camera', () => {
-  test('center, zoom, bearing and pitch are followed', () => {
+  test('center, zoom, bearing and pitch are followed', async () => {
     const el = host()
     let map: any
     const Probe = probe((m) => { map = m })
@@ -190,6 +199,7 @@ describe('<Map> camera', () => {
 
     setCenter([34.02, -118.47])
     setZoom(11)
+    await arrived(map)
     expect(map.getZoom()).toBe(11)
     expect(map.getCenter().lat).toBeCloseTo(34.02, 3)
     expect(map.getCenter().lng).toBeCloseTo(-118.47, 3)
