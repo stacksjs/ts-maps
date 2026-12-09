@@ -40,14 +40,16 @@ export class BlanketOverlay extends Layer {
     const events: Record<string, any> = {
       viewreset: this._reset,
       zoom: this._onZoom,
+      rotate: this._onZoom,
+      pitch: this._onZoom,
       moveend: this._onMoveEnd,
       resize: this._resizeContainer,
       zoomend: this._onZoomEnd,
     }
     if (this._zoomAnimated)
-    events.zoomanim = this._onAnimZoom
+      events.zoomanim = this._onAnimZoom
     if (this.options!.continuous)
-    events.move = this._onMoveEnd
+      events.move = this._onMoveEnd
     return events
   }
 
@@ -74,7 +76,10 @@ export class BlanketOverlay extends Layer {
     if (this._zoom === undefined || !this._center)
       return false
     const map = this._map
-    if (Math.abs(zoom - this._zoom) > 0.4)
+    const dz = zoom - this._zoom
+    // Zooming out exposes outer margins faster than zooming in; redraw slightly
+    // sooner on zoom-out so strokes/fills never clip against the blanket edge.
+    if (dz < -0.3 || dz > 0.45)
       return true
     if (Math.abs(((map._bearing ?? 0) - (this._bearing ?? 0) + 540) % 360 - 180) > 8 || Math.abs((map._pitch ?? 0) - (this._pitch ?? 0)) > 4)
       return true
@@ -86,7 +91,11 @@ export class BlanketOverlay extends Layer {
   _updateTransform(center: any, zoom: number): void {
     const scale = this._map.getZoomScale(zoom, this._zoom as number)
     const topLeftOffset = (this._topLeftWorld as Point).multiplyBy(scale)
-      ._subtract(this._map._getNewPixelOrigin(center, zoom))._round()
+      ._subtract(this._map._getNewPixelOrigin(center, zoom))
+    // Round only at rest (integer zoom, 1:1 scale) for crisp 1px strokes;
+    // keep sub-pixel precision during zoom so vector overlays stay locked to tiles.
+    if (scale === 1 && Number.isInteger(zoom))
+      topLeftOffset._round()
 
     DomUtil.setTransform(this._container as HTMLElement, topLeftOffset, scale)
   }
@@ -186,4 +195,4 @@ export class BlanketOverlay extends Layer {
   _onSettled(_ev?: any): void {}
 }
 
-BlanketOverlay.setDefaultOptions( { padding: 0.1, continuous: false })
+BlanketOverlay.setDefaultOptions({ padding: 0.25, continuous: false })

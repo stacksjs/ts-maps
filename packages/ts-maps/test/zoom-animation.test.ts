@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import * as DomUtil from '../src/core-map/dom/DomUtil'
 import { Point } from '../src/core-map/geometry/Point'
+import { BlanketOverlay } from '../src/core-map/layer/BlanketOverlay'
 import { Marker } from '../src/core-map/layer/marker/Marker'
 import { GridLayer } from '../src/core-map/layer/tile/GridLayer'
 import { Map } from '../src/core-map/map/Map'
@@ -242,5 +243,26 @@ describe('animated zoom', () => {
       lastDist = dist
     }
     expect(sawFractional).toBe(true)
+  })
+
+  test('BlanketOverlay preserves sub-pixel transform offsets at fractional zoom and updates on rotate', () => {
+    const map = makeMap()
+    const blanket = new BlanketOverlay().addTo(map)
+    map._move(map.getCenter(), 12.13, { round: false, zoomAnim: true })
+
+    const transform = blanket._container!.style.transform
+    // Fractional offset is preserved (not integer-rounded) while zooming.
+    expect(transform).toContain('scale(')
+    const match = transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/)
+    expect(match).not.toBeNull()
+    const x = Number(match![1])
+    const y = Number(match![2])
+    expect(!Number.isInteger(x) || !Number.isInteger(y)).toBe(true)
+
+    // Rotating past the 8° threshold triggers a blanket redraw without waiting for moveend.
+    const origBearing = blanket._bearing
+    map.setBearing(20)
+    expect(blanket._bearing).toBe(20)
+    expect(blanket._bearing).not.toBe(origBearing)
   })
 })
