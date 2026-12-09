@@ -1,5 +1,21 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.22...v0.5.23)
+
+## ✨ Features
+
+- **zoom**: add seamless zoom retargeting, zoom-compensated easeTo, adaptive duration, and reduced-motion ([cea3746](https://github.com/stacksjs/ts-maps/commit/cea3746)) _(by Chris)_
+- **animation**: add smooth easing curves, rAF timestamps in PosAnimation, and re-entrancy guards ([d775040](https://github.com/stacksjs/ts-maps/commit/d775040)) _(by Chris)_
+- **docs**: live showcase map on the homepage, Features mega menu and feature pages ([3954fce](https://github.com/stacksjs/ts-maps/commit/3954fce)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **atmosphere**: hang sky and fog from the horizon, not a share of the view ([1366e2a](https://github.com/stacksjs/ts-maps/commit/1366e2a)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.21...v0.5.22)
 
 ## ✨ Features
