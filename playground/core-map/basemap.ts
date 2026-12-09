@@ -34,10 +34,10 @@ export async function loadBasemap(map: Map, theme: 'light' | 'dark'): Promise<{ 
   const build = theme === 'dark' ? styles.dark : styles.light
   const found = await resolveTileJSON(TILEJSON_SOURCES, { fetch: networkFirst as typeof fetch })
   if (!found) {
-    map.setStyle(build({ tiles: RASTER[theme], mode: 'raster', attribution: '© OpenStreetMap contributors © CARTO' }))
+    map.setStyle(build({ tiles: RASTER[theme], mode: 'raster', attribution: '© OpenStreetMap contributors' }))
     return undefined
   }
-  const vector = { tiles: found.tiles, maxzoom: found.maxzoom ?? 14, attribution: found.attribution ?? '© OpenMapTiles © OpenStreetMap contributors' }
+  const vector = { tiles: found.tiles, maxzoom: found.maxzoom ?? 14, attribution: '© OpenStreetMap' }
   map.setStyle(build(vector))
   return vector
 }

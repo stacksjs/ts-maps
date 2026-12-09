@@ -204,9 +204,9 @@ describe('MapsHQGeocoder', () => {
     box._input.dispatchEvent(new Event('input'))
     await new Promise(resolve => setTimeout(resolve, 5))
     expect(geocoder.attribution).toBe(ATTRIBUTION)
-    expect((map as any).attributionControl._container.innerHTML).toContain('MapsHQ')
+    expect((map as any).attributionControl._container.innerHTML).toContain(ATTRIBUTION)
     box.remove()
-    expect((map as any).attributionControl._container.innerHTML).not.toContain('MapsHQ')
+    expect((map as any).attributionControl._container.innerHTML).not.toContain(ATTRIBUTION)
   })
 
   test('401 and 403 are MapsHQAuthErrors', async () => {

@@ -3,8 +3,6 @@ import * as DomUtil from '../dom/DomUtil'
 import { Map } from '../map/Map'
 import { Control } from './Control'
 
-const ukrainianFlag = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" class="tsmap-attribution-flag"><path fill="#4C7BE1" d="M0 0h12v4H0z"/><path fill="#FFD500" d="M0 4h12v3H0z"/><path fill="#E0BC00" d="M0 7h12v1H0z"/></svg>'
-
 const SAFE_ENTITIES: Record<string, string> = {
   copy: '\u00A9',
   reg: '\u00AE',
@@ -147,9 +145,9 @@ export class AttributionControl extends Control {
   }
 }
 
-AttributionControl.setDefaultOptions( {
+AttributionControl.setDefaultOptions({
   position: 'bottomright',
-  prefix: `<a target="_blank" href="https://github.com/stacksjs/ts-maps" title="ts-maps">${ukrainianFlag}ts-maps</a>`,
+  prefix: '<a target="_blank" rel="noopener noreferrer" href="https://mapshq.org" title="MapsHQ">MapsHQ</a>',
 })
 
 Map.mergeOptions( { attributionControl: true })
