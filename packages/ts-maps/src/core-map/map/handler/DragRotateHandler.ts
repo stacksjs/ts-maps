@@ -2,11 +2,13 @@ import * as DomEvent from '../../dom/DomEvent'
 import * as PointerEvents from '../../dom/DomEvent.PointerEvents'
 import { Handler } from '../../core/Handler'
 import { Draggable } from '../../dom/Draggable'
-import { Map } from '../Map'
+import { Map, prefersReducedMotion } from '../Map'
 
 Map.mergeOptions({
   dragRotate: true,
   pitchWithRotate: true,
+  dragRotateInertia: true,
+  dragRotateSnapToNorth: true,
 })
 
 /** Degrees of bearing per pixel dragged sideways. */
@@ -17,6 +19,14 @@ const PITCH_PER_PIXEL = 0.25
 const CLICK_TOLERANCE = 3
 /** How long after a right-drag the browser's trailing `contextmenu` is still its own. */
 const CONTEXT_MENU_GRACE = 500
+/** Window (ms) over which angular velocity is sampled for release inertia. */
+const ROTATE_VELOCITY_WINDOW_MS = 100
+/** Minimum angular velocity (deg/s) required to coast on release. */
+const MIN_ROTATE_VELOCITY = 90
+/** Maximum angular coast (degrees) after a brisk rotation flick. */
+const MAX_ROTATE_COAST_DEG = 60
+/** Magnetic snap threshold (degrees from due north). */
+const NORTH_SNAP_DEG = 5
 
 // Turns and tilts the map with a mouse: drag with the right button, or with
 // the left button while Alt (Option) is held. Sideways movement changes the
@@ -41,6 +51,7 @@ export class DragRotateHandler extends Handler {
   declare _heldContextMenu?: Event
   _sawContextMenu = false
   _swallowContextMenuUntil = 0
+  _bearingSamples: Array<{ bearing: number, time: number }> = []
 
   addHooks(): void {
     DomEvent.on(this._map._container, 'pointerdown', this._onPointerDown, this)
@@ -95,6 +106,7 @@ export class DragRotateHandler extends Handler {
     this._startY = e.clientY
     this._startBearing = map.getBearing()
     this._startPitch = map.getPitch()
+    this._bearingSamples = [{ bearing: this._startBearing, time: Date.now() }]
 
     if (e.cancelable)
       e.preventDefault()
@@ -124,6 +136,7 @@ export class DragRotateHandler extends Handler {
       if (Math.abs(dx) + Math.abs(dy) < CLICK_TOLERANCE)
         return
       this._moved = true
+      map._container.classList.add('tsmap-rotating')
       map._stop()
       map.fire('movestart')
     }
@@ -155,8 +168,13 @@ export class DragRotateHandler extends Handler {
     map._pitch = pitch
     map._applyCameraTransform()
 
-    if (bearingChanged)
+    if (bearingChanged) {
+      const now = Date.now()
+      this._bearingSamples.push({ bearing, time: now })
+      while (this._bearingSamples.length > 2 && now - this._bearingSamples[0]!.time > ROTATE_VELOCITY_WINDOW_MS)
+        this._bearingSamples.shift()
       map.fire('rotate', { bearing })
+    }
     if (pitchChanged)
       map.fire('pitch', { pitch })
     map.fire('move', { originalEvent: e })
@@ -172,7 +190,10 @@ export class DragRotateHandler extends Handler {
     const map = this._map
     DomEvent.off(map._container, 'pointermove', this._onPointerMove, this)
     DomEvent.off(map._container, 'pointerup pointercancel', this._onPointerUp, this)
+    map._container.classList.remove('tsmap-rotating')
     this._active = false
+    const samples = this._bearingSamples.slice()
+    this._bearingSamples.length = 0
     try {
       map._container.releasePointerCapture?.(this._pointerId)
     }
@@ -201,6 +222,37 @@ export class DragRotateHandler extends Handler {
       map.fire('rotateend', { bearing: map._bearing })
     if (this._pitched)
       map.fire('pitchend', { pitch: map._pitch })
+
+    if (!completed || !this._rotated || prefersReducedMotion())
+      return
+
+    // Gentle bearing coast on a brisk rotational flick.
+    if (map.options.dragRotateInertia !== false && samples.length >= 2) {
+      const now = Date.now()
+      const first = samples[0]!
+      const last = samples[samples.length - 1]!
+      const dt = (last.time - first.time) / 1000
+      if (dt >= 0.012 && now - last.time <= 80) {
+        const deltaDeg = ((last.bearing - first.bearing + 540) % 360) - 180
+        const velocity = deltaDeg / dt
+        if (Math.abs(velocity) >= MIN_ROTATE_VELOCITY) {
+          const coast = Math.max(-MAX_ROTATE_COAST_DEG, Math.min(MAX_ROTATE_COAST_DEG, velocity * 0.16))
+          let target = (((map._bearing + coast) % 360) + 360) % 360
+          if (map.options.dragRotateSnapToNorth !== false && Math.min(target, 360 - target) <= NORTH_SNAP_DEG)
+            target = 0
+          const duration = Math.round(Math.min(420, Math.max(200, 180 + Math.abs(coast) * 4)))
+          map.rotateTo(target, { animate: true, duration })
+          return
+        }
+      }
+    }
+
+    // Magnetic snap back to due north when released nearly upright.
+    if (map.options.dragRotateSnapToNorth !== false) {
+      const distFromNorth = Math.min(map._bearing, 360 - map._bearing)
+      if (distFromNorth > 0 && distFromNorth <= NORTH_SNAP_DEG)
+        map.rotateTo(0, { animate: true, duration: 180 })
+    }
   }
 
   /** While enabled, the right button turns the map; it does not open the browser's menu. */

@@ -367,4 +367,26 @@ describe('dragRotate and the map\'s contextmenu event', () => {
     contextMenu(map)
     expect(events.log).toEqual(['contextmenu'])
   })
+
+  test('magnetically snaps back to due north when released within 5 degrees of 0', () => {
+    const map = makeMap({ bearing: 0 })
+    let rotatedTo: number | undefined
+    const origRotateTo = map.rotateTo.bind(map)
+    map.rotateTo = ((bearing: number, opts?: any) => {
+      rotatedTo = bearing
+      return origRotateTo(bearing, { ...opts, animate: false })
+    }) as any
+
+    // Drag 10px right -> +3° bearing (within the 5° magnetic north snap window).
+    drag(map, 10, 0, RIGHT)
+    expect(rotatedTo).toBe(0)
+    expect(map.getBearing()).toBe(0)
+  })
+
+  test('does not snap to north when released further than 5 degrees away', () => {
+    const map = makeMap({ bearing: 0 })
+    // Drag 40px right -> +12° bearing (outside the 5° snap window).
+    drag(map, 40, 0, RIGHT)
+    expect(map.getBearing()).toBeCloseTo(12, 6)
+  })
 })
