@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.21...v0.5.22)
+
+## ✨ Features
+
+- **navigation**: send one session token per trip, so a hosted router bills a trip once ([07a2b94](https://github.com/stacksjs/ts-maps/commit/07a2b94)) _(by Chris)_
+- **services**: MapsHQ directions, matrix, isochrone and elevation providers ([c5bf0d3](https://github.com/stacksjs/ts-maps/commit/c5bf0d3)) _(by Chris)_ ([#6298](https://github.com/stacksjs/ts-maps/issues/6298))
+
+## 🐛 Bug Fixes
+
+- **build**: build each entry point on its own so bundlers can tree-shake them ([d8a71b1](https://github.com/stacksjs/ts-maps/commit/d8a71b1)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.20...v0.5.21)
 
 ## ✨ Features
