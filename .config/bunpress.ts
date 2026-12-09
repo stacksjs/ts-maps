@@ -1,6 +1,7 @@
 import type { BunPressConfig } from '@stacksjs/bunpress'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { featuresNav, featuresSidebar } from './features'
 
 const ROOT = resolve(import.meta.dir, '..')
 
@@ -36,6 +37,11 @@ const config: BunPressConfig = {
   description: 'A modern vector map library for TypeScript',
   url: 'https://ts-maps.stacksjs.com',
 
+  markdown: {
+    // The homepage and feature pages (docs/index.md, docs/features/).
+    css: readFileSync(join(ROOT, '.config/site.css'), 'utf8'),
+  },
+
   themeConfig: {
     socialLinks: [
       { icon: 'github', link: 'https://github.com/stacksjs/ts-maps' },
@@ -56,6 +62,10 @@ const config: BunPressConfig = {
         { text: 'Getting Started', link: '/guide/getting-started' },
         { text: 'Using MapsHQ', link: '/guide/mapshq' },
       ],
+    },
+    {
+      text: 'Features',
+      items: featuresSidebar,
     },
     {
       text: 'Frameworks',
@@ -128,7 +138,7 @@ const config: BunPressConfig = {
   ],
 
   nav: [
-    { text: 'Home', link: '/' },
+    featuresNav,
     { text: 'Guide', link: '/intro' },
     { text: 'Examples', link: '/examples/' },
     { text: 'Playground', link: '/demos/' },

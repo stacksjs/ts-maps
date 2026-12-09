@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang='en' data-theme='dark'>
+  <head>
+    <meta charset='UTF-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no' />
+    <title>Showcase — ts-maps</title>
+    <meta name='description' content='A tour of ts-maps on our own planet tiles: the globe, 3D buildings, glTF landmarks and trees, terrain and labels, in light and dark.' />
+    <link rel='stylesheet' href='../../packages/ts-maps/src/core-map/ts-maps.css' />
+    <style>
+      :root {
+        --ink: #0f172a;
+        --ink-soft: #475569;
+        --glass: rgba(255, 255, 255, 0.78);
+        --glass-border: rgba(15, 23, 42, 0.08);
+        --code-bg: rgba(15, 23, 42, 0.06);
+        --accent: #3b82f6;
+        --accent-2: #8b5cf6;
+        --shadow: 0 10px 40px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+        --font: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      html[data-theme='dark'] {
+        --ink: #e2e8f0;
+        --ink-soft: #94a3b8;
+        --glass: rgba(15, 20, 36, 0.72);
+        --glass-border: rgba(148, 163, 184, 0.16);
+        --code-bg: rgba(148, 163, 184, 0.12);
+        --shadow: 0 10px 40px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1026;
+        font-family: var(--font);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      html[data-theme='light'] body { background: #dbe7f3; }
+
+      #map { position: absolute; inset: 0; }
+
+      .glass {
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(16px) saturate(1.4);
+        -webkit-backdrop-filter: blur(16px) saturate(1.4);
+        color: var(--ink);
+      }
+
+      /* The scene's card, bottom left. */
+      #scene-card {
+        position: absolute;
+        left: 20px;
+        bottom: 84px;
+        z-index: 800;
+        width: min(380px, calc(100% - 40px));
+        padding: 18px 20px 16px;
+        border-radius: 16px;
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 0.5s ease, transform 0.5s ease;
+        pointer-events: none;
+      }
+
+      #scene-card.show { opacity: 1; transform: none; }
+
+      #scene-card .eyebrow {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      #scene-card h2 {
+        margin: 6px 0 6px;
+        font-size: 19px;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+      }
+
+      #scene-card p {
+        margin: 0 0 12px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: var(--ink-soft);
+      }
+
+      #scene-card pre {
+        margin: 0;
+        padding: 9px 11px;
+        border-radius: 9px;
+        background: var(--code-bg);
+        font: 12px/1.5 var(--mono);
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: var(--ink);
+      }
+
+      /* The scene switcher, bottom centre. */
+      #tour-bar {
+        position: absolute;
+        left: 50%;
+        bottom: 20px;
+        z-index: 800;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px;
+        border-radius: 999px;
+        max-width: calc(100% - 24px);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+
+      #tour-bar::-webkit-scrollbar { display: none; }
+
+      #scene-tabs { display: flex; gap: 2px; }
+
+      #tour-bar button {
+        flex-shrink: 0;
+        border: 0;
+        background: transparent;
+        color: var(--ink-soft);
+        font: 600 13px/1 var(--font);
+        padding: 9px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background 0.2s, color 0.2s;
+      }
+
+      #tour-bar button:hover { color: var(--ink); background: var(--code-bg); }
+
+      #scene-tabs button.active {
+        color: #fff;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        box-shadow: 0 4px 14px rgba(59, 130, 246, 0.4);
+      }
+
+      #tour-bar .icon {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+      }
+
+      #tour-bar .icon svg { width: 16px; height: 16px; }
+      #tour-toggle .pause { display: none; }
+      #tour-toggle.playing .pause { display: block; }
+      #tour-toggle.playing .play { display: none; }
+      html[data-theme='dark'] #theme-toggle .moon { display: none; }
+      html[data-theme='light'] #theme-toggle .sun { display: none; }
+
+      .sep { width: 1px; height: 20px; background: var(--glass-border); margin: 0 4px; flex-shrink: 0; }
+
+      #tour-progress-track {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 3px;
+        z-index: 801;
+        background: transparent;
+      }
+
+      #tour-progress {
+        height: 100%;
+        width: 0;
+        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      }
+
+      @media (max-width: 640px) {
+        #scene-card { bottom: 104px; left: 12px; padding: 14px 16px 12px; }
+        #scene-card p { display: none; }
+        #scene-card h2 { font-size: 16px; }
+        #tour-bar { bottom: 48px; }
+        #tour-bar button { padding: 8px 11px; font-size: 12.5px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id='map'></div>
+    <div id='tour-progress-track'><div id='tour-progress'></div></div>
+    <div id='scene-card' class='glass' aria-live='polite'></div>
+    <div id='tour-bar' class='glass' role='toolbar' aria-label='Map tour'>
+      <button id='tour-toggle' class='icon' type='button' aria-label='Pause the tour' title='Pause the tour'>
+        <svg class='play' viewBox='0 0 16 16' fill='currentColor'><path d='M4 2.5v11l9-5.5z' /></svg>
+        <svg class='pause' viewBox='0 0 16 16' fill='currentColor'><path d='M4 2.5h3v11H4zM9 2.5h3v11H9z' /></svg>
+      </button>
+      <span class='sep'></span>
+      <div id='scene-tabs'></div>
+      <span class='sep'></span>
+      <button id='theme-toggle' class='icon' type='button' aria-label='Switch light and dark' title='Switch light and dark'>
+        <svg class='sun' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round'><circle cx='8' cy='8' r='3' /><path d='M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1' /></svg>
+        <svg class='moon' viewBox='0 0 16 16' fill='currentColor'><path d='M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z' /></svg>
+      </button>
+    </div>
+    <script type='module' src='./showcase.ts'></script>
+  </body>
+</html>

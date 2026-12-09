@@ -1,0 +1,46 @@
+---
+title: Features
+description: "Everything ts-maps does, from vector basemaps and 3D to search, directions and offline maps."
+---
+
+# Features
+
+<p class="feature-lead">Everything you need to put a beautiful, fast, interactive map in your app, with no dependencies and no required keys.</p>
+
+## Maps & styling
+
+<div class="feature-cards">
+<a class="feature-card" href="/features/basemaps"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></span><span class="feature-card-title">Vector basemaps</span><span class="feature-card-desc">Light and dark basemaps from any OpenMapTiles source, no key.</span></a>
+<a class="feature-card" href="/features/style-spec"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="feature-card-title">Style spec & expressions</span><span class="feature-card-desc">Mapbox GL style spec sources, layers and data-driven expressions.</span></a>
+<a class="feature-card" href="/features/labels"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/></svg></span><span class="feature-card-title">Labels & symbols</span><span class="feature-card-desc">Collision-aware labels that stay upright as the map turns.</span></a>
+<a class="feature-card" href="/features/data-visualization"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="feature-card-title">Data visualization</span><span class="feature-card-desc">Heatmaps, clusters, choropleths and 3D prisms.</span></a>
+</div>
+
+## 3D & camera
+
+<div class="feature-cards">
+<a class="feature-card" href="/features/3d"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V8l5-3v16"/><path d="M10 21V11l9-3v13"/><path d="M14 13h2M14 17h2"/></svg></span><span class="feature-card-title">3D buildings & landmarks</span><span class="feature-card-desc">Extruded buildings, glTF landmarks and trees in WebGL.</span></a>
+<a class="feature-card" href="/features/globe"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span><span class="feature-card-title">Globe projection</span><span class="feature-card-desc">A WebGL globe that unrolls into the flat map as you zoom.</span></a>
+<a class="feature-card" href="/features/terrain"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 20 6-10 4 6 3-4 5 8H3z"/><circle cx="17" cy="6" r="2"/></svg></span><span class="feature-card-title">Terrain, fog & sky</span><span class="feature-card-desc">Real elevation, hillshading, fog and a sky at the horizon.</span></a>
+<a class="feature-card" href="/features/camera"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10l5-3v10l-5-3"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg></span><span class="feature-card-title">Camera & gestures</span><span class="feature-card-desc">Fractional zoom, rotation, tilt to 85° and cinematic flights.</span></a>
+</div>
+
+## Location services
+
+<div class="feature-cards">
+<a class="feature-card" href="/features/search"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><span class="feature-card-title">Search & autocomplete</span><span class="feature-card-desc">Search as you type, place cards and Find Nearby.</span></a>
+<a class="feature-card" href="/features/directions"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 21l9-5 9 5-9-19z"/></svg></span><span class="feature-card-title">Directions & navigation</span><span class="feature-card-desc">Routes, isochrones, matrices and full turn-by-turn.</span></a>
+<a class="feature-card" href="/features/map-types"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></span><span class="feature-card-title">Map types & traffic</span><span class="feature-card-desc">Explore, Driving, Transit, Satellite and live traffic.</span></a>
+<a class="feature-card" href="/features/indoor"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V4h14v17"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></svg></span><span class="feature-card-title">Indoor maps</span><span class="feature-card-desc">IMDF venues, a floor at a time, searchable by name.</span></a>
+<a class="feature-card" href="/features/look-around"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="feature-card-title">Look Around</span><span class="feature-card-desc">Street-level imagery to look around and walk through.</span></a>
+</div>
+
+## Platform
+
+<div class="feature-cards">
+<a class="feature-card" href="/features/offline"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg></span><span class="feature-card-title">Offline maps</span><span class="feature-card-desc">Download an area; map, search and directions keep working.</span></a>
+<a class="feature-card" href="/features/self-hosting"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></span><span class="feature-card-title">Self-hosted tiles</span><span class="feature-card-desc">PMTiles in place, or your own tile server on Bun or Workers.</span></a>
+<a class="feature-card" href="/features/frameworks"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg></span><span class="feature-card-title">Framework bindings</span><span class="feature-card-desc">React, Vue, Svelte, Solid, Nuxt, React Native and stx.</span></a>
+<a class="feature-card" href="/features/localization"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M5 11s3-1 5-6M6 7c1 2 3 4 6 5"/><path d="m13 21 4-10 4 10M14.5 18h5"/></svg></span><span class="feature-card-title">Localization</span><span class="feature-card-desc">One locale for every control, voice and instruction.</span></a>
+<a class="feature-card" href="/features/territory"><span class="feature-card-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c2-6 5-11 9-12 4-1 7 2 6 6-1 5-7 6-10 7-2 .5-4 0-5-1z"/><circle cx="4" cy="18" r="1.5"/></svg></span><span class="feature-card-title">Territory games</span><span class="feature-card-desc">Claim the ground you run around, for location games.</span></a>
+</div>
