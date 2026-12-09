@@ -1624,7 +1624,9 @@ export class Map extends Evented {
   }
 
   latLngToLayerPoint(latlng: any): Point {
-    const projectedPoint = this.project(new LatLng(latlng))._round()
+    const projectedPoint = this.project(new LatLng(latlng))
+    if (Number.isInteger(this._zoom))
+      projectedPoint._round()
     return projectedPoint._subtract(this.getPixelOrigin())
   }
 

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import * as DomUtil from '../src/core-map/dom/DomUtil'
 import { Point } from '../src/core-map/geometry/Point'
+import { Marker } from '../src/core-map/layer/marker/Marker'
+import { GridLayer } from '../src/core-map/layer/tile/GridLayer'
 import { Map } from '../src/core-map/map/Map'
 
 // Frames are pumped by hand, so every intermediate camera can be inspected.
@@ -179,5 +182,65 @@ describe('animated zoom', () => {
     finally {
       globalThis.matchMedia = origMatchMedia
     }
+  })
+
+  test('GridLayer avoids per-frame tile updates/pruning during animated zoom and prunes on moveend', () => {
+    const map = makeMap()
+    const layer = new GridLayer()
+    let updateCalls = 0
+    let pruneCalls = 0
+    const origUpdate = layer._update.bind(layer)
+    const origPrune = layer._pruneTiles.bind(layer)
+    layer._update = (c?: any) => {
+      updateCalls++
+      return origUpdate(c)
+    }
+    layer._pruneTiles = () => {
+      pruneCalls++
+      return origPrune()
+    }
+    layer.addTo(map)
+
+    // Settle initial tiles.
+    pump()
+    const beforeUpdates = updateCalls
+    const beforePrunes = pruneCalls
+
+    map.setZoom(13)
+    // Pump mid-animation frames (still animating).
+    for (let i = 0; i < 10; i++)
+      pump()
+    // At most one tile-level switch update while animating, and zero mid-zoom prunes.
+    expect(updateCalls - beforeUpdates).toBeLessThanOrEqual(2)
+    expect(pruneCalls - beforePrunes).toBe(0)
+
+    // Finish the animation -> moveend settles and prunes.
+    for (let i = 0; i < 40 && queue.length; i++)
+      pump()
+    expect(map.getZoom()).toBeCloseTo(13, 6)
+    expect(layer._noPrune).toBe(false)
+  })
+
+  test('markers glide smoothly at sub-pixel precision during fractional zoom with integer z-index', () => {
+    const map = makeMap()
+    const anchor = new Point(400, 300)
+    const ll = map.containerPointToLatLng(new Point(460, 300))
+    const marker = new Marker(ll).addTo(map)
+
+    let lastDist: number | null = null
+    let sawFractional = false
+    for (let i = 1; i <= 20; i++) {
+      const z = 12 + i * 0.015
+      map._move(map.getCenter(), z, { round: false, zoomAnim: true })
+      const pos = DomUtil.getPosition(marker.getElement()!)
+      if (!Number.isInteger(pos.x))
+        sawFractional = true
+      expect(Number.isInteger(Number(marker.getElement()!.style.zIndex))).toBe(true)
+      const dist = pos.x - anchor.x
+      if (lastDist !== null)
+        expect(dist).toBeGreaterThan(lastDist)
+      lastDist = dist
+    }
+    expect(sawFractional).toBe(true)
   })
 })

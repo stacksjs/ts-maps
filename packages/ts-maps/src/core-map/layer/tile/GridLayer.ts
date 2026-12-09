@@ -40,6 +40,8 @@ export class GridLayer extends Layer {
   declare _grids?: Map<number, { range: Bounds | undefined, wrapX: [number, number] | false, wrapY: [number, number] | false }>
   _onMove?: (...args: any[]) => void
   _abortLoading?(): void
+  private _boundUpdateOpacity = (): void => this._updateOpacity()
+  private _boundPruneTiles = (): void => this._pruneTiles()
 
   initialize(options?: any): void {
     Util.setOptions(this as any, options)
@@ -181,39 +183,42 @@ export class GridLayer extends Layer {
 
   _updateOpacity(): void {
     if (!this._map || !this._container)
-    return
+      return
 
     this._container!.style.opacity = String(this.options!.opacity)
 
     const now = Date.now()
+    const fadeDuration = this.options!.fadeDuration ?? 180
     let nextFrame = false
     let willPrune = false
 
     for (const tile of Object.values(this._tiles ?? {})) {
       if (!tile.current || !tile.loaded)
-      continue
+        continue
 
-      const fade = Math.min(1, (now - tile.loaded) / 200)
+      const raw = fadeDuration > 0 ? Math.min(1, (now - tile.loaded) / fadeDuration) : 1
+      // Ease-out quadratic dissolve: crisp initial reveal that blends gently.
+      const fade = raw < 1 ? raw * (2 - raw) : 1
       tile.el.style.opacity = String(fade)
-      if (fade < 1) {
+      if (raw < 1) {
         nextFrame = true
       }
       else {
         if (tile.active)
-        willPrune = true
+          willPrune = true
         else
-        this._onOpaqueTile(tile)
+          this._onOpaqueTile(tile)
         tile.active = true
       }
     }
 
     if (willPrune && !this._noPrune)
-    this._pruneTiles()
+      this._pruneTiles()
 
     if (nextFrame) {
       if (this._fadeFrame !== undefined)
-      cancelAnimationFrame(this._fadeFrame)
-      this._fadeFrame = requestAnimationFrame(this._updateOpacity.bind(this))
+        cancelAnimationFrame(this._fadeFrame)
+      this._fadeFrame = requestAnimationFrame(this._boundUpdateOpacity)
     }
   }
 
@@ -394,7 +399,10 @@ export class GridLayer extends Layer {
   }
 
   _resetView(e?: any): void {
-    const animating = e && (e.pinch || e.flyTo || e.relayout)
+    // Treat every continuous zoom/camera frame (buttons, wheel, easeTo, pinch,
+    // flyTo) as animated so intermediate frames only update transforms and
+    // retain existing tiles underneath instead of thrashing/pruning 60x/sec.
+    const animating = !!(e && (e.pinch || e.flyTo || e.relayout || e.zoomAnim || e.wheelZoom || e.easeTo))
     this._setView(this._map.getCenter(), this._map.getZoom(), animating, animating)
   }
 
@@ -633,8 +641,17 @@ export class GridLayer extends Layer {
 
   _onMoveEnd(): void {
     if (!this._map || this._map._animatingZoom)
-    return
+      return
+    const wasNoPrune = this._noPrune
+    this._noPrune = false
+    const wantedTileZoom = this._tileZoomFor(this._map.getZoom())
+    if (wantedTileZoom !== this._tileZoom) {
+      this._setView(this._map.getCenter(), this._map.getZoom(), false, false)
+      return
+    }
     this._update()
+    if (wasNoPrune && !this._loading)
+      this._pruneTiles()
   }
 
   _getTiledPixelBounds(center: any): Bounds {
@@ -900,15 +917,17 @@ export class GridLayer extends Layer {
     return
 
     entry.loaded = Date.now()
-    if (this._map._fadeAnimated) {
+    const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (this._map._fadeAnimated && !reducedMotion) {
       entry.el.style.opacity = '0'
       if (this._fadeFrame !== undefined)
-      cancelAnimationFrame(this._fadeFrame)
-      this._fadeFrame = requestAnimationFrame(this._updateOpacity.bind(this))
+        cancelAnimationFrame(this._fadeFrame)
+      this._fadeFrame = requestAnimationFrame(this._boundUpdateOpacity)
     }
     else {
       entry.active = true
-      this._pruneTiles()
+      if (!this._noPrune)
+        this._pruneTiles()
     }
 
     if (!err) {
@@ -920,10 +939,15 @@ export class GridLayer extends Layer {
       this._loading = false
       this.fire('load')
 
-      if (!this._map._fadeAnimated)
-      requestAnimationFrame(this._pruneTiles.bind(this))
-      else
-      this._pruneTimeout = setTimeout(this._pruneTiles.bind(this), 250)
+      if (!this._map._fadeAnimated || reducedMotion) {
+        if (!this._noPrune)
+          requestAnimationFrame(this._boundPruneTiles)
+      }
+      else {
+        clearTimeout(this._pruneTimeout as any)
+        const fadeDuration = this.options!.fadeDuration ?? 180
+        this._pruneTimeout = setTimeout(this._boundPruneTiles, fadeDuration + 40)
+      }
     }
   }
 

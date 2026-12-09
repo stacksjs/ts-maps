@@ -102,10 +102,13 @@ export class Marker extends Layer {
 
   update(): this {
     if (this._icon && this._map) {
-      // The icon stands upright at its projected point; the shadow lies on
-      // the ground. On a flat north-up map these are the same point.
-      const pos = this._map._latLngToUprightPoint(this._latlng, this.getAltitude()).round()
-      this._setPos(pos, this._map.latLngToLayerPoint(this._latlng).round())
+      // Round to whole pixels at integer zooms (at rest) for sharp icon
+      // rasterisation; keep exact sub-pixel coordinates at fractional zooms so
+      // markers glide in lockstep with tiles and labels without 1px jitter.
+      const integerZoom = Number.isInteger(this._map._zoom)
+      const upright = this._map._latLngToUprightPoint(this._latlng, this.getAltitude())
+      const ground = this._map.latLngToLayerPoint(this._latlng)
+      this._setPos(integerZoom ? upright.round() : upright, integerZoom ? ground.round() : ground)
     }
     return this
   }
@@ -193,10 +196,10 @@ export class Marker extends Layer {
 
   _setPos(pos: Point, groundPos: Point = pos): void {
     if (this._icon)
-    DomUtil.setPosition(this._icon as HTMLElement, pos)
+      DomUtil.setPosition(this._icon as HTMLElement, pos)
     if (this._shadow)
-    DomUtil.setPosition(this._shadow as HTMLElement, groundPos)
-    this._zIndex = pos.y + this.options!.zIndexOffset
+      DomUtil.setPosition(this._shadow as HTMLElement, groundPos)
+    this._zIndex = Math.round(pos.y) + this.options!.zIndexOffset
     this._resetZIndex()
   }
 
