@@ -47,8 +47,8 @@ export function buildHtml(options: BuildHtmlOptions): string {
     ? `<script src="${escapeAttr(options.runtime.url)}"></script>`
     : `<script>${options.runtime.bundledSource}</script>`
 
-  const initialJson = JSON.stringify(options.initial ?? {})
-  const script = RUNTIME_SCRIPT.replace('__INITIAL__', initialJson)
+  const initialJson = escapeInlineJson(JSON.stringify(options.initial ?? {}))
+  const script = RUNTIME_SCRIPT.replace('__INITIAL__', () => initialJson)
 
   return `<!DOCTYPE html>
 <html>
@@ -81,6 +81,15 @@ ${script}
 
 function escapeAttr(input: string): string {
   return input.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}
+
+function escapeInlineJson(json: string): string {
+  return json
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
 }
 
 // The inline script is stored as a plain string constant so the surrounding
@@ -584,8 +593,12 @@ const RUNTIME_SCRIPT = [
   '      const args = (env.payload && env.payload.args) || [];',
   '      try {',
   // A dotted name reaches one level in — `offline.download`, `offline.list`
-  // — called on the object it belongs to.
+  // — called on the object it belongs to. Block prototype-chain segments.
   '        const path = String(method || "").split(".");',
+  '        const BLOCKED_KEYS = { __proto__: true, constructor: true, prototype: true };',
+  '        for (let i = 0; i < path.length; i++) {',
+  '          if (!path[i] || BLOCKED_KEYS[path[i]]) throw new Error(`disallowed method: ${method}`);',
+  '        }',
   '        let owner = map;',
   '        for (let i = 0; i < path.length - 1 && owner != null; i++) owner = owner[path[i]];',
   '        const fn = owner != null ? owner[path[path.length - 1]] : undefined;',
@@ -605,6 +618,10 @@ const RUNTIME_SCRIPT = [
   '      const p = env.payload || {};',
   '      if (p.center != null && p.zoom != null && typeof map.setView === "function")',
   '        map.setView(p.center, p.zoom);',
+  '      else if (p.center != null && typeof map.setView === "function" && typeof map.getZoom === "function")',
+  '        map.setView(p.center, map.getZoom());',
+  '      else if (p.zoom != null && typeof map.setZoom === "function")',
+  '        map.setZoom(p.zoom);',
   '      if (p.bearing != null && typeof map.setBearing === "function") map.setBearing(p.bearing);',
   '      if (p.pitch != null && typeof map.setPitch === "function") map.setPitch(p.pitch);',
   '    }',

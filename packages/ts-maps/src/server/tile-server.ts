@@ -337,6 +337,8 @@ export function createTileServer(options: TileServerOptions): TileServer {
       return undefined
 
     if (request.method === 'OPTIONS') {
+      if (!cors)
+        return respond(request, 204, null, { Allow: 'GET, HEAD, OPTIONS' })
       return respond(request, 204, null, {
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
         'Access-Control-Allow-Headers': '*',
@@ -349,7 +351,18 @@ export function createTileServer(options: TileServerOptions): TileServer {
     try {
       if (isTileJSON) {
         const body = await getTileJSONBytes(`${url.origin}${base}`)
-        return respond(request, 200, body, { 'Content-Type': 'application/json', 'Cache-Control': tileJSONCacheControl })
+        const version = await archive.getVersion()
+        const etag = `W/"tilejson-${version}-${body.byteLength.toString(36)}"`
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Cache-Control': tileJSONCacheControl,
+          'ETag': etag,
+        }
+        if (!options.publicUrl)
+          headers.Vary = 'Host'
+        if (matchesEtag(request.headers.get('If-None-Match'), etag))
+          return respond(request, 304, null, headers)
+        return respond(request, 200, body, headers)
       }
       const [, z, x, y, ext] = match!
       return await serveTile(request, url, Number(z), Number(x), Number(y), ext!)

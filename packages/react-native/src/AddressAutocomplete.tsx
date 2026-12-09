@@ -97,8 +97,6 @@ export function AddressAutocomplete(props: AddressAutocompleteProps): ReactEleme
     }
   }, [controller])
 
-  useEffect(() => () => controller.destroy(), [controller])
-
   // Every option is followed from the next request on.
   useEffect(() => {
     controller.setOptions(controllerOptions(props))

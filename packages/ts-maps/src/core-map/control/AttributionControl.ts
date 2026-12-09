@@ -5,6 +5,58 @@ import { Control } from './Control'
 
 const ukrainianFlag = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" class="tsmap-attribution-flag"><path fill="#4C7BE1" d="M0 0h12v4H0z"/><path fill="#FFD500" d="M0 4h12v3H0z"/><path fill="#E0BC00" d="M0 7h12v1H0z"/></svg>'
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/**
+ * Sanitize an attribution string: keep plain text and safe `<a>` links
+ * (`http:`/`https:` href, optional `title`/`target`), escaping all other HTML
+ * so remote TileJSON or geocoder attribution strings cannot inject scripts or
+ * event handlers.
+ */
+function sanitizeAttribution(raw: string): string {
+  if (!raw.includes('<'))
+    return escapeHtml(raw)
+  const linkRe = /<a\s+([^>]*?)>([\s\S]*?)<\/a>/gi
+  let out = ''
+  let last = 0
+  let match: RegExpExecArray | null
+  // eslint-disable-next-line no-cond-assign
+  while ((match = linkRe.exec(raw)) !== null) {
+    out += escapeHtml(raw.slice(last, match.index))
+    last = match.index + match[0].length
+    const attrs = match[1]!
+    const label = escapeHtml(match[2]!)
+    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs)
+    const href = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? '').trim() : ''
+    let safeHref = ''
+    try {
+      const parsed = new URL(href)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+        safeHref = parsed.href
+    }
+    catch {
+      // Drop relative or invalid URLs from remote attribution HTML.
+    }
+    if (!safeHref) {
+      out += label
+      continue
+    }
+    const titleMatch = /\btitle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs)
+    const title = titleMatch ? (titleMatch[1] ?? titleMatch[2] ?? '') : ''
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
+    out += `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer"${titleAttr}>${label}</a>`
+  }
+  out += escapeHtml(raw.slice(last))
+  return out
+}
+
 export class AttributionControl extends Control {
   declare _attributions: Record<string, number>
 
@@ -73,7 +125,7 @@ export class AttributionControl extends Control {
     if (this.options!.prefix)
     prefixAndAttribs.push(this.options!.prefix)
     if (attribs.length)
-    prefixAndAttribs.push(attribs.join(', '))
+      prefixAndAttribs.push(attribs.map(sanitizeAttribution).join(', '))
     this._container!.innerHTML = prefixAndAttribs.join(' <span aria-hidden="true">|</span> ')
   }
 }

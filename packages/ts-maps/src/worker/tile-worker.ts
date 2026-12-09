@@ -229,8 +229,27 @@ const STORED_BYTES = 'X-Tile-Stored-Bytes'
 /** The entry space for cached responses. Bumped to orphan entries stored the old way. */
 const CACHE_GENERATION = 'g2'
 
-function cacheKeyFor(url: URL, origin: string = url.origin): string {
-  return `${origin}${url.pathname}?cache=${CACHE_GENERATION}`
+function isSafeKey(key: string): boolean {
+  if (!key || key.startsWith('/') || key.endsWith('/') || /[\x00-\x1F\x7F\\]/.test(key))
+    return false
+  for (const seg of key.split('/')) {
+    if (!seg || seg === '.' || seg === '..')
+      return false
+  }
+  return true
+}
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811C9DC5
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function cacheKeyFor(url: URL, origin?: string, pathname?: string): string {
+  return `${origin ?? url.origin}${pathname ?? url.pathname}?cache=${CACHE_GENERATION}`
 }
 
 /** `next` with the published attribution kept in it, unless replacing was asked for. */
@@ -287,15 +306,20 @@ function fromCache(request: Request, hit: Response): Response {
     return hit
   const headers = new Headers(hit.headers)
   headers.delete(STORED_ENCODING)
+  headers.set('Vary', 'Accept-Encoding')
   if (acceptsEncoding(request.headers.get('Accept-Encoding'), encoding)) {
     headers.set('Content-Encoding', encoding)
     return new Response(hit.body, { status: hit.status, headers, encodeBody: 'manual' } as WorkerResponseInit)
   }
-  headers.delete('Content-Length')
-  const body = hit.body && (encoding === 'gzip' || encoding === 'deflate')
-    ? hit.body.pipeThrough(new DecompressionStream(encoding as 'gzip' | 'deflate'))
-    : hit.body
-  return new Response(body, { status: hit.status, headers })
+  if (hit.body && (encoding === 'gzip' || encoding === 'deflate')) {
+    headers.delete('Content-Length')
+    return new Response(hit.body.pipeThrough(new DecompressionStream(encoding)), { status: hit.status, headers })
+  }
+  // Cannot inflate br/zstd in a Worker without native decompression: keep
+  // Content-Encoding so downstream proxies/clients never mistake compressed
+  // bytes for raw protobuf.
+  headers.set('Content-Encoding', encoding)
+  return new Response(hit.body, { status: hit.status, headers, encodeBody: 'manual' } as WorkerResponseInit)
 }
 
 /** `caches.default` where the runtime has it (Workers), else no response cache. */
@@ -472,8 +496,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
         'Cache-Control': tileCacheControl,
         'ETag': `"${version}-${tile.offset.toString(36)}-${tile.data.length.toString(36)}"`,
       }
-      if (encoding)
+      if (encoding) {
         headers['Content-Encoding'] = encoding
+        headers.Vary = 'Accept-Encoding'
+      }
       return { response: respond(200, tile.data as Uint8Array<ArrayBuffer>, headers, compressed), cacheable: true, bytes: tile.data.length, rawBody: tile.data, encoding }
     }
     catch (error) {
@@ -554,20 +580,24 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     const y = Number(ys)
     if (z > PMTILES_MAX_ZOOM || x >= 2 ** z || y >= 2 ** z)
       return { response: text(400, `Tile ${z}/${x}/${y} does not exist`, NO_STORE) }
-    let archiveKey: string
+    let decodedKey: string
     try {
-      archiveKey = `${decodeURIComponent(rawKey!)}.pmtiles`
+      decodedKey = decodeURIComponent(rawKey!)
     }
     catch {
       return { response: text(400, 'Malformed archive key', NO_STORE) }
     }
+    if (!isSafeKey(decodedKey))
+      return { response: text(400, 'Malformed archive key', NO_STORE) }
+    const archiveKey = `${decodedKey}.pmtiles`
     const event = (cacheTier: TileServedEvent['cacheTier'], bytes: number): Served['event'] => ({ kind: 'tile', archive: archiveKey, z, x, y, cacheTier, bytes })
 
-    // Keyed on the path alone: a query string must not be a way to bypass
-    // the cache and reach R2. On `cacheOrigin` where one is set, so every
-    // hostname of the tileset shares the tile.
+    // Keyed on the canonical decoded path alone: a query string or alternate
+    // percent-encoding must not bypass the cache and reach R2. On `cacheOrigin`
+    // where one is set, so every hostname of the tileset shares the tile.
     const cache = defaultCache()
-    const cacheKey = cacheKeyFor(url, tileCacheOrigin ?? url.origin)
+    const canonicalPath = `${keyPath(decodedKey)}/${z}/${x}/${y}.pbf`
+    const cacheKey = cacheKeyFor(url, tileCacheOrigin ?? url.origin, canonicalPath)
     const cached = await cache?.match(cacheKey)
     if (cached) {
       const { hit, bytes } = options.onServed ? storedBytes(cached) : { hit: cached, bytes: 0 }
@@ -597,7 +627,8 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
 
   async function serveTileJSON(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext): Promise<Served> {
     const event = (cacheTier: TileServedEvent['cacheTier'], bytes: number): Served['event'] => ({ kind: 'tilejson', archive: tilejsonKey, cacheTier, bytes })
-    const cache = defaultCache()
+    const queryKey = url.searchParams.get('key')
+    const cache = queryKey ? undefined : defaultCache()
     const cacheKey = cacheKeyFor(url)
     const cached = await cache?.match(cacheKey)
     if (cached) {
@@ -621,8 +652,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     // the path, so every tile URL is immutable. Everything else is kept.
     const tiles = Array.isArray(document.tiles) ? document.tiles : []
     const archiveKey = archiveKeyFromTileUrl(tiles[0])
-    if (archiveKey)
-      document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.pbf`]
+    if (archiveKey) {
+      const suffix = queryKey ? `?key=${encodeURIComponent(queryKey)}` : ''
+      document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.pbf${suffix}`]
+    }
 
     // This host's name and credit. The TileJSON is cached per host (its key
     // is this request's origin), so one host never serves another's.
@@ -636,16 +669,15 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     if (options.tileJson)
       document = keepAttribution(options.tileJson(document, request), published, replace)
 
-    const encoded = TEXT_ENCODER.encode(JSON.stringify(document))
+    const body = JSON.stringify(document)
+    const encoded = TEXT_ENCODER.encode(body)
     const bytes = encoded.byteLength
     const response = respond(200, encoded as Uint8Array<ArrayBuffer>, {
       'Content-Type': 'application/json',
-      'Cache-Control': tilejsonCacheControl,
+      'Cache-Control': queryKey ? NO_STORE : tilejsonCacheControl,
       // Not the stored object's ETag: this is a different document (its tile
-      // URLs are rewritten), and a browser that cached the stored one straight
-      // from the bucket would revalidate with that ETag, get a 304 and keep
-      // the old document for good.
-      'ETag': `W/"tilejson-${object.etag}"`,
+      // URLs and host metadata are rewritten), so include a hash of the rendered body.
+      'ETag': `W/"tilejson-${object.etag}-${fnv1aHex(body)}"`,
     })
     if (cache)
       ctx.waitUntil(cache.put(cacheKey, forCache(response, metered(bytes), encoded)).catch(() => {}))
@@ -676,6 +708,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       return text(400, 'Malformed key', NO_STORE)
     }
     if (!key)
+      return text(404, 'Not found', NO_STORE)
+    if (!isSafeKey(key))
+      return text(400, 'Malformed key', NO_STORE)
+    if (tileStore && key.startsWith(tileStorePrefix))
       return text(404, 'Not found', NO_STORE)
 
     if (request.method === 'HEAD') {
@@ -772,19 +808,19 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   return {
     async fetch(request, env, ctx) {
       if (request.method === 'OPTIONS') {
-        // The headers the preflight names are allowed, as are the configured
-        // ones (a key header); with neither, the conditional and range ones.
+        // Constrain preflight Allow-Headers to our baseline + configured extraHeaders.
+        const defaults = ['Range', 'If-Match', 'If-None-Match']
+        const allowedSet = new Set([...defaults, ...extraHeaders].map(h => h.toLowerCase()))
         const asked = request.headers.get('Access-Control-Request-Headers')
-        let allowed = defaultPreflightAllowed
+        let allowed: string
         if (asked) {
-          if (extraHeaders.length === 0) {
-            allowed = asked
-          }
-          else {
-            const named = asked.toLowerCase().split(',').map(h => h.trim())
-            const missing = extraHeaders.filter((_, i) => !named.includes(extraHeadersLower[i]!))
-            allowed = missing.length > 0 ? `${asked}, ${missing.join(', ')}` : asked
-          }
+          const requested = asked.split(',').map(h => h.trim()).filter(h => h && allowedSet.has(h.toLowerCase()))
+          const lowerRequested = new Set(requested.map(h => h.toLowerCase()))
+          const extra = extraHeaders.filter((_, i) => !lowerRequested.has(extraHeadersLower[i]!))
+          allowed = [...requested, ...extra].join(', ') || defaultPreflightAllowed
+        }
+        else {
+          allowed = defaultPreflightAllowed
         }
         return respond(204, null, {
           'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',

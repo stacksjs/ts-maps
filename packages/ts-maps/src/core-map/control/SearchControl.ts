@@ -291,6 +291,7 @@ export class SearchControl extends Control {
     // A control moved with setPosition is added again with a fresh field.
     this._view = 'idle'
     this._abort?.abort()
+    this._detailsAbort?.abort()
     clearTimeout(this._timer)
     this._clearPins()
     this._clearStars()
@@ -315,6 +316,8 @@ export class SearchControl extends Control {
     this.history.add({ query })
     this._show('results', { loading: true, title: query })
     const places = await this._run(signal => this.engine.search(query, { near: this._near(), signal }))
+    if (places === undefined)
+      return []
     this._showResults(places, { query })
     return places
   }
@@ -324,6 +327,8 @@ export class SearchControl extends Control {
     this._input!.value = categoryLabel(category, this._locale())
     this._show('results', { loading: true, title: categoryLabel(category, this._locale()) })
     const places = await this._run(signal => this.engine.nearby(category, { near: this._near(), signal }))
+    if (places === undefined)
+      return []
     this._showResults(places, { category })
     return places
   }
@@ -750,17 +755,19 @@ export class SearchControl extends Control {
     }
   }
 
-  async _run(fn: (signal: AbortSignal) => Promise<SearchPlace[]>): Promise<SearchPlace[]> {
+  async _run(fn: (signal: AbortSignal) => Promise<SearchPlace[]>): Promise<SearchPlace[] | undefined> {
     this._abort?.abort()
     const abort = this._abort = new AbortController()
     try {
       const places = this.engine.addStreets(await fn(abort.signal))
+      if (abort.signal.aborted)
+        return undefined
       this._credit = showProviderCredit(this._map, this.engine.provider, this._credit)
-      return abort.signal.aborted ? [] : places
+      return places
     }
     catch (err) {
-      if ((err as Error)?.name === 'AbortError')
-        return []
+      if ((err as Error)?.name === 'AbortError' || abort.signal.aborted)
+        return undefined
       throw err
     }
   }
@@ -1085,6 +1092,7 @@ export class SearchControl extends Control {
       `<button type="button" class="${CLASS}-action" data-action="share">${SHARE}<span>${escape(this._t('search.share'))}</span></button>`,
     ].join('')
     this._rows = []
+    this._body!.setAttribute('role', 'region')
     this._body!.dataset.html = ''
     this._body!.innerHTML = `
       <div class="${CLASS}-place">
@@ -1098,7 +1106,7 @@ export class SearchControl extends Control {
           <button type="button" class="${CLASS}-close" data-action="close-place" aria-label="${escape(this._t('search.close'))}">✕</button>
         </div>
         ${this.options.turnByTurn || this.options.onDirections ? `<button type="button" class="${CLASS}-directions" data-action="directions">${CAR}<span>${escape(this._t('search.directions'))}</span></button>` : ''}
-        ${this._street?.thumbUrl ? `<button type="button" class="${CLASS}-lookaround" data-action="lookaround" style="background-image:url(&quot;${escape(this._street.thumbUrl)}&quot;)"><span>${escape(this._t('lookaround.title'))}</span></button>` : ''}
+        ${this._street?.thumbUrl ? `<button type="button" class="${CLASS}-lookaround" data-action="lookaround"><span>${escape(this._t('lookaround.title'))}</span></button>` : ''}
         <div class="${CLASS}-actions">${actions}</div>
         <div class="${CLASS}-note" role="status" aria-live="polite"></div>
         <div class="${CLASS}-place-info">
@@ -1109,6 +1117,21 @@ export class SearchControl extends Control {
           <div class="${CLASS}-info-label">${escape(this._t('search.coordinates'))}</div><div class="${CLASS}-info-value">${coords}</div>
         </div>
       </div>`
+    if (this._street?.thumbUrl) {
+      const lookaroundBtn = this._body!.querySelector<HTMLElement>(`.${CLASS}-lookaround`)
+      if (lookaroundBtn) {
+        try {
+          const parsed = new URL(this._street.thumbUrl, 'https://localhost')
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            const safeUrl = this._street.thumbUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+            lookaroundBtn.style.backgroundImage = `url("${safeUrl}")`
+          }
+        }
+        catch {
+          // Ignore malformed street thumbnail URLs.
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------

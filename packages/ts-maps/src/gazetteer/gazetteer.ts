@@ -420,9 +420,12 @@ export class Gazetteer implements GeocoderProvider {
     const words = primary.split(' ')
 
     // Every word must match, the last as a prefix so typing "san die" works.
-    // Explicit AND: FTS5 has no implicit AND after a parenthesised group.
-    const match = tokens
-      .map((token, i) => ftsTerm(token, i === tokens.length - 1))
+    // Cap token count so pathological long queries cannot trigger expensive
+    // multi-clause FTS5 scans. Explicit AND: FTS5 has no implicit AND after a
+    // parenthesised group.
+    const capped = tokens.slice(0, 8)
+    const match = capped
+      .map((token, i) => ftsTerm(token, i === capped.length - 1))
       .join(' AND ')
 
     const where = ['gazetteer_fts MATCH ?']
@@ -434,8 +437,16 @@ export class Gazetteer implements GeocoderProvider {
     }
     if (opts.bbox) {
       const [w, s, e, n] = opts.bbox
-      where.push('p.lat BETWEEN ? AND ?', 'p.lng BETWEEN ? AND ?')
-      params.push(s, n, w, e)
+      where.push('p.lat BETWEEN ? AND ?')
+      params.push(s, n)
+      if (w <= e) {
+        where.push('p.lng BETWEEN ? AND ?')
+        params.push(w, e)
+      }
+      else {
+        where.push('(p.lng >= ? OR p.lng <= ?)')
+        params.push(w, e)
+      }
     }
 
     const v2 = this.isV2()
@@ -559,7 +570,15 @@ export class Gazetteer implements GeocoderProvider {
     const maxLng = center.lng + dLng
     let rows: PlaceRow[]
     try {
-      if (this.isV2()) {
+      if (minLng < -180 || maxLng > 180) {
+        const wrapWest = minLng < -180 ? minLng + 360 : minLng
+        const wrapEast = maxLng > 180 ? maxLng - 360 : maxLng
+        rows = this.db.query(`SELECT id, name, ascii, region, region_code, country, country_name, lat, lng, population, timezone
+          FROM gazetteer_places
+          WHERE lat BETWEEN ? AND ? AND (lng >= ? OR lng <= ?)`)
+          .all(minLat, maxLat, wrapWest, wrapEast) as PlaceRow[]
+      }
+      else if (this.isV2()) {
         const minLatCell = Math.floor(minLat * 2)
         const maxLatCell = Math.floor(maxLat * 2)
         const minLngCell = Math.floor(minLng * 2)

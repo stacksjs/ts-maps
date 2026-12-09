@@ -89,8 +89,7 @@ export function MapView(props: MapViewProps): ReactElement {
     }
     if (handle?.injectJavaScript) {
       // Fallback for platforms where postMessage is unavailable.
-      const safe = raw.replace(/\\/g, '\\\\').replace(/`/g, '\\`')
-      handle.injectJavaScript(`window.dispatchEvent(new MessageEvent('message', { data: \`${safe}\` })); true;`)
+      handle.injectJavaScript(`window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(raw)} })); true;`)
     }
   }, [])
 
@@ -106,6 +105,17 @@ export function MapView(props: MapViewProps): ReactElement {
   )
 
   const api = useMemo<MapApi>(() => ({ call }), [call])
+
+  useEffect(() => {
+    readyRef.current = false
+    const pending = pendingRef.current
+    return () => {
+      readyRef.current = false
+      for (const p of pending.values())
+        p.reject(new Error('MapView unmounted or reloaded before call completed'))
+      pending.clear()
+    }
+  }, [runtime])
 
   useEffect(() => {
     if (readyRef.current)
@@ -290,10 +300,12 @@ export function MapView(props: MapViewProps): ReactElement {
           const done = Promise.resolve().then((): Promise<string | null | undefined | void> => {
             if (!offlineStore)
               throw new Error('no offlineStore was given to MapView')
+            if (typeof key !== 'string' || !key)
+              throw new Error('store operation requires a string key')
             if (op === 'get')
               return offlineStore.get(key)
             if (op === 'set')
-              return offlineStore.set(key, value ?? '')
+              return offlineStore.set(key, typeof value === 'string' ? value : '')
             if (op === 'delete')
               return offlineStore.delete(key)
             throw new Error(`unknown store operation: ${String(op)}`)
@@ -334,7 +346,7 @@ export function MapView(props: MapViewProps): ReactElement {
   return createElement(WebView as any, {
     ref: webviewRef,
     source: { html },
-    originWhitelist: ['*'],
+    originWhitelist: ['about:blank', 'https://*', 'http://*'],
     javaScriptEnabled: true,
     domStorageEnabled: true,
     style,

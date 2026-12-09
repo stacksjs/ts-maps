@@ -92,8 +92,17 @@ export function createGazetteerHandler(
       : url.pathname === `${base}/reverse` ? 'reverse' : null
     if (!route)
       return undefined
-    if (request.method !== 'GET' && request.method !== 'HEAD')
-      return json(request, { error: 'Method not allowed' }, 405)
+    if (request.method === 'OPTIONS') {
+      const headers = new Headers(opts.headers)
+      headers.set('Allow', 'GET, HEAD, OPTIONS')
+      headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+      return new Response(null, { status: 204, headers })
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      const headers = new Headers(opts.headers)
+      headers.set('Allow', 'GET, HEAD, OPTIONS')
+      return Response.json({ error: 'Method not allowed' }, { status: 405, headers })
+    }
 
     const { query, options } = parseGazetteerQuery(key => url.searchParams.get(key))
     if (route === 'search')
