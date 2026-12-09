@@ -137,6 +137,7 @@ export function renderGlyphBitmap(glyph: Glyph, options: GlyphDrawOptions): HTML
     color: options.color,
     haloColor: options.haloColor,
     haloWidth: options.haloWidth,
+    edge: 0.75,
   })
   ctx.putImageData(pixels, 0, 0)
   return canvas
@@ -149,6 +150,18 @@ export function renderGlyphBitmap(glyph: Glyph, options: GlyphDrawOptions): HTML
  * recur across every tile on screen; colouring each field per frame would be
  * the most expensive thing the renderer does.
  */
+let nextGlyphUid = 1
+const glyphUids = new WeakMap<Glyph, number>()
+
+function glyphUid(glyph: Glyph): number {
+  let uid = glyphUids.get(glyph)
+  if (uid === undefined) {
+    uid = nextGlyphUid++
+    glyphUids.set(glyph, uid)
+  }
+  return uid
+}
+
 export class GlyphBitmapCache {
   private _entries: Map<string, HTMLCanvasElement | null>
   private _limit: number
@@ -159,10 +172,9 @@ export class GlyphBitmapCache {
   }
 
   get(glyph: Glyph, options: GlyphDrawOptions): HTMLCanvasElement | null {
-    // Size is not part of the key: the bitmap is drawn scaled, so one
-    // rasterisation serves every size — which is the reason to use a distance
-    // field rather than a bitmap font in the first place.
-    const key = `${glyph.id}|${options.color}|${options.haloColor ?? ''}|${options.haloWidth ?? 0}`
+    // Key by glyph object identity (distinguishing fontstacks that share a
+    // codepoint) plus appearance, with true LRU eviction on overflow.
+    const key = `${glyphUid(glyph)}:${glyph.id}|${options.color}|${options.haloColor ?? ''}|${options.haloWidth ?? 0}`
     if (this._entries.has(key)) {
       const hit = this._entries.get(key) ?? null
       this._entries.delete(key)

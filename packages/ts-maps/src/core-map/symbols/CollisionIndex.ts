@@ -77,10 +77,10 @@ export class CollisionIndex {
 
   tryInsert(box: CollisionBox): boolean {
     const cs = this._cellSize
-    const x0 = Math.floor(box.minX / cs)
-    const y0 = Math.floor(box.minY / cs)
-    const x1 = Math.floor(box.maxX / cs)
-    const y1 = Math.floor(box.maxY / cs)
+    const x0 = clampCell(box.minX, cs)
+    const y0 = clampCell(box.minY, cs)
+    const x1 = clampCell(box.maxX, cs)
+    const y1 = clampCell(box.maxY, cs)
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const bucket = this._cells.get(cellKey(cx, cy))
@@ -107,10 +107,10 @@ export class CollisionIndex {
     const cs = this._cellSize
     this._insertBucketed(
       box,
-      Math.floor(box.minX / cs),
-      Math.floor(box.minY / cs),
-      Math.floor(box.maxX / cs),
-      Math.floor(box.maxY / cs),
+      clampCell(box.minX, cs),
+      clampCell(box.minY, cs),
+      clampCell(box.maxX, cs),
+      clampCell(box.maxY, cs),
     )
   }
 
@@ -169,6 +169,13 @@ export class CollisionIndex {
       }
     }
   }
+}
+
+// Clamp cell coordinates so degenerate/behind-camera boxes never iterate huge ranges.
+function clampCell(n: number, cs: number): number {
+  if (!Number.isFinite(n))
+    return 0
+  return Math.max(-1000, Math.min(1000, Math.floor(n / cs)))
 }
 
 // Pack 2D cell coordinates into a single exact integer (zero string allocation).

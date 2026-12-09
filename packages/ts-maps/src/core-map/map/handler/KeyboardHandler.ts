@@ -25,10 +25,11 @@ export class KeyboardHandler extends Handler {
 
   declare _panKeys: Record<string, [number, number]>
   declare _zoomKeys: Record<string, number>
-  _focused = false
+  declare _focused: boolean
 
   initialize(map: any): void {
     super.initialize(map)
+    this._focused = false
     this._setPanDelta(map.options.keyboardPanDelta)
     this._setZoomDelta(map.options.zoomDelta)
   }

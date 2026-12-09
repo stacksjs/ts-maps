@@ -136,6 +136,7 @@ export class LayersControl extends Control {
     const link = this._layersLink = DomUtil.create('a', `${className}-toggle`, container) as HTMLAnchorElement
     link.href = '#'
     link.title = 'Layers'
+    link.setAttribute('aria-label', 'Layers')
     link.setAttribute('role', 'button')
     link.setAttribute('aria-label', 'Layers')
     link.setAttribute('aria-expanded', String(!collapsed))
@@ -246,7 +247,10 @@ export class LayersControl extends Control {
     DomEvent.on(input, 'click', this._onInputClick, this)
 
     const name = document.createElement('span')
-    name.innerHTML = ` ${obj.name}`
+    if (this.options?.allowHtml)
+      name.innerHTML = ` ${obj.name}`
+    else
+      name.textContent = ` ${obj.name}`
 
     const holder = document.createElement('span')
     label.appendChild(holder)

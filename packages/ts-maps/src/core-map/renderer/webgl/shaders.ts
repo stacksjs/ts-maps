@@ -20,7 +20,7 @@ precision highp float;
 uniform vec4 u_color;
 out vec4 fragColor;
 void main() {
-  fragColor = u_color;
+  fragColor = vec4(u_color.rgb * u_color.a, u_color.a);
 }
 `
 
@@ -50,8 +50,8 @@ in float v_edge;
 out vec4 fragColor;
 void main() {
   float d = abs(v_edge);
-  float alpha = 1.0 - smoothstep(0.95, 1.0, d);
-  fragColor = vec4(u_color.rgb, u_color.a * alpha);
+  float a = u_color.a * (1.0 - smoothstep(0.95, 1.0, d));
+  fragColor = vec4(u_color.rgb * a, a);
 }
 `
 
@@ -89,8 +89,10 @@ void main() {
   float innerEdge = 1.0 - (u_stroke_width / max(u_radius, 0.0001));
   float fillAlpha = 1.0 - smoothstep(innerEdge - feather, innerEdge, d);
   float outerAlpha = 1.0 - smoothstep(1.0 - feather, 1.0, d);
-  vec4 inner = vec4(u_color.rgb, u_color.a * fillAlpha);
-  vec4 ring = vec4(u_stroke_color.rgb, u_stroke_color.a * (outerAlpha - fillAlpha));
+  float fillA = u_color.a * fillAlpha;
+  float ringA = u_stroke_color.a * max(outerAlpha - fillAlpha, 0.0);
+  vec4 inner = vec4(u_color.rgb * fillA, fillA);
+  vec4 ring = vec4(u_stroke_color.rgb * ringA, ringA);
   fragColor = inner + ring;
 }
 `
@@ -126,7 +128,8 @@ void main() {
   float n = max(dot(normalize(v_normal), sun), 0.0);
   // Ambient + diffuse — guarantees the unlit sides still show colour.
   float light = 0.45 + 0.55 * n;
-  fragColor = vec4(u_color.rgb * light, u_color.a * u_opacity);
+  float a = u_color.a * u_opacity;
+  fragColor = vec4(u_color.rgb * light * a, a);
 }
 `
 
@@ -158,6 +161,7 @@ void main() {
   // v_uv.y == 1 at top, 0 at bottom. Horizon is at y = 1 - u_horizon_blend.
   float t = smoothstep(1.0 - u_horizon_blend, 1.0, v_uv.y);
   vec4 color = mix(u_horizon_color, u_sky_color, t);
-  fragColor = vec4(color.rgb, color.a * u_pitch_t);
+  float a = color.a * u_pitch_t;
+  fragColor = vec4(color.rgb * a, a);
 }
 `

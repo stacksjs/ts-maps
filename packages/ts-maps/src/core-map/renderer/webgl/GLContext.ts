@@ -14,6 +14,7 @@ export interface GLContextOptions {
   alpha?: boolean
   premultipliedAlpha?: boolean
   antialias?: boolean
+  depth?: boolean
   onContextLost?: () => void
   onContextRestored?: () => void
 }
@@ -32,7 +33,7 @@ export class GLContext {
       alpha: opts?.alpha ?? true,
       premultipliedAlpha: opts?.premultipliedAlpha ?? true,
       antialias: opts?.antialias ?? true,
-      depth: false,
+      depth: opts?.depth ?? true,
       stencil: false,
     }
     const ctx = canvas.getContext('webgl2', attrs) as WebGL2RenderingContext | null

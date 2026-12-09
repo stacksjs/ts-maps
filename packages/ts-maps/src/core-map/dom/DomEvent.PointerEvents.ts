@@ -18,18 +18,30 @@ export function disablePointerDetection(el: Element): void {
 }
 
 function _onSet(e: PointerEvent): void {
-  (e.target as Element).setPointerCapture(e.pointerId)
+  try {
+    (e.target as Element).setPointerCapture?.(e.pointerId)
+  }
+  catch {
+    // Synthetic or already-released pointer events may throw NotFoundError.
+  }
   activePointers.set(e.pointerId, e)
 }
 
 function _onUpdate(e: PointerEvent): void {
   if (activePointers.has(e.pointerId))
-  activePointers.set(e.pointerId, e)
+    activePointers.set(e.pointerId, e)
 }
 
 function _onDelete(e: PointerEvent): void {
-  (e.target as Element).releasePointerCapture(e.pointerId)
-  activePointers.delete(e.pointerId)
+  try {
+    (e.target as Element).releasePointerCapture?.(e.pointerId)
+  }
+  catch {
+    // Ignore NotFoundError so activePointers never leaks a ghost pointer.
+  }
+  finally {
+    activePointers.delete(e.pointerId)
+  }
 }
 
 export function getPointers(): PointerEvent[] {

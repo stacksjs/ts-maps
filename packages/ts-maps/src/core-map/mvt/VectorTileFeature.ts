@@ -156,9 +156,9 @@ export class VectorTileFeature {
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
         const zx = pbf.readVarint()
         const zy = pbf.readVarint()
-        // Zigzag decode: (n >> 1) ^ (-(n & 1)).
-        x += (zx >> 1) ^ (-(zx & 1))
-        y += (zy >> 1) ^ (-(zy & 1))
+        // Zigzag decode: (n >>> 1) ^ (-(n & 1)).
+        x += (zx >>> 1) ^ (-(zx & 1))
+        y += (zy >>> 1) ^ (-(zy & 1))
 
         if (cmd === CMD_MOVE_TO) {
           if (line !== null)

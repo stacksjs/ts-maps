@@ -57,13 +57,14 @@ function lonToTileX(lon: number, z: number): number {
 }
 
 function latToTileY(lat: number, z: number): number {
-  const rad = (lat * Math.PI) / 180
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat))
+  const rad = (clamped * Math.PI) / 180
   return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * 2 ** z)
 }
 
 function clampTile(v: number, z: number): number {
   const max = 2 ** z - 1
-  if (v < 0) return 0
+  if (!Number.isFinite(v) || v < 0) return 0
   if (v > max) return max
   return v
 }
@@ -76,14 +77,18 @@ export function computeTileCoords(
   const [zMin, zMax] = zoomRange
   const out: TileCoord[] = []
   for (let z = zMin; z <= zMax; z++) {
-    const x0 = clampTile(lonToTileX(Math.min(west, east), z), z)
-    const x1 = clampTile(lonToTileX(Math.max(west, east), z), z)
+    const maxTile = 2 ** z - 1
     // Note: tile-Y is inverted relative to lat — north → smaller Y.
     const y0 = clampTile(latToTileY(Math.max(south, north), z), z)
     const y1 = clampTile(latToTileY(Math.min(south, north), z), z)
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        out.push({ x, y, z })
+    const xRanges: Array<[number, number]> = west <= east
+      ? [[clampTile(lonToTileX(west, z), z), clampTile(lonToTileX(east, z), z)]]
+      : [[clampTile(lonToTileX(west, z), z), maxTile], [0, clampTile(lonToTileX(east, z), z)]]
+    for (const [x0, x1] of xRanges) {
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          out.push({ x, y, z })
+        }
       }
     }
   }
@@ -91,7 +96,13 @@ export function computeTileCoords(
 }
 
 function fillTileUrl(tmpl: string, c: TileCoord): string {
-  return tmpl.replace('{z}', String(c.z)).replace('{x}', String(c.x)).replace('{y}', String(c.y))
+  const tmsY = (2 ** c.z - 1) - c.y
+  return tmpl
+    .replace(/\{z\}/g, String(c.z))
+    .replace(/\{x\}/g, String(c.x))
+    .replace(/\{y\}/g, String(c.y))
+    .replace(/\{-y\}/g, String(tmsY))
+    .replace(/\{s\}/g, 'a')
 }
 
 export async function saveOfflineRegion(
@@ -117,6 +128,8 @@ export async function saveOfflineRegion(
 
   async function worker(): Promise<void> {
     while (cursor < coords.length) {
+      if (options.signal?.aborted)
+        break
       const idx = cursor++
       const c = coords[idx]
       const url = fillTileUrl(template, c)
@@ -128,6 +141,8 @@ export async function saveOfflineRegion(
           result.saved++
       }
       catch {
+        if (options.signal?.aborted)
+          break
         result.failed++
       }
       completed++

@@ -173,14 +173,14 @@ export class OfflineMaps extends Evented {
   concurrency: number
   maxTiles: number
   /** The map a bare `download({ bounds })` takes its layers from: the last one to hand this manager out. */
-  map?: any
+  declare map?: any
   /** Read downloaded tiles at all. */
   enabled: boolean = true
   _onlyOffline: boolean = false
 
   _fetch: (url: string, init?: RequestInit) => Promise<Response>
   /** See `OfflineMapsOptions.transformRequest`. */
-  transformRequest?: RequestTransformFunction
+  declare transformRequest?: RequestTransformFunction
   _regions: Map<string, OfflineRegionRecord> = new Map()
   _ready: Promise<void> | null = null
   _loaded: boolean = false
@@ -190,17 +190,17 @@ export class OfflineMaps extends Evented {
   _measuredTerrain: { bytes: number, tiles: number } = { bytes: 0, tiles: 0 }
   _places: Promise<OfflinePlace[]> | null = null
   _graphs: Map<string, Promise<RoadGraph>> = new Map()
-  _geocoder?: OfflineGeocoder
-  _directions?: OfflineDirections
+  declare _geocoder?: OfflineGeocoder
+  declare _directions?: OfflineDirections
   _autoUpdate: AutoUpdateOptions | false
   autoResume: boolean
   persist: boolean
   _persistAsked = false
   _updating: Promise<void> | null = null
-  _unwatch?: () => void
+  declare _unwatch?: () => void
   background: boolean
-  schema?: TileSchema
-  _channel?: BroadcastChannel
+  declare schema?: TileSchema
+  declare _channel?: BroadcastChannel
   /** Background downloads this page follows, by region: called when the service worker says one ended. */
   _waiting: Map<string, (region: OfflineRegionRecord | undefined) => void> = new Map()
 

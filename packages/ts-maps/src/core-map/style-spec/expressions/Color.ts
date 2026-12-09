@@ -199,11 +199,20 @@ function parseHex(hex: string): RGBA | null {
     return [(r * 17) / 255, (g * 17) / 255, (b * 17) / 255, (a * 17) / 255]
   }
   if (len === 6 || len === 8) {
-    const r = (hexDigit(hex[0]!) << 4) | hexDigit(hex[1]!)
-    const g = (hexDigit(hex[2]!) << 4) | hexDigit(hex[3]!)
-    const b = (hexDigit(hex[4]!) << 4) | hexDigit(hex[5]!)
-    const a = len === 8 ? ((hexDigit(hex[6]!) << 4) | hexDigit(hex[7]!)) : 255
-    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null
+    const rHi = hexDigit(hex[0]!)
+    const rLo = hexDigit(hex[1]!)
+    const gHi = hexDigit(hex[2]!)
+    const gLo = hexDigit(hex[3]!)
+    const bHi = hexDigit(hex[4]!)
+    const bLo = hexDigit(hex[5]!)
+    const aHi = len === 8 ? hexDigit(hex[6]!) : 15
+    const aLo = len === 8 ? hexDigit(hex[7]!) : 15
+    if (Number.isNaN(rHi) || Number.isNaN(rLo) || Number.isNaN(gHi) || Number.isNaN(gLo) || Number.isNaN(bHi) || Number.isNaN(bLo) || Number.isNaN(aHi) || Number.isNaN(aLo))
+      return null
+    const r = (rHi << 4) | rLo
+    const g = (gHi << 4) | gLo
+    const b = (bHi << 4) | bLo
+    const a = (aHi << 4) | aLo
     return [r / 255, g / 255, b / 255, a / 255]
   }
   return null

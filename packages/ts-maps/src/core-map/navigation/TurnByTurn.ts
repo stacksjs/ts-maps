@@ -197,7 +197,11 @@ export class TurnByTurn extends Evented {
    */
   _trip: string | undefined = undefined
   _givenDirections: DirectionsProvider | undefined
-  _interrupt = (): void => this._pauseFollow()
+  declare _wheelInterrupt?: () => void
+
+  _interrupt(): void {
+    this._pauseFollow()
+  }
 
   constructor(map: any, options: TurnByTurnOptions = {}) {
     super()
@@ -321,8 +325,10 @@ export class TurnByTurn extends Evented {
     this._speak(road ? t('nav.startingOn', { name: road }) : t('nav.starting'))
     this._startPositions()
     this._following = true
-    this.map.on('dragstart', this._interrupt)
-    this.map.getContainer().addEventListener('wheel', this._interrupt, { passive: true })
+    this.map.on('dragstart', this._interrupt, this)
+    if (!this._wheelInterrupt)
+      this._wheelInterrupt = () => this._pauseFollow()
+    this.map.getContainer().addEventListener('wheel', this._wheelInterrupt, { passive: true })
     this._startFollowLoop()
     this.fire('start', { route })
   }
@@ -335,8 +341,9 @@ export class TurnByTurn extends Evented {
     if (this._frame !== null)
       cancelAnimationFrame(this._frame)
     this._frame = null
-    this.map.off?.('dragstart', this._interrupt)
-    this.map.getContainer?.()?.removeEventListener?.('wheel', this._interrupt)
+    this.map.off?.('dragstart', this._interrupt, this)
+    if (this._wheelInterrupt)
+      this.map.getContainer?.()?.removeEventListener?.('wheel', this._wheelInterrupt)
     for (const layer of [...this._lines, ...this._traveled])
       layer.remove()
     this._lines = []

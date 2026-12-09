@@ -45,6 +45,8 @@ export class CooperativeGesturesHandler extends Handler {
   declare _hideTimer?: ReturnType<typeof setTimeout>
   /** Where a lone finger went down, to tell a swipe from a tap. */
   declare _touchStart?: { x: number, y: number } | null
+  declare _boundTouchStart?: (e: TouchEvent) => void
+  declare _boundTouchMove?: (e: TouchEvent) => void
 
   addHooks(): void {
     const container: HTMLElement = this._map._container
@@ -57,15 +59,21 @@ export class CooperativeGesturesHandler extends Handler {
     // Touch events rather than pointer events for the hint: once the browser
     // takes a swipe over to scroll the page it cancels the pointer, but touch
     // events keep coming. Passive, so the scroll is never held up.
-    container.addEventListener('touchstart', this._onTouchStart, { passive: true })
-    container.addEventListener('touchmove', this._onTouchMove, { passive: true })
+    this._boundTouchStart = (e: TouchEvent) => this._onTouchStart(e)
+    this._boundTouchMove = (e: TouchEvent) => this._onTouchMove(e)
+    container.addEventListener('touchstart', this._boundTouchStart, { passive: true })
+    container.addEventListener('touchmove', this._boundTouchMove, { passive: true })
   }
 
   removeHooks(): void {
     const container: HTMLElement = this._map._container
     container.classList.remove('tsmap-cooperative')
-    container.removeEventListener('touchstart', this._onTouchStart)
-    container.removeEventListener('touchmove', this._onTouchMove)
+    if (this._boundTouchStart)
+      container.removeEventListener('touchstart', this._boundTouchStart)
+    if (this._boundTouchMove)
+      container.removeEventListener('touchmove', this._boundTouchMove)
+    this._boundTouchStart = undefined
+    this._boundTouchMove = undefined
     clearTimeout(this._hideTimer)
     this._hint?.remove()
     this._hint = undefined
@@ -102,14 +110,13 @@ export class CooperativeGesturesHandler extends Handler {
     return this.active() && e.pointerType === 'touch'
   }
 
-  // Arrow properties, so they can be removed by identity.
-  _onTouchStart = (e: TouchEvent): void => {
+  _onTouchStart(e: TouchEvent): void {
     const touch = e.touches.length === 1 ? e.touches[0] : undefined
     this._touchStart = touch ? { x: touch.clientX, y: touch.clientY } : null
   }
 
   /** A lone finger that has travelled is a swipe the page took: say why. */
-  _onTouchMove = (e: TouchEvent): void => {
+  _onTouchMove(e: TouchEvent): void {
     const start = this._touchStart
     const touch = e.touches.length === 1 ? e.touches[0] : undefined
     if (!start || !touch || !this.active())

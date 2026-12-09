@@ -5,7 +5,7 @@ import { Bounds } from '../geometry/Bounds'
 import { Layer } from './Layer'
 
 export class ImageOverlay extends Layer {
-  _url: any
+  declare _url: any
   declare _bounds: LatLngBounds
   declare _image?: HTMLImageElement | HTMLVideoElement | SVGElement | any
 
@@ -45,8 +45,8 @@ export class ImageOverlay extends Layer {
   }
 
   setStyle(styleOpts: any): this {
-    if (styleOpts.opacity)
-    this.setOpacity(styleOpts.opacity)
+    if (styleOpts.opacity !== undefined)
+      this.setOpacity(styleOpts.opacity)
     return this
   }
 

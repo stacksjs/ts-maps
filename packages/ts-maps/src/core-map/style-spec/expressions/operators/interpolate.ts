@@ -171,8 +171,29 @@ function pickBlender(returnType: CompiledExpression['returnType']): Blender {
       return out
     }
   }
-  // step-wise fallback for anything we can't blend.
-  return (a, _b, t) => (t < 1 ? a : _b)
+  // Dynamic runtime blend when compile-time return type is `'value'` (e.g. stops
+  // produced by `case`, `match`, `coalesce`, or `get`).
+  return (a, b, t) => {
+    if (typeof a === 'number' && typeof b === 'number')
+      return a + (b - a) * t
+    if (typeof a === 'string' && typeof b === 'string') {
+      const ac = toRgba(a)
+      const bc = toRgba(b)
+      if (ac && bc)
+        return formatRgba(lerpColor(ac, bc, t))
+      return t < 1 ? a : b
+    }
+    if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
+      const out: number[] = new Array(a.length)
+      for (let i = 0; i < a.length; i++) {
+        if (typeof a[i] !== 'number' || typeof b[i] !== 'number')
+          return t < 1 ? a : b
+        out[i] = (a[i] as number) + ((b[i] as number) - (a[i] as number)) * t
+      }
+      return out
+    }
+    return t < 1 ? a : b
+  }
 }
 
 function toRgba(v: unknown): RGBA | null {

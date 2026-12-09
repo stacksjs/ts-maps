@@ -14,10 +14,22 @@ function isLegacyShape(filter: unknown[]): boolean {
   if (filter.length === 0) return false
   const head = filter[0]
   if (typeof head !== 'string') return false
-  if (head === 'has' || head === '!has' || head === 'in' || head === '!in')
-    return typeof filter[1] === 'string'
-  if (COMPARATORS.has(head))
-    return typeof filter[1] === 'string'
+  if (head === 'has' || head === '!has')
+    return typeof filter[1] === 'string' && filter.length === 2
+  if (head === 'in' || head === '!in') {
+    // Modern expression `['in', 'needle', ['get', 'haystack']]` has an
+    // expression array as the 3rd element; legacy `['in', 'prop', 'a', 'b']`
+    // only has primitive literals after the property name.
+    if (typeof filter[1] !== 'string')
+      return false
+    return !(filter.length === 3 && Array.isArray(filter[2]))
+  }
+  if (COMPARATORS.has(head)) {
+    // Modern `['==', 'literal', ['get', 'prop']]` has an expression array on the RHS.
+    if (typeof filter[1] !== 'string')
+      return false
+    return !Array.isArray(filter[2])
+  }
   if (COMBINATORS.has(head)) {
     // A combinator at the top-level with legacy children is itself legacy.
     for (let i = 1; i < filter.length; i++) {

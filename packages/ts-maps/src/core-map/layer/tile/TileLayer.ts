@@ -131,7 +131,7 @@ export class TileLayer extends GridLayer {
       .catch(() => this._resolveOnline(tile, url))
   }
 
-  _removedTiles?: WeakSet<HTMLElement>
+  declare _removedTiles?: WeakSet<HTMLElement>
 
   /** True while `tile` has not been aborted or removed from the layer. */
   _isLiveTile(tile: HTMLElement): boolean {

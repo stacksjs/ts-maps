@@ -78,6 +78,7 @@ export function flatTileBuffers(tile: FlatTile): ArrayBuffer[] {
 export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   const buf = bytes
   const len = buf.length
+  const dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   let pos = 0
 
   const g = globalThis as { __tsMapsUtf8Decoder?: TextDecoder }
@@ -155,15 +156,9 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       let negHigh = (~high) >>> 0
       if (negLow === 0)
         negHigh = (negHigh + 1) >>> 0
-      const mag = negHigh * SHIFT_LEFT_32 + negLow
-      if (mag > Number.MAX_SAFE_INTEGER)
-        throw new Error('Varint exceeds safe integer range')
-      return -mag
+      return -(negHigh * SHIFT_LEFT_32 + negLow)
     }
-    const val = (high >>> 0) * SHIFT_LEFT_32 + (low >>> 0)
-    if (val > Number.MAX_SAFE_INTEGER)
-      throw new Error('Varint exceeds safe integer range')
-    return val
+    return (high >>> 0) * SHIFT_LEFT_32 + (low >>> 0)
   }
 
   function readSVarint(): number {
@@ -203,15 +198,11 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     return out
   }
 
-  let dataView: DataView | null = null
-
   function readDouble(): number {
     if (pos + 8 > len) {
       pos = len
       return 0
     }
-    if (!dataView)
-      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
     const v = dataView.getFloat64(pos, true)
     pos += 8
     return v
@@ -222,8 +213,6 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       pos = len
       return 0
     }
-    if (!dataView)
-      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
     const v = dataView.getFloat32(pos, true)
     pos += 4
     return v
@@ -373,8 +362,18 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
           ids[f] = readVarint()
         }
         else if (gtag === 2) {
-          const tagsEnd = Math.min(readVarint() + pos, end, len)
-          while (pos < tagsEnd && pos < len) {
+          if (gwire === 2) {
+            const tagsEnd = Math.min(readVarint() + pos, end, len)
+            while (pos < tagsEnd && pos < len) {
+              if (tagsLen >= tagsBuf.length) {
+                const next = new Uint32Array(tagsBuf.length * 2)
+                next.set(tagsBuf)
+                tagsBuf = next
+              }
+              tagsBuf[tagsLen++] = readVarint()
+            }
+          }
+          else {
             if (tagsLen >= tagsBuf.length) {
               const next = new Uint32Array(tagsBuf.length * 2)
               next.set(tagsBuf)
@@ -428,8 +427,8 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
             break
           }
           const zy = readVarint()
-          x += (zx >> 1) ^ (-(zx & 1))
-          y += (zy >> 1) ^ (-(zy & 1))
+          x += (zx >>> 1) ^ (-(zx & 1))
+          y += (zy >>> 1) ^ (-(zy & 1))
 
           if (cmd === 1) {
             if (inRing) {

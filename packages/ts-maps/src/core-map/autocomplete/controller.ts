@@ -276,6 +276,7 @@ export class AddressAutocompleteController {
       language: this.options.language,
       countries: this.options.countries,
       bbox: this.options.bbox,
+      types: this.options.types,
       proximity: typeof proximity === 'function' ? proximity() : proximity,
       signal,
     }

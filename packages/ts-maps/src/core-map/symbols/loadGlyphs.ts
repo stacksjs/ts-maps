@@ -62,9 +62,11 @@ export function decodeGlyphPbf(bytes: Uint8Array): GlyphRange {
   const pbf = new Pbf(bytes)
 
   while (pbf.pos < pbf.length) {
-    const tag = pbf.readVarint() >> 3
+    const value = pbf.readVarint()
+    const tag = value >> 3
+    pbf.type = value & 0x7
     if (tag !== 1) {
-      pbf.skip(tag << 3)
+      pbf.skip(value)
       continue
     }
 

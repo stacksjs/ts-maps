@@ -169,10 +169,10 @@ export class RasterDEMLayer extends TileLayer {
     return canvas
   }
 
-  _scratchCanvas?: HTMLCanvasElement
-  _scratchElev?: Float32Array
-  _scratchOut?: ImageData
-  _aborts?: Map<HTMLCanvasElement, AbortController>
+  declare _scratchCanvas?: HTMLCanvasElement
+  declare _scratchElev?: Float32Array
+  declare _scratchOut?: ImageData
+  declare _aborts?: Map<HTMLCanvasElement, AbortController>
 
   onRemove(map: any): void {
     if (this._aborts) {

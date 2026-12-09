@@ -21,6 +21,8 @@ export interface SdfRenderOptions {
   haloColor?: string
   /** Halo width in icon pixels. Zero, or absent, means no halo. */
   haloWidth?: number
+  /** Normalized distance value that represents the glyph/icon edge (0.5 for sprites, 0.75 for Fontnik/Mapbox PBF glyphs). */
+  edge?: number
 }
 
 /**
@@ -81,12 +83,13 @@ export function renderSdfPixels(
   // the edge, which is what turns a halo width in pixels into a threshold. The
   // band is the width of the antialiased edge: narrow enough to look crisp,
   // wide enough not to stair-step.
-  const haloEdge = halo ? Math.max(0.02, 0.5 - haloWidth / 16) : 0
+  const edge = options.edge ?? 0.5
+  const haloEdge = halo ? Math.max(0.02, edge - haloWidth / 16) : 0
   const band = 0.06
 
   for (let i = 0; i < width * height; i++) {
     const distance = field[i * 4 + 3] / 255
-    const inside = smoothstep(0.5 - band, 0.5 + band, distance)
+    const inside = smoothstep(edge - band, edge + band, distance)
     const outline = halo ? smoothstep(haloEdge - band, haloEdge + band, distance) : 0
 
     // Fill over halo. Compositing them this way round means the two blend

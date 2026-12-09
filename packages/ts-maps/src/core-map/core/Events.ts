@@ -134,13 +134,17 @@ export class Evented extends Class {
       const listeners = this._events[type]
       if (listeners) {
         this._firingCount = (this._firingCount || 0) + 1
-        for (const l of listeners) {
-          const fn = l.fn
-          if (l.once)
-          this.off(type, fn, l.ctx)
-          fn.call(l.ctx || this, event)
+        try {
+          for (const l of listeners) {
+            const fn = l.fn
+            if (l.once)
+              this.off(type, fn, l.ctx)
+            fn.call(l.ctx || this, event)
+          }
         }
-        this._firingCount--
+        finally {
+          this._firingCount--
+        }
       }
     }
 

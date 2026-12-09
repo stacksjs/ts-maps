@@ -54,6 +54,8 @@ export async function cachedFetch(
     // `pmtiles://` tile URLs are read from their archive and cached under that
     // same URL, so a tile saved here is found again by the map with no network.
     const res = await pmtilesFetch(request?.url ?? url, { ...request?.init, signal })
+    if (!res.ok)
+      throw new Error(`Tile fetch failed with HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`)
     const buf = new Uint8Array(await res.arrayBuffer())
     const mime = res.headers.get('content-type') ?? 'application/octet-stream'
     if (!noStore)
