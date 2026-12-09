@@ -272,12 +272,12 @@ export class GoogleDirections implements DirectionsProvider {
       params.set('alternatives', 'true')
     if (opts?.language)
       params.set('language', opts.language)
-    if (this.traffic && (opts?.profile ?? 'driving') === 'driving')
-      params.set('departure_time', 'now')
     if (opts?.arriveBy)
       params.set('arrival_time', String(Math.round(opts.arriveBy.getTime() / 1000)))
     else if (opts?.departAt)
       params.set('departure_time', String(Math.round(opts.departAt.getTime() / 1000)))
+    else if (this.traffic && (opts?.profile ?? 'driving') === 'driving')
+      params.set('departure_time', 'now')
     const url = `${this.baseUrl}/directions/json?${params.toString()}`
     const raw = (await fetchJson(url, opts?.signal)) as GoogleDirectionsResponse
     if (raw.status !== 'OK' && raw.status !== 'ZERO_RESULTS')

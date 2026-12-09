@@ -44,6 +44,8 @@ async function fetchOsrmJson<T>(
   url: string,
   opts: { fetcher?: typeof fetch, timeoutMs?: number, maxBytes?: number, signal?: AbortSignal },
 ): Promise<T> {
+  if (opts.signal?.aborted)
+    throw opts.signal.reason instanceof Error ? opts.signal.reason : new DOMException('The operation was aborted.', 'AbortError')
   const controller = new AbortController()
   const timer = opts.timeoutMs && opts.timeoutMs > 0 ? setTimeout(() => controller.abort(), opts.timeoutMs) : undefined
   const onAbort = (): void => controller.abort()
@@ -57,8 +59,33 @@ async function fetchOsrmJson<T>(
       const lengthHeader = res.headers.get('content-length')
       if (lengthHeader && Number(lengthHeader) > opts.maxBytes)
         throw new Error(`OSRM response exceeded maxBytes (${opts.maxBytes})`)
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader()
+        const chunks: Uint8Array[] = []
+        let total = 0
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done)
+            break
+          if (value) {
+            total += value.byteLength
+            if (total > opts.maxBytes) {
+              void reader.cancel()
+              throw new Error(`OSRM response exceeded maxBytes (${opts.maxBytes})`)
+            }
+            chunks.push(value)
+          }
+        }
+        const merged = new Uint8Array(total)
+        let offset = 0
+        for (const chunk of chunks) {
+          merged.set(chunk, offset)
+          offset += chunk.byteLength
+        }
+        return JSON.parse(new TextDecoder().decode(merged)) as T
+      }
       const text = await res.text()
-      if (text.length > opts.maxBytes)
+      if (new TextEncoder().encode(text).byteLength > opts.maxBytes)
         throw new Error(`OSRM response exceeded maxBytes (${opts.maxBytes})`)
       return JSON.parse(text) as T
     }

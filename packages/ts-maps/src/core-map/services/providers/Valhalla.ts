@@ -289,7 +289,7 @@ export class ValhallaIsochrone implements IsochroneProvider {
     const body: Record<string, unknown> = {
       locations: [{ lat: center.lat, lon: center.lng }],
       costing: costingMap[opts.profile ?? 'driving'] ?? 'auto',
-      contours: opts.contours.map(v => metric === 'distance' ? { distance: v } : { time: v }),
+      contours: opts.contours.map(v => metric === 'distance' ? { distance: v / 1000 } : { time: v }),
       polygons: true,
     }
     if (typeof opts.denoise === 'number')
@@ -300,7 +300,8 @@ export class ValhallaIsochrone implements IsochroneProvider {
     const raw = (await postJson(url, body, opts.signal)) as ValhallaIsochroneResponse
     const out: IsochronePolygon[] = []
     for (const feature of raw.features ?? []) {
-      const contour = feature.properties?.contour ?? 0
+      const rawContour = feature.properties?.contour ?? 0
+      const contour = metric === 'distance' ? rawContour * 1000 : rawContour
       const { geometry } = feature
       if (geometry.type === 'Polygon') {
         const rings = geometry.coordinates as [number, number][][]
@@ -374,8 +375,8 @@ export class ValhallaMatrix implements MatrixProvider {
       const dRow: number[] = []
       const distRow: number[] = []
       for (const cell of row) {
-        dRow.push(cell.time ?? 0)
-        distRow.push((cell.distance ?? 0) * 1000) // km → m
+        dRow.push(cell.time ?? Number.POSITIVE_INFINITY)
+        distRow.push(cell.distance != null ? cell.distance * 1000 : Number.POSITIVE_INFINITY) // km → m
       }
       durations.push(dRow)
       distances.push(distRow)

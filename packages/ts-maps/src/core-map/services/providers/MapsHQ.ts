@@ -65,7 +65,7 @@ export interface MapsHQClientOptions {
 
 export type MapsHQGeocoderOptions = MapsHQClientOptions
 
-/** A MapsHQ error answer: `status` is the HTTP status, `code` MapsHQ's stable code (`invalid_parameter`, `engine_unavailable`, …). */
+/** A MapsHQ error answer: `status` is the HTTP status, `code` MapsHQ's stable code (`invalid_parameter`, `unavailable`, …). */
 export class MapsHQError extends Error {
   status: number
   code: string
@@ -73,18 +73,21 @@ export class MapsHQError extends Error {
   requestId?: string
   /** The parameter a validation error names. */
   param?: string
+  /** Milliseconds before retrying, when the server sends `Retry-After` (e.g. 503 `unavailable`). */
+  retryAfter?: number
 
-  constructor(message: string, details: { status: number, code: string, requestId?: string, param?: string }) {
+  constructor(message: string, details: { status: number, code: string, requestId?: string, param?: string, retryAfter?: number }) {
     super(message)
     this.name = 'MapsHQError'
     this.status = details.status
     this.code = details.code
     this.requestId = details.requestId
     this.param = details.param
+    this.retryAfter = details.retryAfter
   }
 }
 
-/** 401 (`missing_key`, `invalid_key`) or 403 (`origin_not_allowed`, `insufficient_scope`): the key will not work until it is changed. */
+/** 401 (`missing_key`, `invalid_key`) or 403 (`origin_not_allowed`, `scope_not_allowed`): the key will not work until it is changed. */
 export class MapsHQAuthError extends MapsHQError {
   constructor(message: string, details: { status: number, code: string, requestId?: string }) {
     super(message, details)
@@ -97,12 +100,15 @@ export class MapsHQQuotaError extends MapsHQError {
   upgradeUrl?: string
   /** Milliseconds until the quota resets, where the answer says. */
   retryAfter?: number
+  /** When the quota resets, parsed from `reset_at` when present. */
+  resetAt?: Date
 
-  constructor(message: string, details: { code: string, requestId?: string, upgradeUrl?: string, retryAfter?: number }) {
+  constructor(message: string, details: { code: string, requestId?: string, upgradeUrl?: string, retryAfter?: number, resetAt?: Date }) {
     super(message, { status: 429, ...details })
     this.name = 'MapsHQQuotaError'
     this.upgradeUrl = details.upgradeUrl
     this.retryAfter = details.retryAfter
+    this.resetAt = details.resetAt
   }
 }
 
@@ -114,12 +120,14 @@ export class MapsHQRateLimitError extends RateLimitError {
   status: number = 429
   code: string
   requestId?: string
+  detail?: string
 
-  constructor(retryAfter: number, details: { code: string, requestId?: string }) {
+  constructor(retryAfter: number, details: { code: string, requestId?: string, detail?: string }) {
     super('mapshq', retryAfter)
     this.name = 'MapsHQRateLimitError'
     this.code = details.code
     this.requestId = details.requestId
+    this.detail = details.detail
   }
 }
 
@@ -130,6 +138,8 @@ interface ProblemBody {
   title?: string
   detail?: string
   param?: string
+  request_id?: string
+  reset_at?: string
   upgrade_url?: string
 }
 
@@ -146,18 +156,22 @@ export async function mapsHQError(response: Response): Promise<Error> {
     body = await response.json() as ProblemBody
   }
   catch {}
-  const requestId = response.headers.get('X-Request-Id') ?? undefined
+  const requestId = response.headers.get('X-Request-Id') ?? body.request_id ?? undefined
   const code = body.code ?? body.error ?? `http_${response.status}`
-  const message = `MapsHQ ${response.status} ${code}: ${body.message ?? body.detail ?? body.title ?? response.statusText}`
+  const detail = body.message ?? body.detail ?? body.title ?? response.statusText
+  const message = `MapsHQ ${response.status} ${code}: ${detail}`
   if (response.status === 401 || response.status === 403)
     return new MapsHQAuthError(message, { status: response.status, code, requestId })
   if (response.status === 429) {
-    const retryAfter = retryAfterMs(response)
+    const parsedReset = body.reset_at ? new Date(body.reset_at) : undefined
+    const resetAt = parsedReset && !Number.isNaN(parsedReset.getTime()) ? parsedReset : undefined
+    const retryAfter = retryAfterMs(response) ?? (resetAt ? Math.max(0, resetAt.getTime() - Date.now()) : undefined)
     if (code === 'quota_exceeded')
-      return new MapsHQQuotaError(message, { code, requestId, upgradeUrl: body.upgrade_url, retryAfter })
-    return new MapsHQRateLimitError(retryAfter ?? 1000, { code, requestId })
+      return new MapsHQQuotaError(message, { code, requestId, upgradeUrl: body.upgrade_url, retryAfter, resetAt })
+    return new MapsHQRateLimitError(retryAfter ?? 1000, { code, requestId, detail })
   }
-  return new MapsHQError(message, { status: response.status, code, requestId, param: body.param })
+  const retryAfter = response.status === 503 ? retryAfterMs(response) : undefined
+  return new MapsHQError(message, { status: response.status, code, requestId, param: body.param, retryAfter })
 }
 
 /**
@@ -219,11 +233,14 @@ export class MapsHQClient {
       : undefined
     const qs = init.params?.toString()
     const url = qs ? `${target}?${qs}` : target
-    const headers: Record<string, string> = { Accept: init.accept ?? 'application/json', ...this.headers }
-    if (init.withKey !== false)
+    const headers: Record<string, string> = { Accept: init.accept ?? 'application/json' }
+    if (init.withKey !== false) {
+      Object.assign(headers, this.headers)
       headers[MAPSHQ_KEY_HEADER] = this.apiKey
+    }
     if (init.body !== undefined)
       headers['Content-Type'] = 'application/json'
+    let detachAbort = true
     try {
       const response = await (this.fetcher ?? fetch)(url, {
         method: init.method ?? 'GET',
@@ -235,6 +252,8 @@ export class MapsHQClient {
         return null
       if (!response.ok)
         throw await mapsHQError(response)
+      if (init.streamBody && response.body)
+        detachAbort = false
       return response
     }
     catch (err) {
@@ -245,7 +264,7 @@ export class MapsHQClient {
     finally {
       if (timer !== undefined)
         clearTimeout(timer)
-      if (!init.streamBody)
+      if (detachAbort)
         signal?.removeEventListener('abort', onAbort)
     }
   }
@@ -287,10 +306,13 @@ export function normalizeMapsHQResult(result: GeocodingResult): GeocodingResult 
 /** A MapsHQ result as a suggestion: its stable id, the label split at the first comma. */
 function toSuggestion(result: GeocodingResult): GeocodingSuggestion | undefined {
   const props = result.properties ?? {}
-  const id = props.id
+  const id = props.id ?? (result as GeocodingResult & { id?: string | number }).id
   if (typeof id !== 'string' && typeof id !== 'number')
     return undefined
-  const comma = result.text.indexOf(',')
+  // Keep unit + street together when a UK-style label starts with `Unit, 10 Street, City`.
+  const unit = typeof props.unit === 'string' && props.unit ? props.unit : ''
+  const searchFrom = unit && result.text.startsWith(`${unit},`) ? unit.length + 1 : 0
+  const comma = result.text.indexOf(',', searchFrom)
   return {
     id: String(id),
     text: comma > 0 ? result.text.slice(0, comma).trim() : result.text,
@@ -425,7 +447,7 @@ export class MapsHQAddressVerifier implements AddressVerificationProvider {
       body.countries = opts.countries.map(c => c.toLowerCase())
     if (opts?.language)
       body.language = opts.language
-    const response = await this.client.request('verify', { method: 'POST', body, signal: opts?.signal, timeoutMs: opts?.timeoutMs, missingIsNull: true })
+    const response = await this.client.request('verify', { method: 'POST', body, signal: opts?.signal, timeoutMs: opts?.timeoutMs })
     if (!response)
       return null
     const raw = await response.json() as VerifiedAddress | { result?: VerifiedAddress | null } | null

@@ -183,7 +183,7 @@ describe('ValhallaIsochrone', () => {
 
     await iso.getIsochrones({ lat: 0, lng: 0 }, { contours: [1000], contourMetric: 'distance' })
     body = calls[1].body as Record<string, unknown>
-    expect(body.contours).toEqual([{ distance: 1000 }])
+    expect(body.contours).toEqual([{ distance: 1 }])
   })
 
   test('handles MultiPolygon features', async () => {

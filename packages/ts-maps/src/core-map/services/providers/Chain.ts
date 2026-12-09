@@ -36,6 +36,8 @@ function isAbort(err: unknown): boolean {
 export class GeocoderChain implements GeocoderProvider {
   name: string
   providers: GeocoderProvider[]
+  autocomplete: boolean
+  attribution?: string
   private fallThroughOnEmpty: boolean
   private skipUntil = new Map<GeocoderProvider, number>()
   /** Which member each suggestion came from, and the result for those made from a `search`. */
@@ -57,6 +59,7 @@ export class GeocoderChain implements GeocoderProvider {
       throw new Error('GeocoderChain needs at least one provider')
     this.providers = providers
     this.name = `chain(${providers.map(p => p.name).join(',')})`
+    this.autocomplete = providers.some(p => p.autocomplete !== false)
     this.fallThroughOnEmpty = options.fallThroughOnEmpty ?? false
     if (providers.some(p => hasSuggest(p))) {
       this.suggest = (query, opts) => this.runSuggest(query, opts)
@@ -124,6 +127,9 @@ export class GeocoderChain implements GeocoderProvider {
         continue
       try {
         const results = await ask(provider)
+        const credit = (provider as GeocoderProvider & { attribution?: string }).attribution
+        if (typeof credit === 'string' && credit)
+          this.attribution = credit
         answered = true
         if (results.length || !this.fallThroughOnEmpty)
           return results

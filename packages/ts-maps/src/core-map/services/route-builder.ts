@@ -269,10 +269,22 @@ export class RouteBuilder {
 
   /** Route back to the first waypoint. */
   closeLoop(opts: { router?: SegmentRouter } = {}): Promise<void> {
-    const start = this.state.waypoints[0]
-    if (!start || this.state.waypoints.length < 2 || this.isLoop)
-      return this.queue
-    return this.add(start, opts)
+    return this.track(async () => {
+      const { waypoints } = this.state
+      const start = waypoints[0]
+      if (!start || waypoints.length < 2 || this.isLoop)
+        return
+      const before = this.snapshot()
+      const target = { lat: start.lat, lng: start.lng }
+      const from = waypoints[waypoints.length - 1]
+      const [{ segment, straight }] = await this.routeAll([[from, target]], opts.router ?? this.router)
+      this.state = {
+        waypoints: [...waypoints, target],
+        segments: [...this.state.segments, segment],
+        straight: [...this.state.straight, straight],
+      }
+      this.history.push(before)
+    })
   }
 
   /** Return the way you came: the path so far, mirrored onto its end. */
