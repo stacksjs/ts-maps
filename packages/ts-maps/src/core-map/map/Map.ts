@@ -4769,33 +4769,27 @@ export class Map extends Evented {
       )
     }
 
-    if (horizonVisible) {
-      // Sky down to the horizon, then a haze over the most distant ground so
-      // the map dissolves into it instead of ending at a hard line.
+    // The sky, the haze over the most distant ground and the fog band all
+    // hang from the horizon line, wherever it is. Tilted too little to see
+    // it, the horizon is above the top edge (`horizon` < 0), and so is
+    // nearly all of the atmosphere: only the part of the haze and fog that
+    // reaches below the edge shows, over the farthest ground, growing as the
+    // tilt brings the horizon into view. Painting a sky or a fog band at a
+    // fixed share of the height instead laid them over the streets and
+    // buildings in the middle of a tilted map.
+    if (!hasHalo && Number.isFinite(horizon)) {
       const haze = Math.max(16, size.y * 0.08)
-      gradients.push(
-        `linear-gradient(to bottom, ${skyColor} 0px, ${horizonColor} ${horizon.toFixed(1)}px, transparent ${(horizon + haze).toFixed(1)}px)`,
-      )
+      if (horizonVisible || hasSky) {
+        gradients.push(
+          `linear-gradient(to bottom, ${skyColor} ${Math.min(0, horizon - size.y).toFixed(1)}px, ${horizonColor} ${horizon.toFixed(1)}px, transparent ${(horizon + haze).toFixed(1)}px)`,
+        )
+      }
       if (hasFog) {
         const band = Math.max(8, size.y * Math.max(0.05, Math.min(0.4, horizonBlend * 2)) / 2)
         gradients.push(
           `linear-gradient(to bottom, transparent ${(horizon - band).toFixed(1)}px, ${fogColor} ${horizon.toFixed(1)}px, transparent ${(horizon + band).toFixed(1)}px)`,
         )
       }
-    }
-    else if (hasSky) {
-      gradients.push(
-        `linear-gradient(to bottom, ${skyColor} 0%, ${horizonColor} 40%, transparent 60%)`,
-      )
-    }
-    if (hasFog && !horizonVisible) {
-      const band = Math.max(0.05, Math.min(0.4, horizonBlend * 2))
-      const mid = 0.45
-      const from = Math.max(0, mid - band / 2)
-      const to = Math.min(1, mid + band / 2)
-      gradients.push(
-        `linear-gradient(to bottom, transparent ${(from * 100).toFixed(1)}%, ${fogColor} ${(mid * 100).toFixed(1)}%, transparent ${(to * 100).toFixed(1)}%)`,
-      )
     }
 
     const style = this._atmosphereOverlay.style

@@ -179,6 +179,22 @@ describe('Map atmosphere overlay — sky + fog', () => {
     tiltedMap.remove()
   })
 
+  test('with the horizon above the view, sky and fog stay off the ground', () => {
+    // Pitch 40 on a 300×200 view puts the horizon ~257px above the top edge:
+    // every gradient stop has to sit there too, not at a share of the height
+    // that would lay a white band over the streets in the middle.
+    map.setSky({ 'sky-color': '#9cc8f5', 'horizon-color': '#e8f1fb' })
+    map.setFog({ 'color': '#ffffff', 'horizon-blend': 0.16 })
+    const horizon = map.getSize().y / 2 - map._horizonDistance()
+    expect(horizon).toBeLessThan(0)
+    const background = (container.querySelector('.ts-maps-atmosphere') as HTMLElement).style.background
+    expect(background).not.toMatch(/\d%/)
+    const stops = [...background.matchAll(/(-?\d+(?:\.\d+)?)px/g)].map(m => Number(m[1]))
+    expect(stops.length).toBeGreaterThan(0)
+    for (const stop of stops)
+      expect(stop).toBeLessThanOrEqual(0)
+  })
+
   test('setPitch updates the overlay opacity live', () => {
     map.setSky({ 'sky-color': '#fff' })
     const overlay = container.querySelector('.ts-maps-atmosphere') as HTMLElement
