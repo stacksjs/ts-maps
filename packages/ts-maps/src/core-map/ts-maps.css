@@ -249,6 +249,8 @@
   .tsmap-fade-anim .tsmap-popup .tsmap-popup-content-wrapper,
   .tsmap-zoom-anim .tsmap-zoom-animated,
   .tsmap-control-scale-transient,
+  .tsmap-tooltip,
+  .tsmap-maptype-card,
   .tsmap-bar a,
   .tsmap-bar a > span {
     transition: none;
@@ -295,6 +297,12 @@
   .tsmap-marker-draggable {
     cursor: grabbing;
   }
+}
+
+.tsmap-rotating,
+.tsmap-rotating .tsmap-grab,
+.tsmap-rotating .tsmap-interactive {
+  cursor: grabbing;
 }
 
 /* marker & overlays interactivity */
@@ -935,15 +943,16 @@ path.tsmap-interactive:focus:not(:focus-visible) {
 /* Base styles for the element that has a tooltip */
 .tsmap-tooltip {
   position: absolute;
-  padding: 6px;
+  padding: 6px 8px;
   background-color: var(--tsmap-surface);
   border: 1px solid var(--tsmap-surface);
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--tsmap-fg);
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+  box-shadow: var(--tsmap-shadow);
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
 
   &.tsmap-interactive {
     cursor: pointer;
@@ -1867,6 +1876,14 @@ a.tsmap-control-locate-denied::after {
   box-sizing: border-box;
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &.tsmap-maptype-open {
+    opacity: 1;
+    transform: none;
+  }
 
   & button {
     font: inherit;

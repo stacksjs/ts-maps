@@ -93,7 +93,9 @@ export class Popup extends DivOverlay {
 
       DomEvent.on(closeButton, 'click', (ev: any) => {
         ev.preventDefault()
+        const sourceEl = typeof this._source?.getElement === 'function' ? this._source.getElement() : null
         this.close()
+        sourceEl?.focus?.()
       })
     }
 
@@ -166,8 +168,8 @@ export class Popup extends DivOverlay {
 
     if (dx || dy) {
       if (this.options!.keepInView)
-      this._autopanning = true
-      map.fire('autopanstart').panBy([dx, dy])
+        this._autopanning = true
+      map.fire('autopanstart').panBy([dx, dy], { duration: 0.28, easeLinearity: 0.25 })
     }
   }
 
@@ -313,7 +315,10 @@ Layer.include( {
   },
 
   _onKeyPress(this: any, e: any): void {
-    if (e.originalEvent.code === 'Enter')
-    this._openPopup(e)
+    const code = e.originalEvent?.code
+    if (code === 'Enter' || code === 'Space') {
+      e.originalEvent?.preventDefault?.()
+      this._openPopup(e)
+    }
   },
 })

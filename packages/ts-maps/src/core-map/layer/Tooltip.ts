@@ -10,6 +10,12 @@ import { Layer } from './Layer'
 export class Tooltip extends DivOverlay {
   onAdd(map: any): void {
     super.onAdd(map)
+    const fadeAnimated = !!map._fadeAnimated
+      && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if (fadeAnimated && this._container) {
+      this._container.style.opacity = '0'
+      void this._container.offsetWidth
+    }
     this.setOpacity(this.options!.opacity)
     map.fire('tooltipopen', { tooltip: this })
     if (this._source) {
@@ -88,7 +94,8 @@ export class Tooltip extends DivOverlay {
       subY = tooltipHeight / 2
     }
 
-    pos = pos.subtract(new Point(subX, subY, true)).add(offset).add(anchor)
+    const integerZoom = Number.isInteger(map._zoom)
+    pos = pos.subtract(new Point(subX, subY, integerZoom)).add(offset).add(anchor)
 
     container.classList.remove('tsmap-tooltip-right', 'tsmap-tooltip-left', 'tsmap-tooltip-top', 'tsmap-tooltip-bottom')
     container.classList.add(`tsmap-tooltip-${direction}`)
