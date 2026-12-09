@@ -104,7 +104,7 @@
         "typescript": "^7.0.2",
       },
       "peerDependencies": {
-        "svelte": ">=4",
+        "svelte": ">=5.60.2",
       },
     },
     "packages/ts-maps": {
