@@ -1311,8 +1311,19 @@ export class TerrainView {
     const used = new Set<string>()
     let min = Infinity
     let max = -Infinity
+    const patchBudgetStart = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    let morePatches = false
     for (const c of this._patchCoords(layers)) {
       this._requestDem(c, frame.demZoom)
+      const demZoom = Math.min(frame.demZoom, c.z + 1)
+      const key = `${c.z}/${c.x}/${c.y}/${demZoom}`
+      const alreadyBuilt = this._patches.has(key)
+      // Cap new patch mesh builds to ~5ms per frame so activating terrain never
+      // freezes the UI thread; remaining patches build on the next frame.
+      if (!alreadyBuilt && patches.length > 0 && (typeof performance !== 'undefined' ? performance.now() : Date.now()) - patchBudgetStart > 5) {
+        morePatches = true
+        continue
+      }
       const patch = this._patch(gl, c, frame.demZoom)
       if (!patch)
         continue
@@ -1321,10 +1332,12 @@ export class TerrainView {
       min = Math.min(min, patch.min)
       max = Math.max(max, patch.max)
     }
-    for (const [key, patch] of this._patches) {
-      if (!used.has(key)) {
-        gl.deleteBuffer(patch.buffer)
-        this._patches.delete(key)
+    if (!morePatches) {
+      for (const [key, patch] of this._patches) {
+        if (!used.has(key)) {
+          gl.deleteBuffer(patch.buffer)
+          this._patches.delete(key)
+        }
       }
     }
     this._range = Number.isFinite(min) ? { min, max } : null
@@ -1374,8 +1387,8 @@ export class TerrainView {
     this._drawPatches(gl, u, frame, patches, near, far)
 
     this._placeUpright()
-    // Tiles fading in change the picture with no event to say so.
-    if (fading)
+    // Tiles fading in or deferred patch builds need the next animation frame.
+    if (fading || morePatches)
       this.schedule()
   }
 

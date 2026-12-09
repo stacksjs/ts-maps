@@ -266,18 +266,32 @@ export class GlobeView {
   _window: { x: number, y: number, w: number, h: number, world: number } = { x: 0, y: 0, w: 1, h: 1, world: 1 }
   _dirty = true
   _frame = 0
+  _syncQueued = false
+  _atlasBuiltAt = 0
   _shown = false
   _hosts: Set<TileHost> = new Set()
   _onChange = (): void => {
-    // Render synchronously when the globe is visible or entering visibility so
-    // the globe <-> flat-map cross-fade stays locked to the exact same frame as
-    // flat tiles and labels without a 1-frame flash.
+    // Coalesce burst events within a single frame (`move`, `zoom`, `rotate`,
+    // `pitch`) into ONE frame-locked render via microtask so the globe stays
+    // locked to flat tiles/labels without running 4 WebGL passes per frame.
     if (this._gl && (this.active() || this._shown)) {
-      if (this._frame) {
-        cancelAnimationFrame(this._frame)
-        this._frame = 0
+      if (this._syncQueued)
+        return
+      if (typeof queueMicrotask !== 'function') {
+        this.schedule()
+        return
       }
-      this._render()
+      this._syncQueued = true
+      queueMicrotask(() => {
+        this._syncQueued = false
+        if (!this._gl)
+          return
+        if (this._frame) {
+          cancelAnimationFrame(this._frame)
+          this._frame = 0
+        }
+        this._render()
+      })
       return
     }
     this.schedule()
@@ -456,10 +470,12 @@ export class GlobeView {
     const h = maxY - minY
     let limit = (this as any)._maxTexSize as number | undefined
     if (limit === undefined) {
-      limit = Math.min(4096, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 4096)
+      // Cap globe atlas at 2048px (16MB vs 64MB at 4096px) for 4x faster Canvas2D
+      // compositing and WebGL uploads while staying crisp on the sphere.
+      limit = Math.min(2048, (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 2048)
       ;(this as any)._maxTexSize = limit
     }
-    const scale = Math.min(Math.min(2, globalThis.devicePixelRatio || 1), limit / w, limit / h)
+    const scale = Math.min(Math.min(1.5, globalThis.devicePixelRatio || 1), limit / w, limit / h)
     const atlas = this._atlas
     atlas.width = Math.max(1, Math.ceil(w * scale))
     atlas.height = Math.max(1, Math.ceil(h * scale))
@@ -501,8 +517,17 @@ export class GlobeView {
     gl.viewport(0, 0, width, height)
 
     if (this._dirty) {
-      this._dirty = false
-      this._buildAtlas(gl)
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      // Throttle atlas rebuilds to at most every 90ms during tile bursts so
+      // streaming tiles never stall the main thread with back-to-back uploads.
+      if (!this._atlasBuiltAt || now - this._atlasBuiltAt >= 90) {
+        this._dirty = false
+        this._atlasBuiltAt = now
+        this._buildAtlas(gl)
+      }
+      else {
+        this.schedule()
+      }
     }
 
     const cam = this._map._globeCamera()

@@ -120,7 +120,7 @@ control.navigation().addTo(map)
 control.search({ position: 'topleft' } as Parameters<typeof control.search>[0]).addTo(map)
 
 landmark({ model: transamerica(), position: [37.79520, -122.40280] }).addTo(map)
-trees().addTo(map)
+trees({ maxPerTile: 900, spacing: 11 }).addTo(map)
 
 // --- Sky, fog and the basemap, per theme -----------------------------------
 
