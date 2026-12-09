@@ -30,11 +30,14 @@ type MapEventName
     | 'zoomend'
     | 'zoomlevelschange'
     | 'resize'
+    | 'autopanstart'
     | 'layeradd'
     | 'layerremove'
     | 'baselayerchange'
     | 'overlayadd'
     | 'overlayremove'
+    | 'locationfound'
+    | 'locationerror'
     | 'popupopen'
     | 'popupclose'
     | 'tooltipopen'
@@ -61,6 +64,11 @@ function hasVnodeListener(vnodeProps: Record<string, unknown> | null | undefined
 const FORWARDED_EVENTS: readonly MapEventName[] = [
   'click',
   'dblclick',
+  'mousedown',
+  'mouseup',
+  'mouseover',
+  'mouseout',
+  'mousemove',
   'contextmenu',
   'focus',
   'blur',
@@ -79,11 +87,14 @@ const FORWARDED_EVENTS: readonly MapEventName[] = [
   'zoomend',
   'zoomlevelschange',
   'resize',
+  'autopanstart',
   'layeradd',
   'layerremove',
   'baselayerchange',
   'overlayadd',
   'overlayremove',
+  'locationfound',
+  'locationerror',
   'popupopen',
   'popupclose',
   'tooltipopen',
@@ -206,9 +217,14 @@ export const Map = defineComponent({
       () => [props.center?.[0], props.center?.[1], props.zoom] as const,
       () => {
         const m = mapRef.value
-        if (!m || !props.center || props.zoom === undefined)
+        if (!m)
           return
-        m.setView(props.center, props.zoom)
+        if (props.center && props.zoom !== undefined)
+          m.setView(props.center, props.zoom)
+        else if (props.center)
+          m.setView(props.center, m.getZoom())
+        else if (props.zoom !== undefined)
+          m.setZoom(props.zoom)
       },
     )
 

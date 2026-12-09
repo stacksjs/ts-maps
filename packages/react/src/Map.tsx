@@ -169,10 +169,27 @@ export function Map(props: MapProps): ReactElement {
 
   // Camera props are followed by value: a parent that re-renders with the
   // same `center` (a new array each time) mustn't undo a pan the user made.
+  const appliedCamera = useRef<{ map: MapInstance | null, lat?: number, lng?: number, zoom?: number }>({ map: null })
   useEffect(() => {
-    if (!map || center === undefined || zoom === undefined)
+    if (!map)
       return
-    map.setView(center, zoom)
+    const prev = appliedCamera.current
+    const lat = center?.[0]
+    const lng = center?.[1]
+    if (prev.map !== map) {
+      // Initial mount already received `center` and `zoom` in `new Map(...)`.
+      appliedCamera.current = { map, lat, lng, zoom }
+      return
+    }
+    if (prev.lat === lat && prev.lng === lng && prev.zoom === zoom)
+      return
+    appliedCamera.current = { map, lat, lng, zoom }
+    if (center !== undefined && zoom !== undefined)
+      map.setView(center, zoom)
+    else if (center !== undefined)
+      map.setView(center, map.getZoom())
+    else if (zoom !== undefined)
+      map.setZoom(zoom)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, center?.[0], center?.[1], zoom])
 

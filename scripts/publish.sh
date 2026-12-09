@@ -6,11 +6,16 @@ set -e
 # Enable debug if needed
 # set -x
 
-echo "Publishing all packages..."
+echo "Building and verifying all packages..."
+bun run build
 
-for dir in packages/*/ ; do
+echo "Publishing all packages in dependency order..."
+
+# Publish core first, then Vue before Nuxt, then remaining bindings.
+ORDERED_PACKAGES=(ts-maps vue react react-native svelte solid stx nuxt)
+for package_name in "${ORDERED_PACKAGES[@]}" ; do
+  dir="packages/$package_name"
   if [[ -d "$dir" ]]; then
-    package_name=$(basename "$dir")
     package_json="$dir/package.json"
 
     echo "----------------------------------------"

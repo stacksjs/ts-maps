@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { addComponent, addImports, createResolver, defineNuxtModule } from '@nuxt/kit'
 
 export interface ModuleOptions {
@@ -29,7 +30,13 @@ const tsMapsNuxtModule: ReturnType<typeof defineNuxtModule<ModuleOptions>> = def
     const { resolve } = createResolver(import.meta.url)
 
     if (options.css) {
-      const cssPath = resolve('../../ts-maps/src/core-map/ts-maps.css')
+      let cssPath: string
+      try {
+        cssPath = createRequire(import.meta.url).resolve('ts-maps/styles.css')
+      }
+      catch {
+        cssPath = resolve('../../ts-maps/src/core-map/ts-maps.css')
+      }
       nuxt.options.css = nuxt.options.css ?? []
       if (!nuxt.options.css.includes(cssPath))
         nuxt.options.css.push(cssPath)
@@ -75,9 +82,10 @@ const tsMapsNuxtModule: ReturnType<typeof defineNuxtModule<ModuleOptions>> = def
       })
     }
 
-    // Auto-imported composables — `useMap()`, `useMapEvent()`.
+    // Auto-imported composables — `useMap()`, `useMapOptional()`, `useMapEvent()`.
     addImports([
       { name: 'useMap', from: '@ts-maps/vue' },
+      { name: 'useMapOptional', from: '@ts-maps/vue' },
       { name: 'useMapEvent', from: '@ts-maps/vue' },
     ])
   },

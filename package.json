@@ -21,7 +21,6 @@
     "development",
     "typescript",
     "stacks",
-    "typescript",
     "javascript"
   ],
   "exports": {

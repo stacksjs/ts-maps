@@ -22,7 +22,7 @@ const ROOT = new URL('..', import.meta.url).pathname
 
 // Order matters: ts-maps builds first, then the bindings that depend on it.
 // `nuxt` depends on `vue`, so it comes after.
-const BUILD_ORDER = ['ts-maps', 'vue', 'react', 'react-native', 'svelte', 'solid', 'nuxt']
+const BUILD_ORDER = ['ts-maps', 'vue', 'react', 'react-native', 'svelte', 'solid', 'stx', 'nuxt']
 
 function loadPkg(name: string): Pkg | null {
   const dir = join(ROOT, 'packages', name)

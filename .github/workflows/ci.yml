@@ -13,6 +13,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -30,10 +33,13 @@ jobs:
           key: node-modules-${{ hashFiles('**/bun.lock') }}
 
       - name: Install Dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
+
+      - name: Check class-field invariant
+        run: bun packages/ts-maps/scripts/check-declare.ts
 
   typecheck:
     runs-on: ubuntu-latest
@@ -107,6 +113,7 @@ jobs:
           test -f packages/react-native/dist/index.js
           test -f packages/svelte/dist/index.d.ts
           test -f packages/solid/dist/index.d.ts
+          test -f packages/stx/dist/index.js
           test -f packages/nuxt/dist/index.d.ts
 
       - name: Verify publishable package exports
@@ -122,7 +129,7 @@ jobs:
         run: bun run check:consumer
 
   publish-commit:
-    needs: [lint, typecheck, test]
+    needs: [lint, typecheck, test, build]
     runs-on: ubuntu-latest
 
     steps:

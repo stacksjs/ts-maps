@@ -150,10 +150,11 @@ describe('component registration', () => {
 })
 
 describe('composables', () => {
-  test('auto-imports the two the binding exports', async () => {
+  test('auto-imports the composables the binding exports', async () => {
     run()
     expect(imported).toEqual([
       { name: 'useMap', from: '@ts-maps/vue' },
+      { name: 'useMapOptional', from: '@ts-maps/vue' },
       { name: 'useMapEvent', from: '@ts-maps/vue' },
     ])
 

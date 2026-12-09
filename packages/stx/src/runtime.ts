@@ -122,7 +122,7 @@ export interface MapProps {
   requestHeaders?: Record<string, Record<string, string>>
   styleSpec?: unknown
   /** `'auto'` follows the page: a `dark` class on `<html>`, else the system setting. */
-  basemap?: 'dark' | 'light' | 'auto'
+  basemap?: 'dark' | 'light' | 'delivery' | 'auto'
   tiles?: string | string[]
   tilesAttribution?: string
   basemapMode?: 'vector' | 'raster'
@@ -173,7 +173,7 @@ function hasTileJson(props: MapProps): boolean {
 
 /** One of the bundled basemaps, when `basemap` names one and `tiles` is set. */
 function buildBasemap(props: MapProps): unknown {
-  if (props.basemap !== 'dark' && props.basemap !== 'light' && props.basemap !== 'auto')
+  if (props.basemap !== 'dark' && props.basemap !== 'light' && props.basemap !== 'delivery' && props.basemap !== 'auto')
     return undefined
   // Drawn by `attachBasemap` once the TileJSON answers: painting a fallback
   // first would download a screenful of tiles only to replace them.
@@ -185,11 +185,12 @@ function buildBasemap(props: MapProps): unknown {
   }
 
   const theme = props.basemap === 'auto' ? pageTheme() : props.basemap
-  return styles[theme]({
+  const paletteKey = theme === 'delivery' ? 'light' : theme
+  return (styles as Record<string, any>)[theme]({
     tiles: props.tiles,
     mode: props.basemapMode ?? 'vector',
     attribution: props.tilesAttribution,
-    ...(props.palette?.[theme] ? { palette: props.palette[theme] } : {}),
+    ...(props.palette?.[paletteKey] ? { palette: props.palette[paletteKey] } : {}),
   })
 }
 
