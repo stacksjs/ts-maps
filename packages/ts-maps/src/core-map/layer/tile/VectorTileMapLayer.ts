@@ -453,7 +453,8 @@ function treeKey(coords: { x: number, y: number, z: number }): string {
 function sharedDecodePool(size?: number): WorkerPool {
   if (!decodePool) {
     const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 4) : 4
-    decodePool = new WorkerPool({ size: size ?? Math.max(1, Math.min(4, cores - 1)) })
+    // 2-3 workers saturate tile fetches without multiplying per-worker JS heap overhead.
+    decodePool = new WorkerPool({ size: size ?? Math.max(1, Math.min(3, Math.floor(cores / 2))) })
   }
   return decodePool
 }
@@ -2799,6 +2800,9 @@ export class VectorTileMapLayer extends GridLayer {
 VectorTileMapLayer.setDefaultOptions({
   url: '',
   tileSize: 512,
+  // 1 tile ring at 512px is already 512 CSS px of offscreen buffer on every side,
+  // cutting offscreen Retina canvas GPU RAM and decode work roughly in half.
+  keepBuffer: 1,
   subdomains: 'abc',
   minZoom: 0,
   maxZoom: 22,

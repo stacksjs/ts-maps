@@ -641,15 +641,15 @@ export class GridLayer extends Layer {
 
     const centerPx = map.project(center, mapZoom)
     const out: Array<Point & { z: number }> = []
-    const limit = 600
+    const limit = 96
 
     const visit = (x: number, y: number, z: number): void => {
       if (out.length >= limit)
-      return
+        return
       const coords = new Point(x, y) as Point & { z: number }
       coords.z = z
       if (!this._isValidTile(coords))
-      return
+        return
 
       const k = map.getZoomScale(mapZoom, z)
       const x0 = x * T * k - centerPx.x
@@ -657,10 +657,13 @@ export class GridLayer extends Layer {
       const x1 = x0 + T * k
       const y1 = y0 + T * k
       if (!rectTouchesPolygon(x0, y0, x1, y1, poly))
-      return
+        return
 
       const s = Math.max(magnification(x0, y0), magnification(x1, y0), magnification(x0, y1), magnification(x1, y1))
-      const wanted = Number.isFinite(s) ? Math.round(mapZoom + Math.log2(s)) : tileZoom
+      // Distant foreshortened tiles (s < 0.75) drop a touch earlier to cut tilted-view tile counts
+      // without softening foreground detail.
+      const lodBias = s < 0.75 ? -0.25 : 0
+      const wanted = Number.isFinite(s) ? Math.round(mapZoom + Math.log2(s) + lodBias) : tileZoom
       if (z < Math.min(tileZoom, wanted)) {
         for (let dy = 0; dy < 2; dy++) {
           for (let dx = 0; dx < 2; dx++)

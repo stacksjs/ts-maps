@@ -143,8 +143,8 @@ function addTerrain(): void {
   if (!map.getStyleLayer?.('hillshade')) {
     try {
       map.addStyleLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: theme === 'dark'
-        ? { 'hillshade-exaggeration': 0.6, 'hillshade-shadow-color': '#04060f', 'hillshade-highlight-color': '#8fa3e0', 'hillshade-accent-color': '#1b2547' }
-        : { 'hillshade-exaggeration': 0.45 } }, 'water')
+        ? { 'hillshade-exaggeration': 0.42, 'hillshade-shadow-color': '#0b132b', 'hillshade-highlight-color': '#9fb6eb', 'hillshade-accent-color': '#1e2c54' }
+        : { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': '#2b3d5c', 'hillshade-highlight-color': '#fff9ef' } }, 'water')
     }
     catch {
       map.addStyleLayer({ id: 'hillshade', type: 'hillshade', source: 'dem' })
@@ -277,28 +277,54 @@ for (const type of ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const) {
       return
     if (touring)
       setTouring(false)
-    spinning = false
+    stopSpin()
   }, { passive: true })
 }
 
 // --- A slow spin while the globe scene is idle --------------------------------
 
-let spinning = !reduceMotion
+let spinning = !reduceMotion && !!first.spin
+let spinFrame = 0
 let lastFrame = 0
+function startSpin(): void {
+  if (spinFrame || !spinning || !SCENES[index]!.spin)
+    return
+  lastFrame = 0
+  spinFrame = requestAnimationFrame(spin)
+}
+function stopSpin(): void {
+  spinning = false
+  if (spinFrame) {
+    cancelAnimationFrame(spinFrame)
+    spinFrame = 0
+  }
+}
 function spin(now: number): void {
+  spinFrame = 0
+  const scene = SCENES[index]!
+  if (!spinning || !scene.spin)
+    return
   const dt = lastFrame ? Math.min(now - lastFrame, 64) / 1000 : 0
   lastFrame = now
-  const scene = SCENES[index]!
-  if (spinning && scene.spin && map.getZoom() < 3 && !(map as unknown as { _animatingZoom?: boolean })._animatingZoom && now - stepStarted > 400) {
+  if (map.getZoom() < 3 && !map.isEasing() && !(map as unknown as { _animatingZoom?: boolean })._animatingZoom && now - stepStarted > 400) {
     const c = map.getCenter()
     map.setView([c.lat, c.lng + SPIN_DEG_PER_SEC * dt], map.getZoom(), { animate: false })
   }
-  requestAnimationFrame(spin)
+  spinFrame = requestAnimationFrame(spin)
 }
 map.on('movestart', () => {
   // Re-arm the spin whenever the tour comes back to the globe.
-  if (SCENES[index]!.spin && touring)
+  if (SCENES[index]!.spin && touring && !reduceMotion) {
     spinning = true
+    startSpin()
+  }
+  else if (!SCENES[index]!.spin) {
+    stopSpin()
+  }
+})
+map.on('moveend', () => {
+  if (SCENES[index]!.spin && spinning)
+    startSpin()
 })
 
 void applyTheme()
@@ -307,7 +333,7 @@ playButton.classList.toggle('playing', touring)
 playButton.setAttribute('aria-label', touring ? 'Pause the tour' : 'Play the tour')
 playButton.title = touring ? 'Pause the tour' : 'Play the tour'
 scheduleNext()
-requestAnimationFrame(spin)
+startSpin()
 
 const scope = globalThis as unknown as { demo: unknown }
 scope.demo = { map, go, scenes: SCENES }
