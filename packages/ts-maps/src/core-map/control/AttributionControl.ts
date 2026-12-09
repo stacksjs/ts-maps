@@ -5,8 +5,25 @@ import { Control } from './Control'
 
 const ukrainianFlag = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" class="tsmap-attribution-flag"><path fill="#4C7BE1" d="M0 0h12v4H0z"/><path fill="#FFD500" d="M0 4h12v3H0z"/><path fill="#E0BC00" d="M0 7h12v1H0z"/></svg>'
 
+const SAFE_ENTITIES: Record<string, string> = {
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  middot: '\u00B7',
+  nbsp: '\u00A0',
+  hellip: '\u2026',
+  amp: '&',
+}
+
+function decodeSafeEntities(text: string): string {
+  return text.replace(/&(copy|reg|trade|mdash|ndash|middot|nbsp|hellip|amp);/gi, (_, name: string) =>
+    SAFE_ENTITIES[name.toLowerCase()] ?? _)
+}
+
 function escapeHtml(text: string): string {
-  return text
+  return decodeSafeEntities(text)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

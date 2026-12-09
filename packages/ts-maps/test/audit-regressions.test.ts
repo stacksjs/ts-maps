@@ -48,9 +48,12 @@ describe('audit regressions — security & sanitization', () => {
     const fakeMap = { _layers: {}, on() {}, off() {} }
     ;(ctrl as any)._map = fakeMap
     const el = ctrl.onAdd(fakeMap)
-    ctrl.addAttribution('© <a href="https://osm.org/copyright">OSM</a> <img src=x onerror=alert(1)> <a href="javascript:alert(2)">bad</a>')
+    ctrl.addAttribution('&copy; <a href="https://osm.org/copyright">OSM</a> &mdash; <img src=x onerror=alert(1)> <a href="javascript:alert(2)">bad</a>')
     expect(el.innerHTML).toContain('href="https://osm.org/copyright"')
     expect(el.innerHTML).toContain('rel="noopener noreferrer"')
+    expect(el.textContent).toContain('©')
+    expect(el.textContent).toContain('—')
+    expect(el.textContent).not.toContain('&copy;')
     expect(el.innerHTML).not.toContain('<img')
     expect(el.innerHTML).not.toContain('javascript:')
   })

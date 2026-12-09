@@ -18,6 +18,9 @@
 
 .tsmap-container {
   overflow: hidden;
+  /* Prevent focus/scroll-into-view from ever scrolling an overflow-hidden map frame. */
+  overflow: clip;
+  contain: layout style;
 }
 
 .tsmap-tile,

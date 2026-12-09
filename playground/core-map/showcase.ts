@@ -245,7 +245,7 @@ function go(i: number): void {
   map.flyTo(scene.center, scene.zoom, {
     pitch: scene.pitch,
     bearing: scene.bearing,
-    duration: reduceMotion ? 1 : far ? 7000 : 5200,
+    duration: reduceMotion ? 1 : far ? 3800 : 2800,
     essential: !reduceMotion,
   })
   scheduleNext()
@@ -304,6 +304,8 @@ map.on('movestart', () => {
 void applyTheme()
 renderCard(first)
 playButton.classList.toggle('playing', touring)
+playButton.setAttribute('aria-label', touring ? 'Pause the tour' : 'Play the tour')
+playButton.title = touring ? 'Pause the tour' : 'Play the tour'
 scheduleNext()
 requestAnimationFrame(spin)
 
