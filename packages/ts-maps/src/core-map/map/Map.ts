@@ -829,6 +829,19 @@ export class Map extends Evented {
       } as any)
     }
 
+    // Check whether the hyperbolic flight climbs significantly above the
+    // lower endpoint. On long high-altitude flights between tilted scenes
+    // (e.g. London at 48° -> Paris at 56°), relaxing pitch toward top-down at
+    // the apex prevents awkward CSS-perspective horizon wedges and cuts
+    // mid-flight tile demand while swooping back into targetPitch on descent.
+    const sApex = -r0 / rho
+    const apexZoom = sApex > 0 && sApex < S
+      ? this.getScaleZoom(w0 / (w0 * cosh(r0)), startZoom)
+      : Math.min(startZoom, tz)
+    const zoomDip = Math.max(0, Math.min(startZoom, tz) - apexZoom)
+    const pitchArcActive = zoomDip > 1.5 && (startPitch > 0 || targetPitch > 0)
+    const pitchAnimates = pitchChanged || pitchArcActive
+
     // Duration is in **milliseconds**. Scale from hyperbolic path length `S`
     // and `speed` (matching van Wijk & Nuij / Mapbox GL JS) with optional cap.
     let duration = typeof options.duration === 'number' ? options.duration : 1000 * (S / speed)
@@ -840,8 +853,11 @@ export class Map extends Evented {
     this._moveStart(true, options.noMoveStart)
     if (bearingChanged)
       this.fire('rotatestart', { bearing: startBearing })
-    if (pitchChanged)
+    if (pitchAnimates)
       this.fire('pitchstart', { pitch: startPitch })
+
+    let prewarmed = false
+    const shouldPrewarm = zoomDip > 1.2 || tz > startZoom
 
     anim.run({
       duration,
@@ -852,36 +868,54 @@ export class Map extends Evented {
         const zoom = this.getScaleZoom(w0 / w(s), startZoom)
         if (bearingChanged)
           this._bearing = Map._lerpBearing(startBearing, targetBearing, t)
-        if (pitchChanged)
-          this._pitch = startPitch + (targetPitch - startPitch) * t
+        if (pitchAnimates) {
+          const basePitch = startPitch + (targetPitch - startPitch) * t
+          if (pitchArcActive) {
+            const linearZoom = startZoom + (tz - startZoom) * t
+            const altitudeDrop = Math.max(0, linearZoom - zoom)
+            const uPitch = Math.max(0, 1 - Math.min(1, altitudeDrop / 3.5))
+            const smoothFactor = uPitch * uPitch * (3 - 2 * uPitch)
+            this._pitch = basePitch * smoothFactor
+          }
+          else {
+            this._pitch = basePitch
+          }
+        }
+        // Once past the apex and descending toward the destination, pre-warm
+        // the destination tiles while still airborne so they are decoded and
+        // painted before touchdown.
+        if (shouldPrewarm && !prewarmed && t >= 0.56) {
+          prewarmed = true
+          this.fire('zoomtarget', { center: targetCenter, zoom: tz, force: true })
+        }
         this._move(center, zoom, { flyTo: true, round: false })
-        if (bearingChanged || pitchChanged)
+        if (bearingChanged || pitchAnimates)
           this._applyCameraTransform()
         if (bearingChanged)
           this.fire('rotate', { bearing: this._bearing })
-        if (pitchChanged)
+        if (pitchAnimates)
           this.fire('pitch', { pitch: this._pitch })
       },
       onEnd: (completed) => {
         if (completed) {
           if (bearingChanged)
             this._bearing = targetBearing
-          if (pitchChanged)
+          if (pitchAnimates)
             this._pitch = targetPitch
           this._move(targetCenter, tz)
-          if (bearingChanged || pitchChanged)
+          if (bearingChanged || pitchAnimates)
             this._applyCameraTransform()
           this._moveEnd(zoomChanged)
           if (bearingChanged)
             this.fire('rotateend', { bearing: targetBearing })
-          if (pitchChanged)
+          if (pitchAnimates)
             this.fire('pitchend', { pitch: targetPitch })
         }
         else {
           this._moveEnd(zoomChanged)
           if (bearingChanged)
             this.fire('rotateend', { bearing: this._bearing })
-          if (pitchChanged)
+          if (pitchAnimates)
             this.fire('pitchend', { pitch: this._pitch })
         }
       },

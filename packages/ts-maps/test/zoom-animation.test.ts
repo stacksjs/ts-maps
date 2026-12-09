@@ -447,4 +447,30 @@ describe('animated zoom', () => {
     layer._tileReady(fakeCoords, new DOMException('aborted', 'AbortError'), fakeEl)
     expect(layer._tiles['999:999:12']).toBeUndefined()
   })
+
+  test('flyTo relaxes pitch smoothly at high-altitude apex and prewarms destination tiles on descent', () => {
+    const map = makeMap()
+    map.setView([51.5007, -0.1246], 16, { animate: false })
+    map.setPitch(48)
+
+    const pitches: number[] = []
+    const zoomTargets: Array<{ zoom: number, force?: boolean }> = []
+    map.on('pitch', () => pitches.push(map.getPitch()))
+    map.on('zoomtarget', (e: any) => zoomTargets.push({ zoom: e.zoom, force: e.force }))
+
+    // Fly London (z16, pitch 48) -> Paris (z15.4, pitch 56)
+    map.flyTo([48.856, 2.343], 15.4, { pitch: 56, bearing: 24, duration: 400 })
+    for (let i = 0; i < 40 && queue.length; i++)
+      pump()
+
+    // Mid-flight at high altitude, pitch relaxed well below both start (48°) and end (56°).
+    expect(Math.min(...pitches)).toBeLessThan(15)
+    // Landed at exact target pitch and zoom.
+    expect(map.getPitch()).toBeCloseTo(56, 2)
+    expect(map.getZoom()).toBeCloseTo(15.4, 2)
+    // Destination tiles were pre-warmed during descent before touchdown.
+    expect(zoomTargets.length).toBe(1)
+    expect(zoomTargets[0]!.zoom).toBeCloseTo(15.4, 2)
+    expect(zoomTargets[0]!.force).toBe(true)
+  })
 })

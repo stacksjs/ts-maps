@@ -268,7 +268,20 @@ export class GlobeView {
   _frame = 0
   _shown = false
   _hosts: Set<TileHost> = new Set()
-  _onChange = (): void => this.schedule()
+  _onChange = (): void => {
+    // Render synchronously when the globe is visible or entering visibility so
+    // the globe <-> flat-map cross-fade stays locked to the exact same frame as
+    // flat tiles and labels without a 1-frame flash.
+    if (this._gl && (this.active() || this._shown)) {
+      if (this._frame) {
+        cancelAnimationFrame(this._frame)
+        this._frame = 0
+      }
+      this._render()
+      return
+    }
+    this.schedule()
+  }
   _onTiles = (): void => {
     this._dirty = true
     this.schedule()
@@ -508,10 +521,11 @@ export class GlobeView {
     gl.uniform4f(u.u_window, win.x, win.y, win.w, win.h)
     const dark = this._map._container.classList.contains('tsmap-dark')
     const fog = this._map._fog ?? {}
-    let ground = (this as any)._groundDark === dark ? (this as any)._groundColor as [number, number, number] | undefined : undefined
+    const bgKey = `${dark ? 'd' : 'l'}:${this._map._container.style.backgroundColor || ''}`
+    let ground = (this as any)._groundKey === bgKey ? (this as any)._groundColor as [number, number, number] | undefined : undefined
     if (!ground) {
       ground = this._color(getComputedStyle(this._map._container).backgroundColor, dark ? '#1c2026' : '#eef0f2')
-      ;(this as any)._groundDark = dark
+      ;(this as any)._groundKey = bgKey
       ;(this as any)._groundColor = ground
     }
     const space = this._color(fog['space-color'], dark ? '#0b0f17' : '#dde5ee')
