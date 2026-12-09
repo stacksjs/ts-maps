@@ -432,6 +432,7 @@ export class Map extends Evented {
   declare _terrainView?: TerrainView
   // The URL the style was loaded from, when it was — kept with a downloaded map.
   declare _styleUrl?: string
+  declare _padding?: { top: number, bottom: number, left: number, right: number }
 
   initialize(id: string | HTMLElement, options?: MapOptions): void {
     options = Util.setOptions(this as any, options) as MapOptions
@@ -558,20 +559,68 @@ export class Map extends Evented {
     options ??= {}
     bounds = bounds.getBounds ? bounds.getBounds() : new LatLngBounds(bounds)
 
-    const paddingTL = new Point(options.paddingTopLeft || options.padding || [0, 0])
-    const paddingBR = new Point(options.paddingBottomRight || options.padding || [0, 0])
+    const sides = this._resolvePaddingSides(options)
+    const paddingTL = new Point(sides.left, sides.top)
+    const paddingBR = new Point(sides.right, sides.bottom)
 
     let zoom = this.getBoundsZoom(bounds, false, paddingTL.add(paddingBR))
     zoom = typeof options.maxZoom === 'number' ? Math.min(options.maxZoom, zoom) : zoom
 
     if (zoom === Infinity)
-    return { center: bounds.getCenter(), zoom }
+      return { center: bounds.getCenter(), zoom }
 
     const paddingOffset = paddingBR.subtract(paddingTL).divideBy(2)
     const swPoint = this.project(bounds.getSouthWest(), zoom)
     const nePoint = this.project(bounds.getNorthEast(), zoom)
     const center = this.unproject(swPoint.add(nePoint).divideBy(2).add(paddingOffset), zoom)
     return { center, zoom }
+  }
+
+  /**
+   * Computes the `{ center, zoom }` camera pose that fits `bounds` inside the
+   * viewport (respecting per-call or persistent `setPadding()` padding and
+   * `maxZoom`) without moving the map. Mirrors Mapbox GL JS `cameraForBounds`.
+   */
+  cameraForBounds(bounds: any, options?: any): { center: LatLng, zoom: number } {
+    const b = bounds?.getBounds ? bounds.getBounds() : new LatLngBounds(bounds)
+    if (!b.isValid())
+      throw new Error('Bounds are not valid.')
+    return this._getBoundsCenterZoom(b, options)
+  }
+
+  /**
+   * Sets persistent viewport padding (in pixels) used by camera methods
+   * (`easeTo`, `flyTo`, `fitBounds`, `flyToBounds`, `cameraForBounds`) when
+   * no per-call padding is supplied. Ideal when a sidebar or bottom sheet
+   * overlays part of the map.
+   */
+  setPadding(padding: number | { top?: number, bottom?: number, left?: number, right?: number }): this {
+    if (typeof padding === 'number') {
+      const v = Number.isFinite(padding) ? Math.max(0, padding) : 0
+      this._padding = { top: v, bottom: v, left: v, right: v }
+    }
+    else if (padding && typeof padding === 'object') {
+      const clamp = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0)
+      this._padding = {
+        top: clamp(padding.top),
+        bottom: clamp(padding.bottom),
+        left: clamp(padding.left),
+        right: clamp(padding.right),
+      }
+    }
+    else {
+      this._padding = { top: 0, bottom: 0, left: 0, right: 0 }
+    }
+    return this
+  }
+
+  /**
+   * Returns the current persistent viewport padding in pixels.
+   */
+  getPadding(): { top: number, bottom: number, left: number, right: number } {
+    return this._padding
+      ? { ...this._padding }
+      : { top: 0, bottom: 0, left: 0, right: 0 }
   }
 
   fitBounds(bounds: any, options?: any): this {
@@ -707,11 +756,9 @@ export class Map extends Evented {
 
     targetCenter = new LatLng(targetCenter)
     const tz = targetZoom === undefined ? startZoom : this._limitZoom(targetZoom)
-    if (options.padding !== undefined || options.paddingTopLeft !== undefined || options.paddingBottomRight !== undefined) {
-      const padOffset = this._resolvePaddingOffset(options)
-      if (padOffset.x !== 0 || padOffset.y !== 0)
-        targetCenter = this.unproject(this.project(targetCenter, tz).add(padOffset), tz)
-    }
+    const padOffset = this._resolvePaddingOffset(options)
+    if (padOffset.x !== 0 || padOffset.y !== 0)
+      targetCenter = this.unproject(this.project(targetCenter, tz).add(padOffset), tz)
     const from = this.project(this.getCenter())
     const to = this.project(targetCenter)
     const size = this.getSize()
@@ -743,7 +790,8 @@ export class Map extends Evented {
         easing: options.easing ?? easeSmooth,
         noMoveStart: options.noMoveStart,
         essential: options.essential,
-      })
+        _paddingApplied: true,
+      } as any)
     }
 
     const u1 = dist
@@ -777,7 +825,8 @@ export class Map extends Evented {
         easing: options.easing ?? easeSmooth,
         noMoveStart: options.noMoveStart,
         essential: options.essential,
-      })
+        _paddingApplied: true,
+      } as any)
     }
 
     // Duration is in **milliseconds**. Scale from hyperbolic path length `S`
@@ -842,7 +891,7 @@ export class Map extends Evented {
 
   flyToBounds(bounds: any, options?: any): this {
     const target = this._getBoundsCenterZoom(bounds, options)
-    return this.flyTo(target.center, target.zoom, options)
+    return this.flyTo(target.center, target.zoom, { ...options, _paddingApplied: true })
   }
 
   setMaxBounds(bounds: any): this {
@@ -1239,6 +1288,62 @@ export class Map extends Evented {
       duration: options.duration ?? 300,
       easing: options.easing,
     })
+  }
+
+  /**
+   * Smoothly animates the map to `zoom`, optionally anchored around a screen
+   * point. Mirrors Mapbox GL JS `zoomTo`.
+   */
+  zoomTo(zoom: number, options?: {
+    duration?: number
+    easing?: EasingFunction
+    around?: Point | [number, number]
+    essential?: boolean
+  }): this {
+    return this.easeTo({
+      zoom,
+      duration: options?.duration ?? this.options.zoomAnimationDuration ?? 320,
+      easing: options?.easing,
+      around: options?.around,
+      essential: options?.essential,
+    })
+  }
+
+  /**
+   * Smoothly rotates the map back to north (`bearing = 0`).
+   */
+  resetNorth(options?: { duration?: number, easing?: EasingFunction, essential?: boolean }): this {
+    return this.easeTo({
+      bearing: 0,
+      duration: options?.duration ?? 350,
+      easing: options?.easing,
+      essential: options?.essential,
+    })
+  }
+
+  /**
+   * Smoothly resets both bearing and pitch to `0` in a single unified animation.
+   */
+  resetNorthPitch(options?: { duration?: number, easing?: EasingFunction, essential?: boolean }): this {
+    return this.easeTo({
+      bearing: 0,
+      pitch: 0,
+      duration: options?.duration ?? 350,
+      easing: options?.easing,
+      essential: options?.essential,
+    })
+  }
+
+  /**
+   * Snaps bearing to north (`0°`) if the current bearing is within `threshold`
+   * degrees of north (default `7°`), matching Mapbox GL JS `snapToNorth`.
+   */
+  snapToNorth(options?: { duration?: number, easing?: EasingFunction, essential?: boolean, threshold?: number }): this {
+    const threshold = options?.threshold ?? 7
+    const dist = Math.min(this._bearing, 360 - this._bearing)
+    if (dist > 0 && dist <= threshold)
+      return this.resetNorth(options)
+    return this
   }
 
   _clampPitch(pitch: number): number {
@@ -1808,6 +1913,14 @@ export class Map extends Evented {
     PointerEvents.enablePointerDetection(container)
     DomEvent.on(container, 'scroll', this._onScroll, this)
     this._containerId = Util.stamp(container)
+
+    if (!container.getAttribute('role')) {
+      container.setAttribute('role', 'region')
+      if (!container.getAttribute('aria-roledescription'))
+        container.setAttribute('aria-roledescription', 'map')
+    }
+    if (!container.getAttribute('aria-label') && !container.getAttribute('aria-labelledby'))
+      container.setAttribute('aria-label', 'Map')
   }
 
   _initLayout(): void {
@@ -2610,27 +2723,49 @@ export class Map extends Evented {
    * `zoomstart` pair, so rapid `+`/`-` clicks or double-clicks glide seamlessly
    * into the combined target.
    */
-  _resolvePaddingOffset(options?: {
-    padding?: number | [number, number] | { top?: number, bottom?: number, left?: number, right?: number }
+  _resolvePaddingSides(options?: {
+    padding?: number | [number, number] | Point | { top?: number, bottom?: number, left?: number, right?: number }
     paddingTopLeft?: [number, number] | Point
     paddingBottomRight?: [number, number] | Point
-  }): Point {
-    if (!options)
-      return new Point(0, 0)
-    if (options.paddingTopLeft !== undefined || options.paddingBottomRight !== undefined) {
+    _paddingApplied?: boolean
+  }): { top: number, bottom: number, left: number, right: number } {
+    if (options?._paddingApplied)
+      return { top: 0, bottom: 0, left: 0, right: 0 }
+    if (options && (options.paddingTopLeft !== undefined || options.paddingBottomRight !== undefined)) {
       const tl = new Point(options.paddingTopLeft ?? [0, 0])
       const br = new Point(options.paddingBottomRight ?? [0, 0])
-      return new Point((br.x - tl.x) / 2, (br.y - tl.y) / 2)
+      return { top: tl.y, left: tl.x, bottom: br.y, right: br.x }
     }
-    const p = options.padding
-    if (p && typeof p === 'object' && !Array.isArray(p) && !(p instanceof Point)) {
-      const top = Number(p.top ?? 0)
-      const bottom = Number(p.bottom ?? 0)
-      const left = Number(p.left ?? 0)
-      const right = Number(p.right ?? 0)
-      return new Point((right - left) / 2, (bottom - top) / 2)
+    const p = options?.padding
+    if (p !== undefined) {
+      if (typeof p === 'number') {
+        const v = Number.isFinite(p) ? Math.max(0, p) : 0
+        return { top: v, bottom: v, left: v, right: v }
+      }
+      if (p instanceof Point || Array.isArray(p)) {
+        const pt = new Point(p)
+        return { top: pt.y, bottom: pt.y, left: pt.x, right: pt.x }
+      }
+      if (p && typeof p === 'object') {
+        return {
+          top: Number(p.top ?? 0) || 0,
+          bottom: Number(p.bottom ?? 0) || 0,
+          left: Number(p.left ?? 0) || 0,
+          right: Number(p.right ?? 0) || 0,
+        }
+      }
     }
-    return new Point(0, 0)
+    return this._padding ? { ...this._padding } : { top: 0, bottom: 0, left: 0, right: 0 }
+  }
+
+  _resolvePaddingOffset(options?: {
+    padding?: number | [number, number] | Point | { top?: number, bottom?: number, left?: number, right?: number }
+    paddingTopLeft?: [number, number] | Point
+    paddingBottomRight?: [number, number] | Point
+    _paddingApplied?: boolean
+  }): Point {
+    const sides = this._resolvePaddingSides(options)
+    return new Point((sides.right - sides.left) / 2, (sides.bottom - sides.top) / 2)
   }
 
   _animateZoomAround(

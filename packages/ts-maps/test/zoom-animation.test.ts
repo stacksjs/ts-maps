@@ -338,4 +338,87 @@ describe('animated zoom', () => {
     map._moveEnd(true)
     expect(img.style.width).not.toBe(initialWidth)
   })
+
+  test('setPadding/getPadding apply persistently to easeTo, flyTo, flyToBounds, and cameraForBounds', () => {
+    const map = makeMap()
+    expect(map.getPadding()).toEqual({ top: 0, bottom: 0, left: 0, right: 0 })
+
+    map.setPadding({ bottom: 200, left: 100 })
+    expect(map.getPadding()).toEqual({ top: 0, bottom: 200, left: 100, right: 0 })
+
+    const target = map.containerPointToLatLng(new Point(400, 300))
+    map.easeTo({ center: target, zoom: 13, duration: 80 })
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+
+    const pt = map.latLngToContainerPoint(target)
+    expect(pt.x).toBeCloseTo(450, 0)
+    expect(pt.y).toBeCloseTo(200, 0)
+
+    // cameraForBounds respects persistent padding and returns a valid camera pose without moving the map.
+    const beforeCenter = map.getCenter()
+    const cam = map.cameraForBounds([[37.76, -122.43], [37.79, -122.40]])
+    expect(cam.zoom).toBeGreaterThan(0)
+    expect(map.getCenter().equals(beforeCenter)).toBe(true)
+
+    // flyToBounds does not double-apply padding.
+    map.flyToBounds([[37.76, -122.43], [37.79, -122.40]], { duration: 80 })
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+    expect(map.getCenter().lat).toBeCloseTo(cam.center.lat, 4)
+    expect(map.getCenter().lng).toBeCloseTo(cam.center.lng, 4)
+  })
+
+  test('zoomTo, resetNorth, resetNorthPitch, and snapToNorth animate camera smoothly', () => {
+    const map = makeMap()
+    map.setBearing(45)
+    map.setPitch(40)
+
+    map.zoomTo(14, { duration: 100 })
+    expect(map.isEasing()).toBe(true)
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+    expect(map.getZoom()).toBeCloseTo(14, 3)
+
+    // snapToNorth ignores bearings outside threshold.
+    map.snapToNorth({ duration: 80 })
+    expect(map.isEasing()).toBe(false)
+    expect(map.getBearing()).toBe(45)
+
+    // snapToNorth snaps bearings within 7° of north.
+    map.setBearing(356)
+    map.snapToNorth({ duration: 80 })
+    expect(map.isEasing()).toBe(true)
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+    expect(map.getBearing()).toBe(0)
+
+    // resetNorthPitch resets both bearing and pitch together.
+    map.setBearing(120)
+    map.setPitch(55)
+    map.resetNorthPitch({ duration: 80 })
+    expect(map.isEasing()).toBe(true)
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+    expect(map.getBearing()).toBe(0)
+    expect(map.getPitch()).toBe(0)
+  })
+
+  test('map container receives default ARIA region attributes unless already provided', () => {
+    const map = makeMap()
+    const el = map.getContainer()
+    expect(el.getAttribute('role')).toBe('region')
+    expect(el.getAttribute('aria-roledescription')).toBe('map')
+    expect(el.getAttribute('aria-label')).toBe('Map')
+
+    const custom = document.createElement('div')
+    custom.setAttribute('aria-label', 'Store locator')
+    Object.defineProperty(custom, 'clientWidth', { value: 400, configurable: true })
+    Object.defineProperty(custom, 'clientHeight', { value: 300, configurable: true })
+    document.body.appendChild(custom)
+    const customMap = new Map(custom, { center: [0, 0], zoom: 5 })
+    expect(custom.getAttribute('aria-label')).toBe('Store locator')
+    customMap.remove()
+    custom.remove()
+  })
 })
