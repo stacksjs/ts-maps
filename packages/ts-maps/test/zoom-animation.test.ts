@@ -265,4 +265,60 @@ describe('animated zoom', () => {
     expect(blanket._bearing).toBe(20)
     expect(blanket._bearing).not.toBe(origBearing)
   })
+
+  test('easeTo and flyTo honor padding so the target lands in the unobstructed viewport center', () => {
+    const map = makeMap()
+    const target = map.containerPointToLatLng(new Point(400, 300))
+
+    // Bottom sheet covers bottom 200px, left sidebar covers left 100px:
+    // usable viewport center is x = (100 + 800)/2 = 450, y = (0 + 600 - 200)/2 = 200.
+    map.easeTo({ center: target, zoom: 13, padding: { bottom: 200, left: 100 }, duration: 100 })
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+
+    const screenPt = map.latLngToContainerPoint(target)
+    expect(screenPt.x).toBeCloseTo(450, 0)
+    expect(screenPt.y).toBeCloseTo(200, 0)
+
+    // Same padding works in flyTo.
+    map.flyTo(target, 14, { padding: { bottom: 200, left: 100 }, duration: 100 })
+    for (let i = 0; i < 20 && queue.length; i++)
+      pump()
+
+    const flyScreenPt = map.latLngToContainerPoint(target)
+    expect(flyScreenPt.x).toBeCloseTo(450, 0)
+    expect(flyScreenPt.y).toBeCloseTo(200, 0)
+  })
+
+  test('fitBounds animates smoothly even when target bounds lie outside the current viewport', () => {
+    const map = makeMap()
+    // Target bounds well to the east of the current San Francisco viewport.
+    map.fitBounds([[37.75, -122.05], [37.80, -121.95]])
+    expect(map.isEasing()).toBe(true)
+
+    for (let i = 0; i < 60 && queue.length; i++)
+      pump()
+    expect(map.isEasing()).toBe(false)
+    expect(map.getCenter().lng).toBeGreaterThan(-122.1)
+  })
+
+  test('GridLayer pre-warms target zoom tiles on frame 0 while retaining old level tiles', () => {
+    const map = makeMap()
+    const layer = new GridLayer()
+    layer.addTo(map)
+    pump()
+
+    expect(layer._tileZoom).toBe(12)
+    // Start animated zoom 12 -> 13 without pumping a single animation frame yet.
+    map.setZoom(13)
+    expect(layer._tileZoom).toBe(13)
+    expect(layer._noPrune).toBe(true)
+    // Level 12 tiles remain retained underneath while level 13 loads.
+    expect(Object.values(layer._tiles).some(t => t.coords.z === 12)).toBe(true)
+    expect(Object.values(layer._tiles).some(t => t.coords.z === 13)).toBe(true)
+
+    for (let i = 0; i < 40 && queue.length; i++)
+      pump()
+    expect(layer._noPrune).toBe(false)
+  })
 })

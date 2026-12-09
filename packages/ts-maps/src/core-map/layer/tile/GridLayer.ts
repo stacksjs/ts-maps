@@ -28,6 +28,7 @@ export class GridLayer extends Layer {
   declare _tiles: Record<string, TileEntry>
   declare _level?: Level
   declare _tileZoom?: number
+  declare _prewarmTileZoom?: number
   declare _fadeFrame?: number
   declare _pruneTimeout?: ReturnType<typeof setTimeout>
   declare _noPrune?: boolean
@@ -64,6 +65,7 @@ export class GridLayer extends Layer {
     map._removeZoomLimit(this)
     this._container = undefined
     this._tileZoom = undefined
+    this._prewarmTileZoom = undefined
     clearTimeout(this._pruneTimeout as any)
     if (this._fadeFrame !== undefined) {
       if (typeof cancelAnimationFrame === 'function')
@@ -132,6 +134,7 @@ export class GridLayer extends Layer {
       viewprereset: this._invalidateAll,
       viewreset: this._resetView,
       zoom: this._resetView,
+      zoomtarget: this._onZoomTarget,
       moveend: this._onMoveEnd,
       // Turning or tilting the camera changes which ground is in view (see
       // `_getTiledPixelBounds`) without moving the centre.
@@ -339,6 +342,7 @@ export class GridLayer extends Layer {
     }
     this._removeAllTiles()
     this._tileZoom = undefined
+    this._prewarmTileZoom = undefined
   }
 
   _retainParent(x: number, y: number, z: number, minZoom: number): boolean {
@@ -432,7 +436,11 @@ export class GridLayer extends Layer {
   _setView(center: any, zoom: number, noPrune?: boolean, noUpdate?: boolean): void {
     const tileZoom = this._tileZoomFor(zoom)
 
-    const tileZoomChanged = this.options!.updateWhenZooming && (tileZoom !== this._tileZoom)
+    // If an animated zoom already pre-warmed the destination tile level, keep
+    // that level active on intermediate frames instead of flipping back and
+    // aborting the pre-warmed fetches before zoom crosses the midpoint.
+    const holdingPrewarm = !!noUpdate && this._prewarmTileZoom !== undefined && this._tileZoom === this._prewarmTileZoom
+    const tileZoomChanged = !holdingPrewarm && this.options!.updateWhenZooming && (tileZoom !== this._tileZoom)
 
     if (!noUpdate || tileZoomChanged) {
       this._tileZoom = tileZoom
@@ -639,11 +647,37 @@ export class GridLayer extends Layer {
     return out.sort((a, b) => b.z - a.z || distance(a) - distance(b))
   }
 
-  _onMoveEnd(): void {
+  /**
+   * Pre-warm destination zoom tiles at the start of an animated zoom so
+   * high-resolution tiles begin fetching on frame 0 instead of halfway through,
+   * while keeping existing tiles intact underneath (`noPrune: true`).
+   */
+  _onZoomTarget(e: { center: any, zoom: number }): void {
+    if (!this._map || !this.options!.updateWhenZooming)
+      return
+    const targetTileZoom = this._tileZoomFor(e.zoom)
+    if (targetTileZoom === undefined || targetTileZoom === this._tileZoom)
+      return
+
+    this._tileZoom = targetTileZoom
+    this._prewarmTileZoom = targetTileZoom
+    this._updateLevels()
+    this._resetGrid()
+    this._noPrune = true
+    this._update(e.center, e.zoom)
+    this._setZoomTransforms(this._map.getCenter(), this._map.getZoom())
+  }
+
+  _onMoveEnd(e?: any): void {
     if (!this._map || this._map._animatingZoom)
+      return
+    // Throttled `move` events emitted during continuous zoom animations are
+    // handled by `_resetView` / `_onZoomTarget`, not as a settled `moveend`.
+    if (e && (e.zoomAnim || e.wheelZoom || e.easeTo || e.pinch || e.flyTo))
       return
     const wasNoPrune = this._noPrune
     this._noPrune = false
+    this._prewarmTileZoom = undefined
     const wantedTileZoom = this._tileZoomFor(this._map.getZoom())
     if (wantedTileZoom !== this._tileZoom) {
       this._setView(this._map.getCenter(), this._map.getZoom(), false, false)
@@ -654,9 +688,9 @@ export class GridLayer extends Layer {
       this._pruneTiles()
   }
 
-  _getTiledPixelBounds(center: any): Bounds {
+  _getTiledPixelBounds(center: any, zoomOverride?: number): Bounds {
     const map = this._map
-    const mapZoom = map._animatingZoom ? Math.max(map._animateToZoom, map.getZoom()) : map.getZoom()
+    const mapZoom = zoomOverride ?? (map._animatingZoom ? Math.max(map._animateToZoom, map.getZoom()) : map.getZoom())
     const scale = map.getZoomScale(mapZoom, this._tileZoom as number)
     const pixelCenter = map.project(center, this._tileZoom as number).floor()
     const size = map.getSize()
@@ -707,18 +741,18 @@ export class GridLayer extends Layer {
     return new Bounds(pixelCenter.subtract(halfSize), pixelCenter.add(halfSize))
   }
 
-  _update(center?: any): void {
+  _update(center?: any, zoomOverride?: number): void {
     const map = this._map
     if (!map)
-    return
-    const zoom = this._clampZoom(map.getZoom())
+      return
+    const zoom = this._clampZoom(zoomOverride ?? map.getZoom())
 
     if (center === undefined)
-    center = map.getCenter()
+      center = map.getCenter()
     if (this._tileZoom === undefined)
-    return
+      return
 
-    const pixelBounds = this._getTiledPixelBounds(center)
+    const pixelBounds = this._getTiledPixelBounds(center, zoomOverride)
     const tileRange = this._pxBoundsToTileRange(pixelBounds)
     const tileCenter = tileRange.getCenter()
     const queue: Array<Point & { z: number }> = []

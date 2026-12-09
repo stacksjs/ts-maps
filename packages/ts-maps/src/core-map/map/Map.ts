@@ -577,9 +577,14 @@ export class Map extends Evented {
   fitBounds(bounds: any, options?: any): this {
     const b = new LatLngBounds(bounds)
     if (!b.isValid())
-    throw new Error('Bounds are not valid.')
+      throw new Error('Bounds are not valid.')
     const target = this._getBoundsCenterZoom(b, options)
-    return this.setView(target.center, target.zoom, options)
+    // Default to smooth animated transitions on loaded maps even when the
+    // bounds sit outside the current viewport (unless explicitly disabled).
+    const viewOpts = this._loaded && options?.animate !== false && this.options.zoomAnimation !== false
+      ? { animate: true, ...options }
+      : options
+    return this.setView(target.center, target.zoom, viewOpts)
   }
 
   fitWorld(options?: any): this {
@@ -696,15 +701,20 @@ export class Map extends Evented {
 
     this._stop()
 
-    const from = this.project(this.getCenter())
-    const to = this.project(targetCenter)
-    const size = this.getSize()
     const startZoom = this._zoom
     const startBearing = this._bearing
     const startPitch = this._pitch
 
     targetCenter = new LatLng(targetCenter)
     const tz = targetZoom === undefined ? startZoom : this._limitZoom(targetZoom)
+    if (options.padding !== undefined || options.paddingTopLeft !== undefined || options.paddingBottomRight !== undefined) {
+      const padOffset = this._resolvePaddingOffset(options)
+      if (padOffset.x !== 0 || padOffset.y !== 0)
+        targetCenter = this.unproject(this.project(targetCenter, tz).add(padOffset), tz)
+    }
+    const from = this.project(this.getCenter())
+    const to = this.project(targetCenter)
+    const size = this.getSize()
     const targetBearing = typeof options.bearing === 'number'
     ? ((options.bearing % 360) + 360) % 360
     : startBearing
@@ -1294,11 +1304,18 @@ export class Map extends Evented {
     const aroundLatLng = aroundPt ? this.containerPointToLatLng(aroundPt) : null
     const aroundGroundOffset = aroundPt ? this._groundOffset(aroundPt) : null
 
-    const endCenter = options.center !== undefined
+    const endCenterBase = options.center !== undefined
       ? new LatLng(options.center)
       : aroundLatLng && aroundGroundOffset && Math.abs(endZoom - startZoom) > 1e-9
         ? this.unproject(this.project(aroundLatLng, endZoom).subtract(aroundGroundOffset), endZoom)
         : startCenter
+
+    // Apply viewport padding (e.g. bottom sheet or sidebar) so the target center
+    // lands in the visual middle of the unobstructed viewport area.
+    const padOffset = this._resolvePaddingOffset(options)
+    const endCenter = (padOffset.x !== 0 || padOffset.y !== 0) && options.center !== undefined
+      ? this.unproject(this.project(endCenterBase, endZoom).add(padOffset), endZoom)
+      : endCenterBase
 
     // A reader who asked for less motion gets the view without the journey,
     // unless the animation is the point (`essential`, as Mapbox has it).
@@ -2593,6 +2610,29 @@ export class Map extends Evented {
    * `zoomstart` pair, so rapid `+`/`-` clicks or double-clicks glide seamlessly
    * into the combined target.
    */
+  _resolvePaddingOffset(options?: {
+    padding?: number | [number, number] | { top?: number, bottom?: number, left?: number, right?: number }
+    paddingTopLeft?: [number, number] | Point
+    paddingBottomRight?: [number, number] | Point
+  }): Point {
+    if (!options)
+      return new Point(0, 0)
+    if (options.paddingTopLeft !== undefined || options.paddingBottomRight !== undefined) {
+      const tl = new Point(options.paddingTopLeft ?? [0, 0])
+      const br = new Point(options.paddingBottomRight ?? [0, 0])
+      return new Point((br.x - tl.x) / 2, (br.y - tl.y) / 2)
+    }
+    const p = options.padding
+    if (p && typeof p === 'object' && !Array.isArray(p) && !(p instanceof Point)) {
+      const top = Number(p.top ?? 0)
+      const bottom = Number(p.bottom ?? 0)
+      const left = Number(p.left ?? 0)
+      const right = Number(p.right ?? 0)
+      return new Point((right - left) / 2, (bottom - top) / 2)
+    }
+    return new Point(0, 0)
+  }
+
   _animateZoomAround(
     center: LatLng,
     zoom: number,
@@ -2672,6 +2712,11 @@ export class Map extends Evented {
     this._zoomAnimActive = true
     if (!retargeting)
       this._moveStart(true, options?.noMoveStart ?? false)
+
+    // Pre-warm destination tiles immediately on frame 0 for nearby zoom hops
+    // (<= 2 levels) so crisp tiles are ready as soon as the animation settles.
+    if (delta > 0.15 && delta <= 2.1)
+      this.fire('zoomtarget', { center, zoom })
 
     this._getCamAnim().run({
       duration,
