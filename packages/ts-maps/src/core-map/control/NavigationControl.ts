@@ -67,7 +67,7 @@ export class NavigationControl extends Control {
         this._zoomOut,
       )
       this._updateDisabled()
-      map.on('zoomend zoomlevelschange', this._updateDisabled, this)
+      map.on('zoom zoomend zoomlevelschange', this._updateDisabled, this)
     }
 
     if (options.showCompass !== false) {
@@ -89,20 +89,22 @@ export class NavigationControl extends Control {
   }
 
   onRemove(map: any): void {
-    map.off('zoomend zoomlevelschange', this._updateDisabled, this)
+    map.off('zoom zoomend zoomlevelschange', this._updateDisabled, this)
     map.off('rotate rotateend', this._updateCompass, this)
     map.off('pitch pitchend', this._updateCompass, this)
   }
 
   _zoomIn(event: any): void {
     const map = this._map
-    if (map._zoom < map.getMaxZoom())
+    const current = map._zoomAnimTarget ?? map._zoom
+    if (current < map.getMaxZoom() - 1e-6)
       map.zoomIn(map.options.zoomDelta * (event?.shiftKey ? 3 : 1))
   }
 
   _zoomOut(event: any): void {
     const map = this._map
-    if (map._zoom > map.getMinZoom())
+    const current = map._zoomAnimTarget ?? map._zoom
+    if (current > map.getMinZoom() + 1e-6)
       map.zoomOut(map.options.zoomDelta * (event?.shiftKey ? 3 : 1))
   }
 
@@ -110,14 +112,26 @@ export class NavigationControl extends Control {
     const map = this._map
     const options = this.options as NavigationControlOptions
     const duration = this._reducedMotion() ? 0 : (options.resetDuration ?? 300)
+    const bearing = map.getBearing?.() ?? 0
+    const pitch = map.getPitch?.() ?? 0
+    const resetPitch = !!options.visualizePitch && typeof map.setPitch === 'function'
 
-    if (duration > 0)
-      map.rotateTo(0, { animate: true, duration })
-    else
+    if (Math.abs(bearing) < 1e-6 && (!resetPitch || Math.abs(pitch) < 1e-6))
+      return
+
+    if (duration > 0 && typeof map.easeTo === 'function') {
+      // Ease bearing and pitch together in one unified camera swing.
+      map.easeTo({
+        bearing: 0,
+        ...(resetPitch ? { pitch: 0 } : {}),
+        duration,
+      })
+    }
+    else {
       map.setBearing(0)
-
-    if (options.visualizePitch && typeof map.setPitch === 'function')
-      map.setPitch(0)
+      if (resetPitch)
+        map.setPitch(0)
+    }
   }
 
   _reducedMotion(): boolean {
@@ -132,13 +146,16 @@ export class NavigationControl extends Control {
 
     const options = this.options as NavigationControlOptions
     const bearing = map.getBearing?.() ?? 0
+    const pitch = map.getPitch?.() ?? 0
     // Negated: the needle keeps pointing north while the map turns under it.
     const transforms = [`rotate(${-bearing}deg)`]
     if (options.visualizePitch)
-      transforms.unshift(`rotateX(${map.getPitch?.() ?? 0}deg)`)
+      transforms.unshift(`rotateX(${pitch}deg)`)
 
     needle.style.transform = transforms.join(' ')
     this._compassButton?.setAttribute('data-bearing', String(Math.round(bearing)))
+    const offNorth = Math.abs(bearing) > 0.5 || (!!options.visualizePitch && Math.abs(pitch) > 0.5)
+    this._compassButton?.classList.toggle('tsmap-compass-rotated', offNorth)
   }
 
   _updateDisabled(): void {
@@ -147,9 +164,10 @@ export class NavigationControl extends Control {
     if (!map)
       return
 
+    const current = map._zoomAnimTarget ?? map._zoom
     for (const [button, disabled] of [
-      [this._zoomOutButton, map._zoom === map.getMinZoom()],
-      [this._zoomInButton, map._zoom === map.getMaxZoom()],
+      [this._zoomOutButton, current <= map.getMinZoom() + 1e-6],
+      [this._zoomInButton, current >= map.getMaxZoom() - 1e-6],
     ] as Array<[HTMLAnchorElement | undefined, boolean]>) {
       if (!button)
         continue

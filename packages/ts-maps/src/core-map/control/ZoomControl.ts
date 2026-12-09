@@ -20,12 +20,12 @@ export class ZoomControl extends Control {
     this._zoomOutButton = this._createButton(options.zoomOutText, options.zoomOutTitle ?? message(locale, 'zoom.out'), `${zoomName}-out`, container, this._zoomOut)
 
     this._updateDisabled()
-    map.on('zoomend zoomlevelschange', this._updateDisabled, this)
+    map.on('zoom zoomend zoomlevelschange', this._updateDisabled, this)
     return container
   }
 
   onRemove(map: any): void {
-    map.off('zoomend zoomlevelschange', this._updateDisabled, this)
+    map.off('zoom zoomend zoomlevelschange', this._updateDisabled, this)
   }
 
   disable(): this {
@@ -41,13 +41,15 @@ export class ZoomControl extends Control {
   }
 
   _zoomIn(e: any): void {
-    if (!this._disabled && this._map._zoom < this._map.getMaxZoom())
-    this._map.zoomIn(this._map.options.zoomDelta * (e.shiftKey ? 3 : 1))
+    const current = this._map._zoomAnimTarget ?? this._map._zoom
+    if (!this._disabled && current < this._map.getMaxZoom() - 1e-6)
+      this._map.zoomIn(this._map.options.zoomDelta * (e.shiftKey ? 3 : 1))
   }
 
   _zoomOut(e: any): void {
-    if (!this._disabled && this._map._zoom > this._map.getMinZoom())
-    this._map.zoomOut(this._map.options.zoomDelta * (e.shiftKey ? 3 : 1))
+    const current = this._map._zoomAnimTarget ?? this._map._zoom
+    if (!this._disabled && current > this._map.getMinZoom() + 1e-6)
+      this._map.zoomOut(this._map.options.zoomDelta * (e.shiftKey ? 3 : 1))
   }
 
   _createButton(html: string, title: string, className: string, container: HTMLElement, fn: (e: any) => void): HTMLAnchorElement {
@@ -68,17 +70,18 @@ export class ZoomControl extends Control {
   _updateDisabled(): void {
     const map = this._map
     const className = 'tsmap-disabled'
+    const current = map._zoomAnimTarget ?? map._zoom
 
     this._zoomInButton?.classList.remove(className)
     this._zoomOutButton?.classList.remove(className)
     this._zoomInButton?.setAttribute('aria-disabled', 'false')
     this._zoomOutButton?.setAttribute('aria-disabled', 'false')
 
-    if (this._disabled || map._zoom === map.getMinZoom()) {
+    if (this._disabled || current <= map.getMinZoom() + 1e-6) {
       this._zoomOutButton?.classList.add(className)
       this._zoomOutButton?.setAttribute('aria-disabled', 'true')
     }
-    if (this._disabled || map._zoom === map.getMaxZoom()) {
+    if (this._disabled || current >= map.getMaxZoom() - 1e-6) {
       this._zoomInButton?.classList.add(className)
       this._zoomInButton?.setAttribute('aria-disabled', 'true')
     }

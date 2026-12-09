@@ -96,4 +96,39 @@ describe('NavigationControl', () => {
 
     expect(nav._needle.style.transform).toBe(before)
   })
+
+  test('resetNorth eases bearing and pitch together when visualizePitch is enabled', () => {
+    const map = makeMap()
+    let easeOpts: any = null
+    map.easeTo = ((opts: any) => {
+      easeOpts = opts
+      return map
+    }) as any
+
+    const nav: any = control.navigation({ visualizePitch: true, resetDuration: 250 }).addTo(map)
+    map.setBearing(45)
+    map.setPitch(30)
+    expect(nav._compassButton.classList.contains('tsmap-compass-rotated')).toBe(true)
+
+    nav._resetNorth()
+    expect(easeOpts).toEqual({ bearing: 0, pitch: 0, duration: 250 })
+  })
+
+  test('KeyboardHandler ignores editable inputs and compounds rapid zoom keys', () => {
+    const map = makeMap({ zoom: 5, zoomAnimation: true })
+    const kb = (map as any).keyboard
+    expect(kb).toBeDefined()
+
+    // Keystrokes inside an <input> must not zoom the map.
+    const input = document.createElement('input')
+    map.getContainer().appendChild(input)
+    kb._onKeyDown({ code: 'Equal', target: input, preventDefault() {}, stopPropagation() {} } as any)
+    expect(map._zoomAnimTarget ?? map.getZoom()).toBe(5)
+
+    // Two quick '=' presses compound from z=5 to z=7 via zoomIn().
+    kb._onKeyDown({ code: 'Equal', target: map.getContainer(), preventDefault() {}, stopPropagation() {} } as any)
+    kb._onKeyDown({ code: 'Equal', target: map.getContainer(), preventDefault() {}, stopPropagation() {} } as any)
+    expect(map._zoomAnimTarget ?? map.getZoom()).toBe(7)
+    map._stop()
+  })
 })
