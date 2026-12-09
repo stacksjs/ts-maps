@@ -6,6 +6,16 @@ import { Bounds } from '../../geometry/Bounds'
 import { Point } from '../../geometry/Point'
 import { Map } from '../Map'
 
+// A pointer that rested this long before release was put down, not thrown.
+const RELEASE_STILL_MS = 80
+
+// Sub-millisecond, and on the same clock as animation frames. Date.now() steps
+// in whole milliseconds, which at 120Hz is an eighth of a frame's error in
+// every velocity sample.
+function now(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()
+}
+
 Map.mergeOptions( {
   dragging: true,
   inertia: true,
@@ -110,7 +120,7 @@ export class DragHandler extends Handler {
 
   _onDrag(e: any): void {
     if (this._map.options.inertia) {
-      const time = this._lastTime = Date.now()
+      const time = this._lastTime = now()
       const d = this._draggable as any
       // Under pitch the pane never moves, so the pointer's path is the record.
       const pos = this._lastPos = this._groundCursor?.clone() ?? d._absPos ?? d._newPos
@@ -213,7 +223,14 @@ export class DragHandler extends Handler {
       map.fire('moveend')
     }
     else {
-      this._prunePositions(Date.now())
+      // Held still before letting go: the map stays where it was put. The
+      // speed of the last movement belongs to a gesture that already ended.
+      const released = now()
+      if (released - (this._lastTime as number) > RELEASE_STILL_MS) {
+        map.fire('moveend')
+        return
+      }
+      this._prunePositions(released)
       const duration = this._positions.length >= 2 ? ((this._lastTime as number) - this._times[0]) / 1000 : 0
       if (duration <= 0.005) {
         map.fire('moveend')

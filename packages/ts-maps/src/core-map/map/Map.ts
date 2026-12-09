@@ -81,6 +81,14 @@ export interface MapOptions {
   * respond, and settling rather than stopping.
   */
   zoomAnimationDuration?: number
+  /**
+  * Milliseconds to cross-fade the basemap when its style changes in place —
+  * a light/dark theme switch, or any `setStyle` the map can apply as a diff.
+  * The old picture fades out over the new one instead of the whole map
+  * changing colour in a single frame. Default 300; 0 switches at once, as
+  * does a reduced-motion preference.
+  */
+  styleTransition?: number
   fadeAnimation?: boolean
   markerZoomAnimation?: boolean
   transform3DLimit?: number
@@ -3111,6 +3119,8 @@ export class Map extends Evented {
       const diff = diffStyles(this._style.spec, style)
       const resetCmd = diff.commands.find(c => c.command === 'setStyle')
       if (!resetCmd) {
+        if (diff.commands.length)
+          this._crossfadeTiles()
         // Apply command-by-command, then push the result at each affected source host once.
         // Deduplicating by host avoids repainting every tile once per changed layer
         // during a theme swap. Background is synced once below.
@@ -3220,6 +3230,96 @@ export class Map extends Evented {
         this.addStyleLayer(item.layer, item.before)
       }
     }
+  }
+
+  /**
+   * Lay a copy of the map's picture over itself and fade the copy out.
+   *
+   * Called just before a style is applied in place, so the map underneath
+   * repaints in the new style while the old picture dissolves over it: every
+   * tile, the labels drawn above them and the 3D buildings. Each copy sits
+   * next to what it copies, in the same container, so it lines up exactly.
+   * Moving the map ends the fade at once rather than letting the copies
+   * drift. A canvas the browser will not let us read is left to switch.
+   */
+  _crossfadeTiles(): void {
+    const duration = this.options.styleTransition ?? 300
+    const pane = this._mapPane
+    if (!this._loaded || !pane || duration <= 0 || prefersReducedMotion())
+      return
+    if (typeof pane.querySelectorAll !== 'function' || typeof requestAnimationFrame !== 'function')
+      return
+
+    const copies: HTMLCanvasElement[] = []
+    const lay = (copy: HTMLCanvasElement | null, over: HTMLCanvasElement): void => {
+      if (!copy || !over.parentNode)
+        return
+      // Placed as the original is, but without its classes: those carry the
+      // tile's own fade-in, which would fight this one.
+      if (copy.style) {
+        copy.style.cssText = over.style?.cssText ?? ''
+        const placed = typeof getComputedStyle === 'function' ? getComputedStyle(over) : null
+        copy.style.position = 'absolute'
+        copy.style.left = placed?.left && placed.left !== 'auto' ? placed.left : '0px'
+        copy.style.top = placed?.top && placed.top !== 'auto' ? placed.top : '0px'
+        copy.style.opacity = '1'
+        copy.style.pointerEvents = 'none'
+      }
+      copy.className = 'tsmap-tile-fade'
+      copy.setAttribute('aria-hidden', 'true')
+      over.parentNode.insertBefore(copy, over.nextSibling)
+      copies.push(copy)
+    }
+    const copyOf = (src: HTMLCanvasElement): HTMLCanvasElement | null => {
+      if (!src.width || !src.height)
+        return null
+      try {
+        const copy = document.createElement('canvas')
+        copy.width = src.width
+        copy.height = src.height
+        const ctx = copy.getContext('2d')
+        if (!ctx)
+          return null
+        ctx.drawImage(src, 0, 0)
+        return copy
+      }
+      catch {
+        return null
+      }
+    }
+
+    const flat = pane.querySelectorAll('canvas.tsmap-tile, canvas.tsmap-symbol-overlay') as NodeListOf<HTMLCanvasElement>
+    for (const canvas of Array.from(flat)) {
+      lay(copyOf(canvas), canvas)
+    }
+    for (const layer of Object.values(this._layers ?? {}) as any[]) {
+      const buildings = layer?._buildingOverlay
+      if (buildings?.canvas && typeof buildings.snapshot === 'function')
+        lay(buildings.snapshot(), buildings.canvas)
+    }
+    if (!copies.length)
+      return
+
+    let done = false
+    const remove = (): void => {
+      if (done)
+        return
+      done = true
+      this.off('movestart zoomstart', remove)
+      for (const copy of copies)
+        copy.remove()
+    }
+    this.on('movestart zoomstart', remove)
+    // Two frames, so the map has repainted under the copies before they go.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (done)
+        return
+      for (const copy of copies) {
+        copy.style.transition = `opacity ${duration}ms cubic-bezier(0.33, 0, 0.2, 1)`
+        copy.style.opacity = '0'
+      }
+      setTimeout(remove, duration + 50)
+    }))
   }
 
   _fireStyleLoad(): void {
@@ -5220,6 +5320,7 @@ Map.setDefaultOptions( {
   renderer: undefined,
   zoomAnimation: true,
   zoomAnimationThreshold: 8,
+  styleTransition: 300,
   fadeAnimation: true,
   markerZoomAnimation: true,
   transform3DLimit: 8388608,

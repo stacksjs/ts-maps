@@ -514,6 +514,7 @@ export class BuildingOverlay {
   private _cssHeight = 0
   private _lastPosX = Number.NaN
   private _lastPosY = Number.NaN
+  private _lastRender: { draws: BuildingDraw[], options: { light: [number, number], fog: [number, number] } } | null = null
   ratio = 1
 
   constructor(pane: HTMLElement | null) {
@@ -588,6 +589,7 @@ export class BuildingOverlay {
     const p = this.program
     if (!gl || !p || !this.canvas)
       return
+    this._lastRender = { draws, options }
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height)
     gl.clearColor(0, 0, 0, 0)
@@ -664,6 +666,27 @@ export class BuildingOverlay {
   }
 
   /** Clear the canvas without drawing, as when nothing is in view. */
+  /**
+   * A 2D copy of what is on screen, for the map's style cross-fade.
+   *
+   * A WebGL drawing buffer is only readable in the task that drew it, so the
+   * last frame is drawn again here and copied straight away.
+   */
+  snapshot(): HTMLCanvasElement | null {
+    const canvas = this.canvas
+    if (!canvas || !this._lastRender || !canvas.width || !canvas.height || typeof document === 'undefined')
+      return null
+    this.render(this._lastRender.draws, this._lastRender.options)
+    const copy = document.createElement('canvas')
+    copy.width = canvas.width
+    copy.height = canvas.height
+    const ctx = copy.getContext('2d')
+    if (!ctx)
+      return null
+    ctx.drawImage(canvas, 0, 0)
+    return copy
+  }
+
   clear(): void {
     const gl = this.gl
     if (!gl)
