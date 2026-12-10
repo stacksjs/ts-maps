@@ -142,6 +142,8 @@ export class HeatmapLayer extends Layer {
       resize: this._resize,
       moveend: this._draw,
       zoomend: this._draw,
+      rotate: this.redraw,
+      pitch: this.redraw,
     }
   }
 
@@ -211,6 +213,7 @@ export class HeatmapLayer extends Layer {
     // spot, less wherever there is less. Totals are taken over cells a radius
     // wide, about as far as one point's blob reaches.
     const peak = max === undefined ? densestCell(points, radius, w, h) : 0
+    let drawn = 0
     for (let i = 0; i < points.length; i++) {
       const pt = points[i]!
       if (pt.x < -totalRadius || pt.y < -totalRadius || pt.x > w + totalRadius || pt.y > h + totalRadius)
@@ -220,8 +223,11 @@ export class HeatmapLayer extends Layer {
         : Math.max(minOpacity, Math.min(pt.weight / max, 1))
       bctx.globalAlpha = alpha
       bctx.drawImage(blob, pt.x - totalRadius, pt.y - totalRadius)
+      drawn++
     }
     bctx.globalAlpha = 1
+    if (drawn === 0)
+      return
 
     // 2. Colourise using the alpha channel as the intensity lookup.
     const image = bctx.getImageData(0, 0, w, h)

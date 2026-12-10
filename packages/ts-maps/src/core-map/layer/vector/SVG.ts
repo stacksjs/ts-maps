@@ -28,6 +28,7 @@ function setPaint(path: SVGElement, name: 'fill' | 'stroke', value: unknown): vo
 export class SVG extends Renderer {
   declare _rootGroup?: SVGGElement
   declare _svgSize?: any
+  declare _lastViewBox?: string
 
   _initContainer(): void {
     this._container = SVG.create('svg') as any
@@ -40,6 +41,7 @@ export class SVG extends Renderer {
     super._destroyContainer()
     delete this._rootGroup
     delete this._svgSize
+    delete this._lastViewBox
   }
 
   _resizeContainer(): any {
@@ -55,8 +57,13 @@ export class SVG extends Renderer {
     }
 
     const b = this._bounds
-    if (b)
-    (this._container as any).setAttribute('viewBox', [b.min.x, b.min.y, size.x, size.y].join(' '))
+    if (b) {
+      const vb = `${b.min.x} ${b.min.y} ${size.x} ${size.y}`
+      if (this._lastViewBox !== vb) {
+        this._lastViewBox = vb;
+        (this._container as any).setAttribute('viewBox', vb)
+      }
+    }
 
     return size
   }
@@ -66,8 +73,12 @@ export class SVG extends Renderer {
     return
 
     const b = this._bounds!
-    const size = b.getSize();
-    (this._container as any).setAttribute('viewBox', [b.min.x, b.min.y, size.x, size.y].join(' '))
+    const size = b.getSize()
+    const vb = `${b.min.x} ${b.min.y} ${size.x} ${size.y}`
+    if (this._lastViewBox !== vb) {
+      this._lastViewBox = vb;
+      (this._container as any).setAttribute('viewBox', vb)
+    }
     this.fire('update')
   }
 
@@ -153,6 +164,9 @@ export class SVG extends Renderer {
   }
 
   _setPath(layer: any, path: string): void {
+    if (layer._lastPathD === path)
+      return
+    layer._lastPathD = path
     layer._path.setAttribute('d', path)
   }
 

@@ -25,6 +25,7 @@ export class Canvas extends Renderer {
   declare _pointerHoverThrottled?: boolean
   declare _pointerHoverThrottleTimeout?: ReturnType<typeof setTimeout>
   declare _paintCache?: Map<string, string>
+  declare _lastDash?: number[]
 
   getEvents(): Record<string, any> {
     const events = super.getEvents()
@@ -59,6 +60,10 @@ export class Canvas extends Renderer {
     if (this._redrawRequest !== undefined && this._redrawRequest !== null)
     cancelAnimationFrame(this._redrawRequest)
     this._redrawRequest = null
+    if (this._container) {
+      (this._container as HTMLCanvasElement).width = 0;
+      (this._container as HTMLCanvasElement).height = 0
+    }
     delete this._ctx
     super._destroyContainer()
   }
@@ -68,9 +73,10 @@ export class Canvas extends Renderer {
     this._container!.style.width = `${size.x}px`
     this._container!.style.height = `${size.y}px`
 
-    const m = this._ctxScale = window.devicePixelRatio;
-    (this._container as HTMLCanvasElement).width = m * size.x;
-    (this._container as HTMLCanvasElement).height = m * size.y
+    // Cap backing store at 2x DPR (3x costs 9x fill rate for negligible gain).
+    const m = this._ctxScale = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    (this._container as HTMLCanvasElement).width = Math.round(m * size.x);
+    (this._container as HTMLCanvasElement).height = Math.round(m * size.y)
     return size
   }
 
@@ -207,6 +213,7 @@ export class Canvas extends Renderer {
 
   _draw(): void {
     this._paintCache = undefined
+    this._lastDash = undefined
     const bounds = this._redrawBounds
     this._ctx!.save()
     if (bounds) {
@@ -280,16 +287,20 @@ export class Canvas extends Renderer {
   _fillStroke(ctx: CanvasRenderingContext2D, layer: any): void {
     const options = layer.options
 
-    if (options.fill) {
+    if (options.fill && (options.fillOpacity ?? 1) > 0) {
       ctx.globalAlpha = options.fillOpacity
       ctx.fillStyle = this._resolvePaint(options.fillColor ?? options.color)
       ctx.fill(options.fillRule || 'evenodd')
     }
 
-    if (options.stroke && options.weight !== 0) {
+    if (options.stroke && options.weight !== 0 && (options.opacity ?? 1) > 0) {
       if (ctx.setLineDash) {
+        const dash = options._dashArray ?? EMPTY_DASH
+        if (dash !== this._lastDash) {
+          ctx.setLineDash(dash)
+          this._lastDash = dash
+        }
         ctx.lineDashOffset = Number(options.dashOffset ?? 0)
-        ctx.setLineDash(options._dashArray ?? EMPTY_DASH)
       }
       ctx.globalAlpha = options.opacity
       ctx.lineWidth = options.weight
