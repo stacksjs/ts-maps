@@ -166,6 +166,10 @@ function swapItem(ids: Uint32Array, coords: Float64Array, i: number, j: number):
   coords[2 * j + 1] = ay
 }
 
+// Reusable flat stack for iterative KDBush range/within traversals (avoids
+// recursive call frames and per-query stack allocations).
+const KD_STACK = new Int32Array(256)
+
 function rangeKD(
   ids: Uint32Array,
   coords: Float64Array,
@@ -173,30 +177,50 @@ function rangeKD(
   minY: number,
   maxX: number,
   maxY: number,
-  left: number,
-  right: number,
-  axis: 0 | 1,
+  initLeft: number,
+  initRight: number,
+  initAxis: 0 | 1,
   nodeSize: number,
   out: number[],
 ): void {
-  if (right - left <= nodeSize) {
-    for (let i = left; i <= right; i++) {
-      const x = coords[2 * i]!
-      const y = coords[2 * i + 1]!
-      if (x >= minX && x <= maxX && y >= minY && y <= maxY)
-        out.push(ids[i]!)
+  let sp = 0
+  KD_STACK[sp++] = initLeft
+  KD_STACK[sp++] = initRight
+  KD_STACK[sp++] = initAxis
+
+  while (sp > 0) {
+    const axis = KD_STACK[--sp]!
+    const right = KD_STACK[--sp]!
+    const left = KD_STACK[--sp]!
+
+    if (right - left <= nodeSize) {
+      for (let i = left; i <= right; i++) {
+        const x = coords[2 * i]!
+        const y = coords[2 * i + 1]!
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY)
+          out.push(ids[i]!)
+      }
+      continue
     }
-    return
+
+    const m = (left + right) >> 1
+    const x = coords[2 * m]!
+    const y = coords[2 * m + 1]!
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY)
+      out.push(ids[m]!)
+
+    const nextAxis = 1 - axis
+    if (axis === 0 ? minX <= x : minY <= y) {
+      KD_STACK[sp++] = left
+      KD_STACK[sp++] = m - 1
+      KD_STACK[sp++] = nextAxis
+    }
+    if (axis === 0 ? maxX >= x : maxY >= y) {
+      KD_STACK[sp++] = m + 1
+      KD_STACK[sp++] = right
+      KD_STACK[sp++] = nextAxis
+    }
   }
-  const m = (left + right) >> 1
-  const x = coords[2 * m]!
-  const y = coords[2 * m + 1]!
-  if (x >= minX && x <= maxX && y >= minY && y <= maxY)
-    out.push(ids[m]!)
-  if (axis === 0 ? minX <= x : minY <= y)
-    rangeKD(ids, coords, minX, minY, maxX, maxY, left, m - 1, (1 - axis) as 0 | 1, nodeSize, out)
-  if (axis === 0 ? maxX >= x : maxY >= y)
-    rangeKD(ids, coords, minX, minY, maxX, maxY, m + 1, right, (1 - axis) as 0 | 1, nodeSize, out)
 }
 
 function withinKD(
@@ -205,35 +229,53 @@ function withinKD(
   qx: number,
   qy: number,
   r: number,
-  left: number,
-  right: number,
-  axis: 0 | 1,
+  initLeft: number,
+  initRight: number,
+  initAxis: 0 | 1,
   nodeSize: number,
   out: number[],
 ): void {
   const r2 = r * r
-  if (right - left <= nodeSize) {
-    for (let i = left; i <= right; i++) {
-      if (sqDist(coords[2 * i]!, coords[2 * i + 1]!, qx, qy) <= r2)
-        out.push(ids[i]!)
-    }
-    return
-  }
-  const m = (left + right) >> 1
-  const x = coords[2 * m]!
-  const y = coords[2 * m + 1]!
-  if (sqDist(x, y, qx, qy) <= r2)
-    out.push(ids[m]!)
-  if (axis === 0 ? qx - r <= x : qy - r <= y)
-    withinKD(ids, coords, qx, qy, r, left, m - 1, (1 - axis) as 0 | 1, nodeSize, out)
-  if (axis === 0 ? qx + r >= x : qy + r >= y)
-    withinKD(ids, coords, qx, qy, r, m + 1, right, (1 - axis) as 0 | 1, nodeSize, out)
-}
+  let sp = 0
+  KD_STACK[sp++] = initLeft
+  KD_STACK[sp++] = initRight
+  KD_STACK[sp++] = initAxis
 
-function sqDist(ax: number, ay: number, bx: number, by: number): number {
-  const dx = ax - bx
-  const dy = ay - by
-  return dx * dx + dy * dy
+  while (sp > 0) {
+    const axis = KD_STACK[--sp]!
+    const right = KD_STACK[--sp]!
+    const left = KD_STACK[--sp]!
+
+    if (right - left <= nodeSize) {
+      for (let i = left; i <= right; i++) {
+        const dx = coords[2 * i]! - qx
+        const dy = coords[2 * i + 1]! - qy
+        if (dx * dx + dy * dy <= r2)
+          out.push(ids[i]!)
+      }
+      continue
+    }
+
+    const m = (left + right) >> 1
+    const x = coords[2 * m]!
+    const y = coords[2 * m + 1]!
+    const dx = x - qx
+    const dy = y - qy
+    if (dx * dx + dy * dy <= r2)
+      out.push(ids[m]!)
+
+    const nextAxis = 1 - axis
+    if (axis === 0 ? qx - r <= x : qy - r <= y) {
+      KD_STACK[sp++] = left
+      KD_STACK[sp++] = m - 1
+      KD_STACK[sp++] = nextAxis
+    }
+    if (axis === 0 ? qx + r >= x : qy + r >= y) {
+      KD_STACK[sp++] = m + 1
+      KD_STACK[sp++] = right
+      KD_STACK[sp++] = nextAxis
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

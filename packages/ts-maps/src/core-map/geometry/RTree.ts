@@ -56,14 +56,6 @@ function bboxContains(a: BBox, b: BBox): boolean {
   return a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]
 }
 
-function bboxIntersects(a: BBox, b: BBox): boolean {
-  return b[0] <= a[2] && b[1] <= a[3] && b[2] >= a[0] && b[3] >= a[1]
-}
-
-function bboxContainsPoint(b: BBox, x: number, y: number): boolean {
-  return b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]
-}
-
 function emptyBBox(): BBox {
   return [Infinity, Infinity, -Infinity, -Infinity]
 }
@@ -186,7 +178,12 @@ export class RTree<T> {
   search(bbox: BBox): Array<RTreeEntry<T>> {
     const out: Array<RTreeEntry<T>> = []
     const root = this._root
-    if (!bboxIntersects(root.bbox, bbox))
+    const qMinX = bbox[0]
+    const qMinY = bbox[1]
+    const qMaxX = bbox[2]
+    const qMaxY = bbox[3]
+    const rb = root.bbox
+    if (qMinX > rb[2] || qMinY > rb[3] || qMaxX < rb[0] || qMaxY < rb[1])
       return out
 
     const stack: Array<RTreeNode<T>> = [root]
@@ -195,19 +192,25 @@ export class RTree<T> {
       const children = node.children
       if (!children)
         continue
-      for (let i = 0; i < children.length; i++) {
-        const child = children[i]
-        if (!bboxIntersects(child.bbox, bbox))
-          continue
-        if (node.leaf) {
-          out.push({ bbox: child.bbox, data: child.data as T })
+      const len = children.length
+      if (node.leaf) {
+        for (let i = 0; i < len; i++) {
+          const child = children[i]!
+          const cb = child.bbox
+          if (qMinX <= cb[2] && qMinY <= cb[3] && qMaxX >= cb[0] && qMaxY >= cb[1])
+            out.push({ bbox: cb, data: child.data as T })
         }
-        else if (bboxContains(bbox, child.bbox)) {
-          // Whole subtree is inside — enumerate everything underneath.
-          this._collectAll(child, out)
-        }
-        else {
-          stack.push(child)
+      }
+      else {
+        for (let i = 0; i < len; i++) {
+          const child = children[i]!
+          const cb = child.bbox
+          if (qMinX > cb[2] || qMinY > cb[3] || qMaxX < cb[0] || qMaxY < cb[1])
+            continue
+          if (qMinX <= cb[0] && qMinY <= cb[1] && qMaxX >= cb[2] && qMaxY >= cb[3])
+            this._collectAll(child, out)
+          else
+            stack.push(child)
         }
       }
     }
@@ -217,7 +220,8 @@ export class RTree<T> {
   searchPoint(x: number, y: number): Array<RTreeEntry<T>> {
     const out: Array<RTreeEntry<T>> = []
     const root = this._root
-    if (!bboxContainsPoint(root.bbox, x, y))
+    const rb = root.bbox
+    if (x < rb[0] || x > rb[2] || y < rb[1] || y > rb[3])
       return out
 
     const stack: Array<RTreeNode<T>> = [root]
@@ -226,14 +230,22 @@ export class RTree<T> {
       const children = node.children
       if (!children)
         continue
-      for (let i = 0; i < children.length; i++) {
-        const child = children[i]
-        if (!bboxContainsPoint(child.bbox, x, y))
-          continue
-        if (node.leaf)
-          out.push({ bbox: child.bbox, data: child.data as T })
-        else
-          stack.push(child)
+      const len = children.length
+      if (node.leaf) {
+        for (let i = 0; i < len; i++) {
+          const child = children[i]!
+          const cb = child.bbox
+          if (x >= cb[0] && x <= cb[2] && y >= cb[1] && y <= cb[3])
+            out.push({ bbox: cb, data: child.data as T })
+        }
+      }
+      else {
+        for (let i = 0; i < len; i++) {
+          const child = children[i]!
+          const cb = child.bbox
+          if (x >= cb[0] && x <= cb[2] && y >= cb[1] && y <= cb[3])
+            stack.push(child)
+        }
       }
     }
     return out

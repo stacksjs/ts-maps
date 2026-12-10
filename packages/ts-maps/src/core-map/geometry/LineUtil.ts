@@ -40,20 +40,51 @@ function _simplifyDP(points: Point[], sqTolerance: number): Point[] {
 }
 
 function _simplifyDPStep(points: Point[], markers: Uint8Array, sqTolerance: number, first: number, last: number): void {
-  let maxSqDist = 0
-  let index = 0
-  for (let i = first + 1; i <= last - 1; i++) {
-    const sqDist = _sqClosestPointOnSegment(points[i], points[first], points[last], true) as number
+  const p1 = points[first]!
+  const p2 = points[last]!
+  const p1x = p1.x
+  const p1y = p1.y
+  const p2x = p2.x
+  const p2y = p2.y
+  const dx = p2x - p1x
+  const dy = p2y - p1y
+  const dot = dx * dx + dy * dy
+  const invDot = dot > 0 ? 1 / dot : 0
+
+  let maxSqDist = sqTolerance
+  let index = -1
+  for (let i = first + 1; i < last; i++) {
+    const p = points[i]!
+    const px = p.x
+    const py = p.y
+    let x = p1x
+    let y = p1y
+    if (invDot > 0) {
+      const t = ((px - p1x) * dx + (py - p1y) * dy) * invDot
+      if (t > 1) {
+        x = p2x
+        y = p2y
+      }
+      else if (t > 0) {
+        x += dx * t
+        y += dy * t
+      }
+    }
+    const ddx = px - x
+    const ddy = py - y
+    const sqDist = ddx * ddx + ddy * ddy
     if (sqDist > maxSqDist) {
       index = i
       maxSqDist = sqDist
     }
   }
 
-  if (maxSqDist > sqTolerance) {
+  if (index >= 0) {
     markers[index] = 1
-    _simplifyDPStep(points, markers, sqTolerance, first, index)
-    _simplifyDPStep(points, markers, sqTolerance, index, last)
+    if (index - first > 1)
+      _simplifyDPStep(points, markers, sqTolerance, first, index)
+    if (last - index > 1)
+      _simplifyDPStep(points, markers, sqTolerance, index, last)
   }
 }
 

@@ -34,12 +34,12 @@ export interface CollisionIndexOptions {
 }
 
 export class CollisionIndex {
-  private _cellSize: number
+  private _invCellSize: number
   private _cells: Map<number, CollisionBox[]>
   private _ownerCells: Map<string, Set<number>>
 
   constructor(opts?: CollisionIndexOptions) {
-    this._cellSize = opts?.cellSize ?? 64
+    this._invCellSize = 1 / (opts?.cellSize ?? 64)
     this._cells = new Map()
     this._ownerCells = new Map()
   }
@@ -51,23 +51,29 @@ export class CollisionIndex {
    * leave it free for whatever comes next.
    */
   hits(box: CollisionBox): boolean {
-    const cs = this._cellSize
-    const x0 = clampCell(box.minX, cs)
-    const y0 = clampCell(box.minY, cs)
-    const x1 = clampCell(box.maxX, cs)
-    const y1 = clampCell(box.maxY, cs)
+    const inv = this._invCellSize
+    const minX = box.minX
+    const minY = box.minY
+    const maxX = box.maxX
+    const maxY = box.maxY
+    const prio = box.priority
+    const x0 = clampCell(minX, inv)
+    const y0 = clampCell(minY, inv)
+    const x1 = clampCell(maxX, inv)
+    const y1 = clampCell(maxY, inv)
+    const cells = this._cells
     for (let cy = y0; cy <= y1; cy++) {
+      const yKey = cy + CELL_BIAS
       for (let cx = x0; cx <= x1; cx++) {
-        const bucket = this._cells.get(cellKey(cx, cy))
+        const bucket = cells.get((cx + CELL_BIAS) * CELL_STRIDE + yKey)
         if (!bucket)
           continue
         for (let i = 0; i < bucket.length; i++) {
           const other = bucket[i]!
-          if (box.maxX < other.minX || box.minX > other.maxX || box.maxY < other.minY || box.minY > other.maxY)
+          if (maxX < other.minX || minX > other.maxX || maxY < other.minY || minY > other.maxY)
             continue
-          if (other.priority === undefined || box.priority === undefined)
-            return true
-          if (other.priority >= box.priority)
+          const otherPrio = other.priority
+          if (otherPrio === undefined || prio === undefined || otherPrio >= prio)
             return true
         }
       }
@@ -76,25 +82,31 @@ export class CollisionIndex {
   }
 
   tryInsert(box: CollisionBox): boolean {
-    const cs = this._cellSize
-    const x0 = clampCell(box.minX, cs)
-    const y0 = clampCell(box.minY, cs)
-    const x1 = clampCell(box.maxX, cs)
-    const y1 = clampCell(box.maxY, cs)
+    const inv = this._invCellSize
+    const minX = box.minX
+    const minY = box.minY
+    const maxX = box.maxX
+    const maxY = box.maxY
+    const prio = box.priority
+    const x0 = clampCell(minX, inv)
+    const y0 = clampCell(minY, inv)
+    const x1 = clampCell(maxX, inv)
+    const y1 = clampCell(maxY, inv)
+    const cells = this._cells
     for (let cy = y0; cy <= y1; cy++) {
+      const yKey = cy + CELL_BIAS
       for (let cx = x0; cx <= x1; cx++) {
-        const bucket = this._cells.get(cellKey(cx, cy))
+        const bucket = cells.get((cx + CELL_BIAS) * CELL_STRIDE + yKey)
         if (!bucket)
           continue
         for (let i = 0; i < bucket.length; i++) {
           const other = bucket[i]!
-          if (box.maxX < other.minX || box.minX > other.maxX || box.maxY < other.minY || box.minY > other.maxY)
+          if (maxX < other.minX || minX > other.maxX || maxY < other.minY || minY > other.maxY)
             continue
           // Undefined priority on either side → conservative reject. Otherwise
           // the existing (higher-or-equal priority) symbol wins.
-          if (other.priority === undefined || box.priority === undefined)
-            return false
-          if (other.priority >= box.priority)
+          const otherPrio = other.priority
+          if (otherPrio === undefined || prio === undefined || otherPrio >= prio)
             return false
         }
       }
@@ -104,13 +116,13 @@ export class CollisionIndex {
   }
 
   insert(box: CollisionBox): void {
-    const cs = this._cellSize
+    const inv = this._invCellSize
     this._insertBucketed(
       box,
-      clampCell(box.minX, cs),
-      clampCell(box.minY, cs),
-      clampCell(box.maxX, cs),
-      clampCell(box.maxY, cs),
+      clampCell(box.minX, inv),
+      clampCell(box.minY, inv),
+      clampCell(box.maxX, inv),
+      clampCell(box.maxY, inv),
     )
   }
 
@@ -119,15 +131,22 @@ export class CollisionIndex {
     const cells = this._ownerCells.get(owner)
     if (!cells)
       return
+    const map = this._cells
     for (const key of cells) {
-      const bucket = this._cells.get(key)
+      const bucket = map.get(key)
       if (!bucket)
         continue
-      const kept = bucket.filter(box => box.owner !== owner)
-      if (kept.length)
-        this._cells.set(key, kept)
+      // In-place compaction avoids allocating a new bucket array per cell.
+      let write = 0
+      for (let i = 0; i < bucket.length; i++) {
+        const box = bucket[i]!
+        if (box.owner !== owner)
+          bucket[write++] = box
+      }
+      if (write > 0)
+        bucket.length = write
       else
-        this._cells.delete(key)
+        map.delete(key)
     }
     this._ownerCells.delete(owner)
   }
@@ -157,14 +176,16 @@ export class CollisionIndex {
       }
     }
 
+    const cells = this._cells
     for (let cy = y0; cy <= y1; cy++) {
+      const yKey = cy + CELL_BIAS
       for (let cx = x0; cx <= x1; cx++) {
-        const key = cellKey(cx, cy)
-        const bucket = this._cells.get(key)
+        const key = (cx + CELL_BIAS) * CELL_STRIDE + yKey
+        const bucket = cells.get(key)
         if (bucket)
           bucket.push(box)
         else
-          this._cells.set(key, [box])
+          cells.set(key, [box])
         ownerCells?.add(key)
       }
     }
@@ -172,15 +193,13 @@ export class CollisionIndex {
 }
 
 // Clamp cell coordinates so degenerate/behind-camera boxes never iterate huge ranges.
-function clampCell(n: number, cs: number): number {
+function clampCell(n: number, invCellSize: number): number {
   if (!Number.isFinite(n))
     return 0
-  return Math.max(-1000, Math.min(1000, Math.floor(n / cs)))
+  const v = Math.floor(n * invCellSize)
+  return v < -1000 ? -1000 : v > 1000 ? 1000 : v
 }
 
 // Pack 2D cell coordinates into a single exact integer (zero string allocation).
 const CELL_BIAS = 1 << 24
 const CELL_STRIDE = 1 << 25
-function cellKey(x: number, y: number): number {
-  return (x + CELL_BIAS) * CELL_STRIDE + (y + CELL_BIAS)
-}

@@ -4,21 +4,49 @@ import { LatLng } from '../geo/LatLng'
 import { LatLngBounds } from '../geo/LatLngBounds'
 import { Point } from './Point'
 
-export function clipPolygon(points: Array<Point & { _code?: number }>, bounds: Bounds, round?: boolean): Point[] {
-  let clippedPoints: Array<Point & { _code?: number }>
-  const edges = [1, 4, 2, 8]
+const CLIP_EDGES = [1, 4, 2, 8] as const
 
-  for (let i = 0, len = points.length; i < len; i++) {
-    points[i]._code = LineUtil._getBitCode(points[i], bounds)
+export function clipPolygon(points: Array<Point & { _code?: number }>, bounds: Bounds, round?: boolean): Point[] {
+  const initLen = points.length
+  if (initLen === 0)
+    return []
+
+  const minX = bounds.min.x
+  const minY = bounds.min.y
+  const maxX = bounds.max.x
+  const maxY = bounds.max.y
+  let orCode = 0
+  let andCode = 15
+
+  for (let i = 0; i < initLen; i++) {
+    const p = points[i]!
+    let code = 0
+    if (p.x < minX) code = 1
+    else if (p.x > maxX) code = 2
+    if (p.y < minY) code |= 4
+    else if (p.y > maxY) code |= 8
+    p._code = code
+    orCode |= code
+    andCode &= code
   }
 
+  // Trivial accept: every vertex lies inside bounds.
+  if (orCode === 0)
+    return points.slice()
+  // Trivial reject: every vertex lies outside the same edge.
+  if (andCode !== 0)
+    return []
+
+  let clippedPoints: Array<Point & { _code?: number }>
   for (let k = 0; k < 4; k++) {
-    const edge = edges[k]
+    const edge = CLIP_EDGES[k]!
+    if ((orCode & edge) === 0)
+      continue
     clippedPoints = []
 
     for (let i = 0, len = points.length, j = len - 1; i < len; j = i++) {
-      const a = points[i]
-      const b = points[j]
+      const a = points[i]!
+      const b = points[j]!
 
       if (!((a._code as number) & edge)) {
         if ((b._code as number) & edge) {
@@ -35,6 +63,8 @@ export function clipPolygon(points: Array<Point & { _code?: number }>, bounds: B
       }
     }
     points = clippedPoints
+    if (points.length === 0)
+      return []
   }
 
   return points

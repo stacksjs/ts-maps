@@ -22,37 +22,42 @@ function area(ring: XY[]): number {
 function signedDistance(x: number, y: number, polygon: XY[][]): number {
   let inside = false
   let best = Infinity
-  for (const ring of polygon) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i]
-      const b = ring[j]
-      if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x)
+  for (let ri = 0; ri < polygon.length; ri++) {
+    const ring = polygon[ri]!
+    const len = ring.length
+    for (let i = 0, j = len - 1; i < len; j = i++) {
+      const a = ring[i]!
+      const b = ring[j]!
+      const ax = a.x
+      const ay = a.y
+      const bx = b.x
+      const by = b.y
+      if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax)
         inside = !inside
-      best = Math.min(best, segmentDistance(x, y, a, b))
+      let px = ax
+      let py = ay
+      let dx = bx - px
+      let dy = by - py
+      const dot = dx * dx + dy * dy
+      if (dot !== 0) {
+        const t = ((x - px) * dx + (y - py) * dy) / dot
+        if (t > 1) {
+          px = bx
+          py = by
+        }
+        else if (t > 0) {
+          px += dx * t
+          py += dy * t
+        }
+      }
+      dx = x - px
+      dy = y - py
+      const dSq = dx * dx + dy * dy
+      if (dSq < best)
+        best = dSq
     }
   }
   return (inside ? 1 : -1) * Math.sqrt(best)
-}
-
-function segmentDistance(px: number, py: number, a: XY, b: XY): number {
-  let x = a.x
-  let y = a.y
-  let dx = b.x - x
-  let dy = b.y - y
-  if (dx !== 0 || dy !== 0) {
-    const t = ((px - x) * dx + (py - y) * dy) / (dx * dx + dy * dy)
-    if (t > 1) {
-      x = b.x
-      y = b.y
-    }
-    else if (t > 0) {
-      x += dx * t
-      y += dy * t
-    }
-  }
-  dx = px - x
-  dy = py - y
-  return dx * dx + dy * dy
 }
 
 interface Cell {
@@ -66,6 +71,25 @@ interface Cell {
 function cell(x: number, y: number, h: number, polygon: XY[][]): Cell {
   const d = signedDistance(x, y, polygon)
   return { x, y, h, d, max: d + h * Math.SQRT2 }
+}
+
+function centroidCell(polygon: XY[][]): Cell {
+  let areaSum = 0
+  let x = 0
+  let y = 0
+  const ring = polygon[0]!
+  const len = ring.length
+  for (let i = 0, j = len - 1; i < len; j = i++) {
+    const a = ring[i]!
+    const b = ring[j]!
+    const f = a.x * b.y - b.x * a.y
+    x += (a.x + b.x) * f
+    y += (a.y + b.y) * f
+    areaSum += f * 3
+  }
+  if (areaSum === 0)
+    return cell(ring[0]!.x, ring[0]!.y, 0, polygon)
+  return cell(x / areaSum, y / areaSum, 0, polygon)
 }
 
 function heapPush(heap: Cell[], item: Cell): void {
@@ -107,7 +131,7 @@ function heapPop(heap: Cell[]): Cell {
 
 /** The pole of inaccessibility of one polygon (outer ring, then holes), to within `precision`. */
 export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): XY {
-  const outer = polygon[0]
+  const outer = polygon[0]!
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -125,27 +149,45 @@ export function poleOfInaccessibility(polygon: XY[][], precision: number = 1): X
   if (size === 0)
     return { x: minX, y: minY }
 
-  // Binary max-heap ordered by cell.max (O(log K) push/pop instead of sorting
-  // the entire queue on every iteration).
+  // Seed with both polygon centroid and bbox center (standard polylabel heuristic).
+  let best = centroidCell(polygon)
+  const bboxCell = cell(minX + width / 2, minY + height / 2, 0, polygon)
+  if (bboxCell.d > best.d)
+    best = bboxCell
+
+  // Binary max-heap ordered by cell.max.
   const queue: Cell[] = []
   const h = size / 2
   for (let x = minX; x < maxX; x += size) {
-    for (let y = minY; y < maxY; y += size)
-      heapPush(queue, cell(x + h, y + h, h, polygon))
+    for (let y = minY; y < maxY; y += size) {
+      const c = cell(x + h, y + h, h, polygon)
+      if (c.d > best.d)
+        best = c
+      if (c.max - best.d > precision)
+        heapPush(queue, c)
+    }
   }
 
-  let best = cell(minX + width / 2, minY + height / 2, 0, polygon)
   for (let i = 0; i < 500 && queue.length; i++) {
     const c = heapPop(queue)
     if (c.d > best.d)
       best = c
+    // Max-heap: once the top cell cannot improve past precision, no remaining cell can either.
     if (c.max - best.d <= precision)
-      continue
+      break
     const half = c.h / 2
-    heapPush(queue, cell(c.x - half, c.y - half, half, polygon))
-    heapPush(queue, cell(c.x + half, c.y - half, half, polygon))
-    heapPush(queue, cell(c.x - half, c.y + half, half, polygon))
-    heapPush(queue, cell(c.x + half, c.y + half, half, polygon))
+    const c1 = cell(c.x - half, c.y - half, half, polygon)
+    if (c1.d > best.d) best = c1
+    if (c1.max - best.d > precision) heapPush(queue, c1)
+    const c2 = cell(c.x + half, c.y - half, half, polygon)
+    if (c2.d > best.d) best = c2
+    if (c2.max - best.d > precision) heapPush(queue, c2)
+    const c3 = cell(c.x - half, c.y + half, half, polygon)
+    if (c3.d > best.d) best = c3
+    if (c3.max - best.d > precision) heapPush(queue, c3)
+    const c4 = cell(c.x + half, c.y + half, half, polygon)
+    if (c4.d > best.d) best = c4
+    if (c4.max - best.d > precision) heapPush(queue, c4)
   }
   return { x: best.x, y: best.y }
 }

@@ -178,42 +178,37 @@ function clampByte(n: number): number {
 }
 
 // Parse a hex digit character (0–9, a–f, A–F) into its integer value. Returns
-// NaN on any other input so callers can detect malformed hex strings cheaply.
-function hexDigit(ch: string): number {
-  const c = ch.charCodeAt(0)
-  if (c >= 48 && c <= 57) return c - 48 // '0'..'9'
-  if (c >= 97 && c <= 102) return c - 87 // 'a'..'f'
-  if (c >= 65 && c <= 70) return c - 55 // 'A'..'F'
-  return Number.NaN
+// Parse a hex digit char code ('0'..'9', 'a'..'f', 'A'..'F') into 0..15, or -1 if invalid.
+function hexCode(c: number): number {
+  if (c >= 48 && c <= 57) return c - 48
+  if (c >= 97 && c <= 102) return c - 87
+  if (c >= 65 && c <= 70) return c - 55
+  return -1
 }
 
-function parseHex(hex: string): RGBA | null {
-  // `hex` comes in without the `#` prefix. Accept 3, 4, 6, or 8 digit forms.
-  const len = hex.length
-  if (len === 3 || len === 4) {
-    const r = hexDigit(hex[0]!)
-    const g = hexDigit(hex[1]!)
-    const b = hexDigit(hex[2]!)
-    const a = len === 4 ? hexDigit(hex[3]!) : 15
-    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null
-    return [(r * 17) / 255, (g * 17) / 255, (b * 17) / 255, (a * 17) / 255]
-  }
+function parseHex(hex: string, offset: number): RGBA | null {
+  const len = hex.length - offset
   if (len === 6 || len === 8) {
-    const rHi = hexDigit(hex[0]!)
-    const rLo = hexDigit(hex[1]!)
-    const gHi = hexDigit(hex[2]!)
-    const gLo = hexDigit(hex[3]!)
-    const bHi = hexDigit(hex[4]!)
-    const bLo = hexDigit(hex[5]!)
-    const aHi = len === 8 ? hexDigit(hex[6]!) : 15
-    const aLo = len === 8 ? hexDigit(hex[7]!) : 15
-    if (Number.isNaN(rHi) || Number.isNaN(rLo) || Number.isNaN(gHi) || Number.isNaN(gLo) || Number.isNaN(bHi) || Number.isNaN(bLo) || Number.isNaN(aHi) || Number.isNaN(aLo))
+    const rHi = hexCode(hex.charCodeAt(offset))
+    const rLo = hexCode(hex.charCodeAt(offset + 1))
+    const gHi = hexCode(hex.charCodeAt(offset + 2))
+    const gLo = hexCode(hex.charCodeAt(offset + 3))
+    const bHi = hexCode(hex.charCodeAt(offset + 4))
+    const bLo = hexCode(hex.charCodeAt(offset + 5))
+    const aHi = len === 8 ? hexCode(hex.charCodeAt(offset + 6)) : 15
+    const aLo = len === 8 ? hexCode(hex.charCodeAt(offset + 7)) : 15
+    if ((rHi | rLo | gHi | gLo | bHi | bLo | aHi | aLo) < 0)
       return null
-    const r = (rHi << 4) | rLo
-    const g = (gHi << 4) | gLo
-    const b = (bHi << 4) | bLo
-    const a = (aHi << 4) | aLo
-    return [r / 255, g / 255, b / 255, a / 255]
+    return [((rHi << 4) | rLo) / 255, ((gHi << 4) | gLo) / 255, ((bHi << 4) | bLo) / 255, ((aHi << 4) | aLo) / 255]
+  }
+  if (len === 3 || len === 4) {
+    const r = hexCode(hex.charCodeAt(offset))
+    const g = hexCode(hex.charCodeAt(offset + 1))
+    const b = hexCode(hex.charCodeAt(offset + 2))
+    const a = len === 4 ? hexCode(hex.charCodeAt(offset + 3)) : 15
+    if ((r | g | b | a) < 0)
+      return null
+    return [(r * 17) / 255, (g * 17) / 255, (b * 17) / 255, (a * 17) / 255]
   }
   return null
 }
@@ -310,12 +305,16 @@ const MAX_COLOR_CACHE = 512
 const COLOR_CACHE = new Map<string, RGBA | null>()
 
 function parseColorUncached(raw: string): RGBA | null {
+  // Fast path for already-trimmed hex strings (`#rrggbb`, `#rgb`, `#rrggbbaa`).
+  if (raw.length >= 4 && raw.charCodeAt(0) === 35 /* '#' */ && raw.charCodeAt(raw.length - 1) > 32)
+    return parseHex(raw, 1)
+
   const s = raw.trim().toLowerCase()
   if (s.length === 0)
     return null
 
-  if (s.startsWith('#'))
-    return parseHex(s.slice(1))
+  if (s.charCodeAt(0) === 35 /* '#' */)
+    return parseHex(s, 1)
 
   const openIdx = s.indexOf('(')
   if (openIdx > 0 && s.endsWith(')')) {
@@ -361,20 +360,30 @@ function parseColorUncached(raw: string): RGBA | null {
 }
 
 /**
- * Parse a CSS color string into a normalized RGBA tuple (channels in `[0..1]`).
- * Returns `null` if the string cannot be parsed.
+ * Internal read-only lookup into the color cache (avoids allocating a fresh
+ * 4-element tuple when callers only read channels). Callers MUST NOT mutate
+ * the returned tuple.
  */
-export function parseColor(raw: string): RGBA | null {
+export function parseColorReadonly(raw: string): readonly [number, number, number, number] | null {
   if (typeof raw !== 'string')
     return null
   const cached = COLOR_CACHE.get(raw)
   if (cached !== undefined)
-    return cached ? [cached[0], cached[1], cached[2], cached[3]] : null
+    return cached
   const parsed = parseColorUncached(raw)
   if (COLOR_CACHE.size >= MAX_COLOR_CACHE)
     COLOR_CACHE.delete(COLOR_CACHE.keys().next().value!)
   COLOR_CACHE.set(raw, parsed)
-  return parsed ? [parsed[0], parsed[1], parsed[2], parsed[3]] : null
+  return parsed
+}
+
+/**
+ * Parse a CSS color string into a normalized RGBA tuple (channels in `[0..1]`).
+ * Returns `null` if the string cannot be parsed.
+ */
+export function parseColor(raw: string): RGBA | null {
+  const cached = parseColorReadonly(raw)
+  return cached ? [cached[0], cached[1], cached[2], cached[3]] : null
 }
 
 /**
@@ -399,7 +408,9 @@ export function formatColor(c: RGBA): string {
   const g = Math.round(clamp01(c[1]) * 255)
   const b = Math.round(clamp01(c[2]) * 255)
   const a = clamp01(c[3])
-  // Drop trailing zeros on alpha so the common fully-opaque case reads `1`.
-  const aStr = a === 1 ? '1' : String(Number(a.toFixed(4)))
-  return `rgba(${r},${g},${b},${aStr})`
+  if (a === 1)
+    return `rgba(${r},${g},${b},1)`
+  if (a === 0)
+    return `rgba(${r},${g},${b},0)`
+  return `rgba(${r},${g},${b},${Math.round(a * 10000) / 10000})`
 }

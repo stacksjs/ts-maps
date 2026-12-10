@@ -3,8 +3,8 @@
 // tight by compiling the curve shape and the output type up front and
 // dispatching to a specialised blender closure.
 
-import type { CompiledExpression, RGBA } from '../types'
-import { lerpColor, parseColor } from '../Color'
+import type { CompiledExpression } from '../types'
+import { parseColorReadonly } from '../Color'
 import { ExpressionError } from '../errors'
 import { registerOperator } from '../registry'
 
@@ -24,12 +24,18 @@ function mergeDeps(children: CompiledExpression[]): {
   return { dependsOnZoom: z, dependsOnFeature: f, dependsOnFeatureState: s }
 }
 
-// Binary search for the rightmost stop whose input <= x. Returns -1 if x is
-// below the first stop.
+// Find rightmost stop with stops[idx] <= x. Linear scan for small stop tables
+// (typical map zoom curves have 2–8 stops), binary search for larger tables.
 function findStop(stops: number[], x: number): number {
-  if (stops.length === 0 || x < stops[0]!) return -1
+  const len = stops.length
+  if (len === 0 || x < stops[0]!) return -1
+  if (len <= 8) {
+    let i = 1
+    while (i < len && stops[i]! <= x) i++
+    return i - 1
+  }
   let lo = 0
-  let hi = stops.length - 1
+  let hi = len - 1
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1
     if (stops[mid]! <= x) lo = mid
@@ -131,6 +137,21 @@ function parseInterp(spec: unknown, path: (string | number)[]): Interp {
 // the spec says this is the required behaviour.
 type Blender = (_a: unknown, _b: unknown, _t: number) => unknown
 
+function formatBlendedRgba(
+  ac: readonly [number, number, number, number],
+  bc: readonly [number, number, number, number],
+  t: number,
+): string {
+  const u = t < 0 ? 0 : t > 1 ? 1 : t
+  const r = Math.round(clamp01(ac[0] + (bc[0] - ac[0]) * u) * 255)
+  const g = Math.round(clamp01(ac[1] + (bc[1] - ac[1]) * u) * 255)
+  const b = Math.round(clamp01(ac[2] + (bc[2] - ac[2]) * u) * 255)
+  const a = clamp01(ac[3] + (bc[3] - ac[3]) * u)
+  if (a === 1) return `rgba(${r},${g},${b},1)`
+  if (a === 0) return `rgba(${r},${g},${b},0)`
+  return `rgba(${r},${g},${b},${Math.round(a * 10000) / 10000})`
+}
+
 function pickBlender(returnType: CompiledExpression['returnType']): Blender {
   if (returnType === 'number') {
     return (a, b, t) => {
@@ -144,7 +165,7 @@ function pickBlender(returnType: CompiledExpression['returnType']): Blender {
       const ac = toRgba(a)
       const bc = toRgba(b)
       if (!ac || !bc) return a
-      return formatRgba(lerpColor(ac, bc, t))
+      return formatBlendedRgba(ac, bc, t)
     }
   }
   // When the return type is a plain string, try to interpret the endpoints
@@ -156,7 +177,7 @@ function pickBlender(returnType: CompiledExpression['returnType']): Blender {
       const ac = toRgba(a)
       const bc = toRgba(b)
       if (!ac || !bc) return t < 1 ? a : b
-      return formatRgba(lerpColor(ac, bc, t))
+      return formatBlendedRgba(ac, bc, t)
     }
   }
   if (returnType === 'array') {
@@ -180,7 +201,7 @@ function pickBlender(returnType: CompiledExpression['returnType']): Blender {
       const ac = toRgba(a)
       const bc = toRgba(b)
       if (ac && bc)
-        return formatRgba(lerpColor(ac, bc, t))
+        return formatBlendedRgba(ac, bc, t)
       return t < 1 ? a : b
     }
     if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
@@ -196,14 +217,14 @@ function pickBlender(returnType: CompiledExpression['returnType']): Blender {
   }
 }
 
-function toRgba(v: unknown): RGBA | null {
-  if (typeof v === 'string') return parseColor(v)
+function toRgba(v: unknown): readonly [number, number, number, number] | null {
+  if (typeof v === 'string') return parseColorReadonly(v)
   if (Array.isArray(v) && (v.length === 3 || v.length === 4)) {
     const r = Number(v[0]) / 255
     const g = Number(v[1]) / 255
     const b = Number(v[2]) / 255
     const a = v.length === 4 ? Number(v[3]) : 1
-    if ([r, g, b, a].some(Number.isNaN)) return null
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null
     return [clamp01(r), clamp01(g), clamp01(b), clamp01(a)]
   }
   return null
@@ -211,14 +232,6 @@ function toRgba(v: unknown): RGBA | null {
 
 function clamp01(n: number): number {
   return n < 0 ? 0 : n > 1 ? 1 : n
-}
-
-function formatRgba(c: RGBA): string {
-  const r = Math.round(clamp01(c[0]) * 255)
-  const g = Math.round(clamp01(c[1]) * 255)
-  const b = Math.round(clamp01(c[2]) * 255)
-  const a = clamp01(c[3])
-  return `rgba(${r},${g},${b},${a === 1 ? '1' : String(Number(a.toFixed(4)))})`
 }
 
 export function registerInterpolateOps(): void {
@@ -268,30 +281,72 @@ export function registerInterpolateOps(): void {
     const children: CompiledExpression[] = [input, ...stopOutputs]
     const deps = mergeDeps(children)
 
-    // Pre-evaluate constant stops (literal numbers or colors) at compile time
-    // to avoid repeated evaluation and color parsing on every tile/feature.
+    // Pre-compute per-segment interpolation reciprocals at compile time so the
+    // hot evaluation loop avoids divisions and repeated `base ** diff` calls.
+    const segCount = stopInputs.length - 1
+    const invSpans = new Float64Array(Math.max(1, segCount))
+    const isLinear = interp.kind === 'linear' || (interp.kind === 'exponential' && interp.base === 1)
+    const expBase = interp.kind === 'exponential' ? interp.base : 1
+    for (let i = 0; i < segCount; i++) {
+      const diff = stopInputs[i + 1]! - stopInputs[i]!
+      invSpans[i] = isLinear
+        ? (diff !== 0 ? 1 / diff : 0)
+        : interp.kind === 'exponential'
+          ? 1 / (expBase ** diff - 1)
+          : (diff !== 0 ? 1 / diff : 0)
+    }
+    const lastStopIdx = stopInputs.length - 1
+
     const allStopsConstant = stopOutputs.every(s => !s.dependsOnZoom && !s.dependsOnFeature && !s.dependsOnFeatureState)
     if (allStopsConstant) {
       const emptyCtx = { zoom: 0 }
       const rawVals = stopOutputs.map(s => s.evaluate(emptyCtx))
       if (returnType === 'number') {
         const nums = rawVals.map(Number)
+        const deltas = new Float64Array(Math.max(1, segCount))
+        for (let i = 0; i < segCount; i++)
+          deltas[i] = nums[i + 1]! - nums[i]!
+        if (isLinear) {
+          return {
+            evaluate: (ctx) => {
+              const x = Number(input.evaluate(ctx))
+              if (!Number.isFinite(x)) return nums[0]!
+              const idx = findStop(stopInputs, x)
+              if (idx < 0) return nums[0]!
+              if (idx >= lastStopIdx) return nums[lastStopIdx]!
+              const t = (x - stopInputs[idx]!) * invSpans[idx]!
+              return nums[idx]! + deltas[idx]! * (t < 0 ? 0 : t > 1 ? 1 : t)
+            },
+            returnType,
+            ...deps,
+          }
+        }
+        if (interp.kind === 'exponential') {
+          return {
+            evaluate: (ctx) => {
+              const x = Number(input.evaluate(ctx))
+              if (!Number.isFinite(x)) return nums[0]!
+              const idx = findStop(stopInputs, x)
+              if (idx < 0) return nums[0]!
+              if (idx >= lastStopIdx) return nums[lastStopIdx]!
+              const t = (expBase ** (x - stopInputs[idx]!) - 1) * invSpans[idx]!
+              return nums[idx]! + deltas[idx]! * (t < 0 ? 0 : t > 1 ? 1 : t)
+            },
+            returnType,
+            ...deps,
+          }
+        }
+        const bezier = interp.bezier
         return {
           evaluate: (ctx) => {
             const x = Number(input.evaluate(ctx))
             if (!Number.isFinite(x)) return nums[0]!
             const idx = findStop(stopInputs, x)
             if (idx < 0) return nums[0]!
-            if (idx >= stopInputs.length - 1) return nums[nums.length - 1]!
-            const a = stopInputs[idx]!
-            const b = stopInputs[idx + 1]!
-            const t = interp.kind === 'linear'
-              ? linearT(a, b, x)
-              : interp.kind === 'exponential'
-                ? exponentialT(interp.base, a, b, x)
-                : interp.bezier(linearT(a, b, x))
-            const av = nums[idx]!
-            return av + (nums[idx + 1]! - av) * t
+            if (idx >= lastStopIdx) return nums[lastStopIdx]!
+            const u = (x - stopInputs[idx]!) * invSpans[idx]!
+            const t = bezier(u < 0 ? 0 : u > 1 ? 1 : u)
+            return nums[idx]! + deltas[idx]! * t
           },
           returnType,
           ...deps,
@@ -300,22 +355,47 @@ export function registerInterpolateOps(): void {
       if (returnType === 'color' || returnType === 'string') {
         const colors = rawVals.map(v => toRgba(v))
         if (colors.every(c => c !== null)) {
-          const parsed = colors as RGBA[]
+          const parsed = colors as Array<readonly [number, number, number, number]>
+          if (isLinear) {
+            return {
+              evaluate: (ctx) => {
+                const x = Number(input.evaluate(ctx))
+                if (!Number.isFinite(x)) return rawVals[0]!
+                const idx = findStop(stopInputs, x)
+                if (idx < 0) return rawVals[0]!
+                if (idx >= lastStopIdx) return rawVals[lastStopIdx]!
+                const t = (x - stopInputs[idx]!) * invSpans[idx]!
+                return formatBlendedRgba(parsed[idx]!, parsed[idx + 1]!, t)
+              },
+              returnType,
+              ...deps,
+            }
+          }
+          if (interp.kind === 'exponential') {
+            return {
+              evaluate: (ctx) => {
+                const x = Number(input.evaluate(ctx))
+                if (!Number.isFinite(x)) return rawVals[0]!
+                const idx = findStop(stopInputs, x)
+                if (idx < 0) return rawVals[0]!
+                if (idx >= lastStopIdx) return rawVals[lastStopIdx]!
+                const t = (expBase ** (x - stopInputs[idx]!) - 1) * invSpans[idx]!
+                return formatBlendedRgba(parsed[idx]!, parsed[idx + 1]!, t)
+              },
+              returnType,
+              ...deps,
+            }
+          }
+          const bezier = interp.bezier
           return {
             evaluate: (ctx) => {
               const x = Number(input.evaluate(ctx))
               if (!Number.isFinite(x)) return rawVals[0]!
               const idx = findStop(stopInputs, x)
               if (idx < 0) return rawVals[0]!
-              if (idx >= stopInputs.length - 1) return rawVals[rawVals.length - 1]!
-              const a = stopInputs[idx]!
-              const b = stopInputs[idx + 1]!
-              const t = interp.kind === 'linear'
-                ? linearT(a, b, x)
-                : interp.kind === 'exponential'
-                  ? exponentialT(interp.base, a, b, x)
-                  : interp.bezier(linearT(a, b, x))
-              return formatRgba(lerpColor(parsed[idx]!, parsed[idx + 1]!, t))
+              if (idx >= lastStopIdx) return rawVals[lastStopIdx]!
+              const u = (x - stopInputs[idx]!) * invSpans[idx]!
+              return formatBlendedRgba(parsed[idx]!, parsed[idx + 1]!, bezier(u < 0 ? 0 : u > 1 ? 1 : u))
             },
             returnType,
             ...deps,
@@ -385,6 +465,24 @@ export function registerInterpolateOps(): void {
         ? expected
         : stopOutputs.length > 0 ? stopOutputs[0]!.returnType : fallback.returnType
     const children: CompiledExpression[] = [input, fallback, ...stopOutputs]
+    const deps = mergeDeps(children)
+    const allConst = !fallback.dependsOnZoom && !fallback.dependsOnFeature && !fallback.dependsOnFeatureState
+      && stopOutputs.every(s => !s.dependsOnZoom && !s.dependsOnFeature && !s.dependsOnFeatureState)
+    if (allConst) {
+      const emptyCtx = { zoom: 0 }
+      const fallbackVal = fallback.evaluate(emptyCtx)
+      const constVals = stopOutputs.map(s => s.evaluate(emptyCtx))
+      return {
+        evaluate: (ctx) => {
+          const x = Number(input.evaluate(ctx))
+          if (!Number.isFinite(x)) return fallbackVal
+          const idx = findStop(stopInputs, x)
+          return idx < 0 ? fallbackVal : constVals[idx]!
+        },
+        returnType,
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         const x = Number(input.evaluate(ctx))
@@ -394,7 +492,7 @@ export function registerInterpolateOps(): void {
         return stopOutputs[idx]!.evaluate(ctx)
       },
       returnType,
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 }
