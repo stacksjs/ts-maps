@@ -107,50 +107,67 @@ export interface RoofSurface {
 
 type Pt = { x: number, y: number }
 
+const TAN_30 = Math.tan(Math.PI / 6)
+
 /**
  * The smallest rectangle around a ring, as Apple's roofs are set out: the
  * ridge of a gable runs along its long side.
  */
 export function footprintRectangle(ring: Pt[]): { center: [number, number], axis: [number, number], halfLength: number, halfWidth: number } {
-  let best = { area: Infinity, center: [0, 0] as [number, number], axis: [1, 0] as [number, number], halfLength: 0, halfWidth: 0 }
-  for (let i = 0; i < ring.length; i++) {
+  let bestArea = Infinity
+  let bestUx = 1
+  let bestUy = 0
+  let bestA0 = 0
+  let bestA1 = 0
+  let bestB0 = 0
+  let bestB1 = 0
+  const n = ring.length
+  for (let i = 0; i < n; i++) {
     const p = ring[i]!
-    const q = ring[(i + 1) % ring.length]!
+    const q = ring[i + 1 < n ? i + 1 : 0]!
     const dx = q.x - p.x
     const dy = q.y - p.y
     const length = Math.sqrt(dx * dx + dy * dy)
     if (!length)
       continue
-    const ux = dx / length
-    const uy = dy / length
+    const invLen = 1 / length
+    const ux = dx * invLen
+    const uy = dy * invLen
     let a0 = Infinity
     let a1 = -Infinity
     let b0 = Infinity
     let b1 = -Infinity
-    for (const r of ring) {
+    for (let j = 0; j < n; j++) {
+      const r = ring[j]!
       const a = r.x * ux + r.y * uy
       const b = -r.x * uy + r.y * ux
-      a0 = Math.min(a0, a)
-      a1 = Math.max(a1, a)
-      b0 = Math.min(b0, b)
-      b1 = Math.max(b1, b)
+      if (a < a0) a0 = a
+      if (a > a1) a1 = a
+      if (b < b0) b0 = b
+      if (b > b1) b1 = b
     }
     const area = (a1 - a0) * (b1 - b0)
-    if (area < best.area - 1e-9) {
-      const ca = (a0 + a1) / 2
-      const cb = (b0 + b1) / 2
-      const center: [number, number] = [ca * ux - cb * uy, ca * uy + cb * ux]
-      const long = a1 - a0 >= b1 - b0
-      best = {
-        area,
-        center,
-        axis: long ? [ux, uy] : [-uy, ux],
-        halfLength: (long ? a1 - a0 : b1 - b0) / 2,
-        halfWidth: (long ? b1 - b0 : a1 - a0) / 2,
-      }
+    if (area < bestArea - 1e-9) {
+      bestArea = area
+      bestUx = ux
+      bestUy = uy
+      bestA0 = a0
+      bestA1 = a1
+      bestB0 = b0
+      bestB1 = b1
     }
   }
-  return { center: best.center, axis: best.axis, halfLength: best.halfLength, halfWidth: best.halfWidth }
+  const spanA = bestA1 - bestA0
+  const spanB = bestB1 - bestB0
+  const ca = (bestA0 + bestA1) * 0.5
+  const cb = (bestB0 + bestB1) * 0.5
+  const long = spanA >= spanB
+  return {
+    center: [ca * bestUx - cb * bestUy, ca * bestUy + cb * bestUx],
+    axis: long ? [bestUx, bestUy] : [-bestUy, bestUx],
+    halfLength: (long ? spanA : spanB) * 0.5,
+    halfWidth: (long ? spanB : spanA) * 0.5,
+  }
 }
 
 /** The surface of a roof over `ring`: its eave at `eave` metres, its ridge `rise` above. */
@@ -234,40 +251,72 @@ export function defaultRise(ring: Pt[], roof: Roof, mpp: number, room: number): 
   return Math.min(run * Math.tan(Math.PI / 6), room / 2)
 }
 
-/** The part of `ring` where a + b·x + c·y ≤ 0: Sutherland–Hodgman against one line. */
-function clip(ring: Pt[], k: [number, number, number]): Pt[] {
-  const f = (p: Pt): number => k[0] + k[1] * p.x + k[2] * p.y
-  const out: Pt[] = []
-  for (let i = 0; i < ring.length; i++) {
+/** The part of `ring` where k0 + k1·x + k2·y ≤ 0: Sutherland–Hodgman against one line. */
+function clip(ring: Pt[], k0: number, k1: number, k2: number): Pt[] {
+  const n = ring.length
+  if (n === 0)
+    return []
+  // Check if all vertices are already on the kept side (skip allocation).
+  let allIn = true
+  let allOut = true
+  for (let i = 0; i < n; i++) {
     const p = ring[i]!
-    const q = ring[(i + 1) % ring.length]!
-    const fp = f(p)
-    const fq = f(q)
+    const fp = k0 + k1 * p.x + k2 * p.y
+    if (fp > 1e-9)
+      allIn = false
+    else
+      allOut = false
+  }
+  if (allIn)
+    return ring
+  if (allOut)
+    return []
+
+  const out: Pt[] = []
+  let p = ring[0]!
+  let fp = k0 + k1 * p.x + k2 * p.y
+  for (let i = 0; i < n; i++) {
+    const q = ring[i + 1 < n ? i + 1 : 0]!
+    const fq = k0 + k1 * q.x + k2 * q.y
     if (fp <= 1e-9)
       out.push(p)
     if ((fp < -1e-9 && fq > 1e-9) || (fp > 1e-9 && fq < -1e-9)) {
       const t = fp / (fp - fq)
       out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
     }
+    p = q
+    fp = fq
   }
   return out
 }
+
+const SCRATCH_FLAT: number[] = []
+const SCRATCH_STOPS: number[] = []
+const SCRATCH_V0: Vec3 = [0, 0, 0]
+const SCRATCH_V1: Vec3 = [0, 0, 0]
+const SCRATCH_V2: Vec3 = [0, 0, 0]
+const SCRATCH_PXC = new Float64Array(8)
+const SCRATCH_PXKX = new Float64Array(8)
+const SCRATCH_PXKY = new Float64Array(8)
 
 /**
  * Write a building with a pitched roof: the roof, then walls up to it.
  * Returns false where the roof cannot be set out, for a flat one instead.
  */
 export function writePitchedBuilding(out: MeshWriter, ring: Pt[], roof: Roof, top: number, base: number, mpp: number): boolean {
-  if (ring.length > 1 && ring[0]!.x === ring.at(-1)!.x && ring[0]!.y === ring.at(-1)!.y)
+  let n = ring.length
+  if (n > 1 && ring[0]!.x === ring[n - 1]!.x && ring[0]!.y === ring[n - 1]!.y) {
     ring = ring.slice(0, -1)
-  if (ring.length < 3)
+    n--
+  }
+  if (n < 3)
     return false
   const room = top - base
   const rect = footprintRectangle(ring)
   const rise = Math.min(
     roof.height ?? Math.min(
-      (roof.shape === 'skillion' ? rect.halfWidth * 2 : roof.orientation === 'across' && roof.shape === 'gabled' ? rect.halfLength : rect.halfWidth) * mpp * Math.tan(Math.PI / 6),
-      room / 2,
+      (roof.shape === 'skillion' ? rect.halfWidth * 2 : roof.orientation === 'across' && roof.shape === 'gabled' ? rect.halfLength : rect.halfWidth) * mpp * TAN_30,
+      room * 0.5,
     ),
     room,
   )
@@ -275,73 +324,120 @@ export function writePitchedBuilding(out: MeshWriter, ring: Pt[], roof: Roof, to
   const surface = roofSurface(ring, roof, eave, rise, rect)
   if (!surface)
     return false
-  const { planes, center: [cx, cy], axis: [ux, uy] } = surface
+  const planes = surface.planes
+  const cx = surface.center[0]
+  const cy = surface.center[1]
+  const ux = surface.axis[0]
+  const uy = surface.axis[1]
+  const pCount = planes.length
   // A plane, and the lines between planes, in pixel coordinates.
-  const inPixels = (p: Plane): [number, number, number] => {
-    // a = (x-cx)ux + (y-cy)uy, b = -(x-cx)uy + (y-cy)ux
+  const pxC = pCount <= 8 ? SCRATCH_PXC : new Float64Array(pCount)
+  const pxKx = pCount <= 8 ? SCRATCH_PXKX : new Float64Array(pCount)
+  const pxKy = pCount <= 8 ? SCRATCH_PXKY : new Float64Array(pCount)
+  for (let i = 0; i < pCount; i++) {
+    const p = planes[i]!
     const kx = p.ka * ux - p.kb * uy
     const ky = p.ka * uy + p.kb * ux
-    return [p.c - kx * cx - ky * cy, kx, ky]
+    pxC[i] = p.c - kx * cx - ky * cy
+    pxKx[i] = kx
+    pxKy[i] = ky
   }
-  const pixelPlanes = planes.map(inPixels)
 
   // --- Roof: each plane over where it is the lowest. ---
-  for (let i = 0; i < pixelPlanes.length; i++) {
+  for (let i = 0; i < pCount; i++) {
     let piece = ring
-    for (let j = 0; j < pixelPlanes.length && piece.length >= 3; j++) {
+    const ci = pxC[i]!
+    const kxi = pxKx[i]!
+    const kyi = pxKy[i]!
+    for (let j = 0; j < pCount && piece.length >= 3; j++) {
       if (j === i)
         continue
-      const pi = pixelPlanes[i]!
-      const pj = pixelPlanes[j]!
       // Plane i no higher than plane j.
-      piece = clip(piece, [pi[0] - pj[0], pi[1] - pj[1], pi[2] - pj[2]])
+      piece = clip(piece, ci - pxC[j]!, kxi - pxKx[j]!, kyi - pxKy[j]!)
     }
-    if (piece.length < 3)
+    const pLen = piece.length
+    if (pLen < 3)
       continue
-    const flat: number[] = []
-    for (const p of piece)
-      flat.push(p.x, p.y)
-    const indices = earcut(flat, [], 2)
-    const [c, kx, ky] = pixelPlanes[i]!
-    const corner = (n: number): Vec3 => [flat[n * 2]!, flat[n * 2 + 1]!, c + kx * flat[n * 2]! + ky * flat[n * 2 + 1]!]
-    for (let t = 0; t < indices.length; t += 3)
-      out.face(corner(indices[t]!), corner(indices[t + 1]!), corner(indices[t + 2]!), mpp, true)
+    SCRATCH_FLAT.length = pLen * 2
+    for (let k = 0; k < pLen; k++) {
+      const pt = piece[k]!
+      SCRATCH_FLAT[k * 2] = pt.x
+      SCRATCH_FLAT[k * 2 + 1] = pt.y
+    }
+    const indices = earcut(SCRATCH_FLAT, [], 2)
+    for (let t = 0; t < indices.length; t += 3) {
+      const i0 = indices[t]! * 2
+      const i1 = indices[t + 1]! * 2
+      const i2 = indices[t + 2]! * 2
+      const x0 = SCRATCH_FLAT[i0]!
+      const y0 = SCRATCH_FLAT[i0 + 1]!
+      const x1 = SCRATCH_FLAT[i1]!
+      const y1 = SCRATCH_FLAT[i1 + 1]!
+      const x2 = SCRATCH_FLAT[i2]!
+      const y2 = SCRATCH_FLAT[i2 + 1]!
+      SCRATCH_V0[0] = x0
+      SCRATCH_V0[1] = y0
+      SCRATCH_V0[2] = ci + kxi * x0 + kyi * y0
+      SCRATCH_V1[0] = x1
+      SCRATCH_V1[1] = y1
+      SCRATCH_V1[2] = ci + kxi * x1 + kyi * y1
+      SCRATCH_V2[0] = x2
+      SCRATCH_V2[1] = y2
+      SCRATCH_V2[2] = ci + kxi * x2 + kyi * y2
+      out.face(SCRATCH_V0, SCRATCH_V1, SCRATCH_V2, mpp, true)
+    }
   }
 
   // --- Walls, up to the roof: a corner wherever an edge crosses a crease. ---
   const flip = ringSign(ring) < 0 ? -127 : 127
-  for (let i = 0; i < ring.length; i++) {
+  for (let i = 0; i < n; i++) {
     const p = ring[i]!
-    const q = ring[(i + 1) % ring.length]!
+    const q = ring[i + 1 < n ? i + 1 : 0]!
     const dx = q.x - p.x
     const dy = q.y - p.y
-    const length = Math.hypot(dx, dy)
+    const length = Math.sqrt(dx * dx + dy * dy)
     if (!length)
       continue
-    const stops = [0, 1]
-    for (let a = 0; a < pixelPlanes.length; a++) {
-      for (let b = a + 1; b < pixelPlanes.length; b++) {
-        const pa = pixelPlanes[a]!
-        const pb = pixelPlanes[b]!
-        const at = (t: number): number => (pa[0] - pb[0]) + (pa[1] - pb[1]) * (p.x + dx * t) + (pa[2] - pb[2]) * (p.y + dy * t)
-        const f0 = at(0)
-        const f1 = at(1)
+    SCRATCH_STOPS.length = 2
+    SCRATCH_STOPS[0] = 0
+    SCRATCH_STOPS[1] = 1
+    for (let a = 0; a < pCount; a++) {
+      const ca = pxC[a]!
+      const kxa = pxKx[a]!
+      const kya = pxKy[a]!
+      for (let b = a + 1; b < pCount; b++) {
+        const dc = ca - pxC[b]!
+        const dkx = kxa - pxKx[b]!
+        const dky = kya - pxKy[b]!
+        const f0 = dc + dkx * p.x + dky * p.y
+        const f1 = dc + dkx * q.x + dky * q.y
         if (f0 * f1 < 0)
-          stops.push(f0 / (f0 - f1))
+          SCRATCH_STOPS.push(f0 / (f0 - f1))
       }
     }
-    stops.sort((a, b) => a - b)
-    const nx = Math.round((dy / length) * flip)
-    const ny = Math.round((-dx / length) * flip)
-    for (let s = 0; s + 1 < stops.length; s++) {
-      const x0 = p.x + dx * stops[s]!
-      const y0 = p.y + dy * stops[s]!
-      const x1 = p.x + dx * stops[s + 1]!
-      const y1 = p.y + dy * stops[s + 1]!
+    if (SCRATCH_STOPS.length > 2)
+      SCRATCH_STOPS.sort((a, b) => a - b)
+    const invLen = flip / length
+    const nx = Math.round(dy * invLen)
+    const ny = Math.round(-dx * invLen)
+    const sLast = SCRATCH_STOPS.length - 1
+    for (let s = 0; s < sLast; s++) {
+      const st0 = SCRATCH_STOPS[s]!
+      const st1 = SCRATCH_STOPS[s + 1]!
+      const x0 = p.x + dx * st0
+      const y0 = p.y + dy * st0
+      const x1 = p.x + dx * st1
+      const y1 = p.y + dy * st1
       if (x0 === x1 && y0 === y1)
         continue
-      const h0 = surface.at(x0, y0)
-      const h1 = surface.at(x1, y1)
+      let h0 = Infinity
+      let h1 = Infinity
+      for (let pi = 0; pi < pCount; pi++) {
+        const v0 = pxC[pi]! + pxKx[pi]! * x0 + pxKy[pi]! * y0
+        if (v0 < h0) h0 = v0
+        const v1 = pxC[pi]! + pxKx[pi]! * x1 + pxKy[pi]! * y1
+        if (v1 < h1) h1 = v1
+      }
       out.vertex(x0, y0, base, nx, ny, 0)
       out.vertex(x1, y1, base, nx, ny, 0)
       out.vertex(x1, y1, h1, nx, ny, 255)

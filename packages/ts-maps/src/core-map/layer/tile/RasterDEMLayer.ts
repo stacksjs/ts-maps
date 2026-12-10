@@ -41,6 +41,8 @@ export interface RasterDEMLayerOptions {
   crossOrigin?: boolean | string
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+
 function parseCssColor(css: string): [number, number, number] {
   // Lean parser covering the forms we emit as defaults plus common hex.
   if (css.startsWith('#')) {
@@ -266,9 +268,30 @@ export class RasterDEMLayer extends TileLayer {
       this._scratchElev = elev
     }
     const px = srcImg.data
-    const decode = this._encoding === 'terrarium' ? decodeTerrariumRGB : decodeMapboxRGB
-    for (let i = 0, p = 0; i < count; i++, p += 4) {
-      elev[i] = decode(px[p]!, px[p + 1]!, px[p + 2]!)
+    if (IS_LITTLE_ENDIAN && (px.byteOffset & 3) === 0) {
+      const u32 = new Uint32Array(px.buffer, px.byteOffset, count)
+      if (this._encoding === 'terrarium') {
+        const inv256 = 1 / 256
+        for (let i = 0; i < count; i++) {
+          const w = u32[i]!
+          elev[i] = ((w & 0xFF) * 256 + ((w >>> 8) & 0xFF) + ((w >>> 16) & 0xFF) * inv256) - 32768
+        }
+      }
+      else {
+        for (let i = 0; i < count; i++) {
+          const w = u32[i]!
+          elev[i] = -10000 + (((w & 0xFF) << 16) | (w & 0xFF00) | ((w >>> 16) & 0xFF)) * 0.1
+        }
+      }
+    }
+    else if (this._encoding === 'terrarium') {
+      const inv256 = 1 / 256
+      for (let i = 0, p = 0; i < count; i++, p += 4)
+        elev[i] = (px[p]! * 256 + px[p + 1]! + px[p + 2]! * inv256) - 32768
+    }
+    else {
+      for (let i = 0, p = 0; i < count; i++, p += 4)
+        elev[i] = -10000 + (px[p]! * 65536 + px[p + 1]! * 256 + px[p + 2]!) * 0.1
     }
 
     // Physical ground metres per DEM pixel so slopes are scale-accurate across
@@ -295,7 +318,16 @@ export class RasterDEMLayer extends TileLayer {
     const opacity = (this.options!.opacity ?? 1) as number
     // Horn's 3x3 weighted Sobel kernel uses weight sum 8 across two pixels.
     const hornScale = (exaggeration * 2.2) / (8 * mpp)
+    const hornScale2 = hornScale * hornScale
     const alphaScale = 255 * opacity
+    const negLxH = -lx * hornScale
+    const negLyH = -ly * hornScale
+    const shadowAlphaScale = alphaScale * 1.15
+    const shadowAlphaMax = (alphaScale * 0.48 + 0.5) | 0
+    const accentAlphaScale = alphaScale * 0.9
+    const accentAlphaMax = (alphaScale * 0.36 + 0.5) | 0
+    const shadowCapDelta = -0.48 / 1.15
+    const accentCapDelta = 0.36 / 0.9
 
     let out2 = this._scratchOut
     if (!out2 || out2.width !== size || out2.height !== size) {
@@ -303,40 +335,150 @@ export class RasterDEMLayer extends TileLayer {
       this._scratchOut = out2
     }
     const dpx = out2.data
+    const useU32 = IS_LITTLE_ENDIAN && (dpx.byteOffset & 3) === 0
+    const d32 = useU32 ? new Uint32Array(dpx.buffer, dpx.byteOffset, count) : null
+    const shadowBase = sr | (sg << 8) | (sb << 16)
+    const accentBase = ar | (ag << 8) | (ab << 16)
+    const last = size - 1
+
     // Horn's 3x3 weighted gradient suppresses DEM quantization speckles while
-    // preserving crisp alpine ridgelines.
+    // preserving crisp alpine ridgelines. Sliding 3-column registers avoid
+    // redundant elev[] loads and branch checks across interior pixels.
     for (let y = 0; y < size; y++) {
       const ym = (y > 0 ? y - 1 : 0) * size
-      const yp = (y < size - 1 ? y + 1 : size - 1) * size
+      const yp = (y < last ? y + 1 : last) * size
       const row = y * size
-      for (let x = 0; x < size; x++) {
-        const xm = x > 0 ? x - 1 : 0
-        const xp = x < size - 1 ? x + 1 : size - 1
-        const dzdx = (
-          (elev[ym + xp]! + 2 * elev[row + xp]! + elev[yp + xp]!)
-          - (elev[ym + xm]! + 2 * elev[row + xm]! + elev[yp + xm]!)
-        ) * hornScale
-        const dzdy = (
-          (elev[yp + xm]! + 2 * elev[yp + x]! + elev[yp + xp]!)
-          - (elev[ym + xm]! + 2 * elev[ym + x]! + elev[ym + xp]!)
-        ) * hornScale
-        const invN = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1)
-        const dot = Math.max(0, (-dzdx * lx - dzdy * ly + lz) * invN)
-        const delta = dot - lz
-        const i = (row + x) * 4
-        if (delta < 0) {
-          const alpha = -delta * 1.15
-          dpx[i] = sr
-          dpx[i + 1] = sg
-          dpx[i + 2] = sb
-          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.48 ? alpha : 0.48))
+
+      // Prime column 0 (t0, b0, col0) and column 1 (t1, b1, col1).
+      let t0 = elev[ym]!
+      let b0 = elev[yp]!
+      let col0 = t0 + 2 * elev[row]! + b0
+      let t1 = size > 1 ? elev[ym + 1]! : t0
+      let b1 = size > 1 ? elev[yp + 1]! : b0
+      let col1 = t1 + 2 * (size > 1 ? elev[row + 1]! : elev[row]!) + b1
+
+      // Left border pixel (x = 0, xm = 0, xp = min(1, last))
+      {
+        const dxRaw = col1 - col0
+        const dyRaw = (3 * b0 + b1) - (3 * t0 + t1)
+        const dot = (dxRaw * negLxH + dyRaw * negLyH + lz) / Math.sqrt((dxRaw * dxRaw + dyRaw * dyRaw) * hornScale2 + 1)
+        const delta = (dot > 0 ? dot : 0) - lz
+        if (d32) {
+          if (delta < 0) {
+            const aByte = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+            d32[row] = shadowBase | (aByte << 24)
+          }
+          else {
+            const aByte = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+            d32[row] = accentBase | (aByte << 24)
+          }
         }
         else {
-          const alpha = delta * 0.9
-          dpx[i] = ar
-          dpx[i + 1] = ag
-          dpx[i + 2] = ab
-          dpx[i + 3] = Math.round(alphaScale * (alpha < 0.36 ? alpha : 0.36))
+          const i = row * 4
+          if (delta < 0) {
+            dpx[i] = sr
+            dpx[i + 1] = sg
+            dpx[i + 2] = sb
+            dpx[i + 3] = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+          }
+          else {
+            dpx[i] = ar
+            dpx[i + 1] = ag
+            dpx[i + 2] = ab
+            dpx[i + 3] = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+          }
+        }
+      }
+
+      // Interior pixels (x = 1 .. size - 2): branchless, 3 loads + 1 u32 store.
+      if (d32) {
+        for (let x = 1; x < last; x++) {
+          const xp = x + 1
+          const t2 = elev[ym + xp]!
+          const b2 = elev[yp + xp]!
+          const col2 = t2 + 2 * elev[row + xp]! + b2
+          const dxRaw = col2 - col0
+          const dyRaw = (b0 + 2 * b1 + b2) - (t0 + 2 * t1 + t2)
+          const dot = (dxRaw * negLxH + dyRaw * negLyH + lz) / Math.sqrt((dxRaw * dxRaw + dyRaw * dyRaw) * hornScale2 + 1)
+          const delta = (dot > 0 ? dot : 0) - lz
+          if (delta < 0) {
+            const aByte = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+            d32[row + x] = shadowBase | (aByte << 24)
+          }
+          else {
+            const aByte = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+            d32[row + x] = accentBase | (aByte << 24)
+          }
+          t0 = t1
+          b0 = b1
+          col0 = col1
+          t1 = t2
+          b1 = b2
+          col1 = col2
+        }
+      }
+      else {
+        for (let x = 1; x < last; x++) {
+          const xp = x + 1
+          const t2 = elev[ym + xp]!
+          const b2 = elev[yp + xp]!
+          const col2 = t2 + 2 * elev[row + xp]! + b2
+          const dxRaw = col2 - col0
+          const dyRaw = (b0 + 2 * b1 + b2) - (t0 + 2 * t1 + t2)
+          const dot = (dxRaw * negLxH + dyRaw * negLyH + lz) / Math.sqrt((dxRaw * dxRaw + dyRaw * dyRaw) * hornScale2 + 1)
+          const delta = (dot > 0 ? dot : 0) - lz
+          const i = (row + x) * 4
+          if (delta < 0) {
+            dpx[i] = sr
+            dpx[i + 1] = sg
+            dpx[i + 2] = sb
+            dpx[i + 3] = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+          }
+          else {
+            dpx[i] = ar
+            dpx[i + 1] = ag
+            dpx[i + 2] = ab
+            dpx[i + 3] = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+          }
+          t0 = t1
+          b0 = b1
+          col0 = col1
+          t1 = t2
+          b1 = b2
+          col1 = col2
+        }
+      }
+
+      // Right border pixel (x = last, xm = last - 1, xp = last)
+      if (last > 0) {
+        const dxRaw = col1 - col0
+        const dyRaw = (b0 + 3 * b1) - (t0 + 3 * t1)
+        const dot = (dxRaw * negLxH + dyRaw * negLyH + lz) / Math.sqrt((dxRaw * dxRaw + dyRaw * dyRaw) * hornScale2 + 1)
+        const delta = (dot > 0 ? dot : 0) - lz
+        if (d32) {
+          if (delta < 0) {
+            const aByte = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+            d32[row + last] = shadowBase | (aByte << 24)
+          }
+          else {
+            const aByte = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+            d32[row + last] = accentBase | (aByte << 24)
+          }
+        }
+        else {
+          const i = (row + last) * 4
+          if (delta < 0) {
+            dpx[i] = sr
+            dpx[i + 1] = sg
+            dpx[i + 2] = sb
+            dpx[i + 3] = delta <= shadowCapDelta ? shadowAlphaMax : ((-delta * shadowAlphaScale + 0.5) | 0)
+          }
+          else {
+            dpx[i] = ar
+            dpx[i + 1] = ag
+            dpx[i + 2] = ab
+            dpx[i + 3] = delta >= accentCapDelta ? accentAlphaMax : ((delta * accentAlphaScale + 0.5) | 0)
+          }
         }
       }
     }

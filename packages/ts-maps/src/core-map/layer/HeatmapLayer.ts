@@ -233,14 +233,25 @@ export class HeatmapLayer extends Layer {
     const image = bctx.getImageData(0, 0, w, h)
     const pixels = image.data
     const ramp = this._colourRamp()
-    for (let i = 0; i < pixels.length; i += 4) {
-      const a = pixels[i + 3]
-      if (a === 0) continue
-      const base = a * 4
-      pixels[i] = ramp[base]
-      pixels[i + 1] = ramp[base + 1]
-      pixels[i + 2] = ramp[base + 2]
-      // Leave alpha as the density estimate.
+    if (HEAT_LITTLE_ENDIAN && (pixels.byteOffset & 3) === 0 && (ramp.byteOffset & 3) === 0) {
+      const p32 = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length >>> 2)
+      const r32 = new Uint32Array(ramp.buffer, ramp.byteOffset, 256)
+      for (let i = 0; i < p32.length; i++) {
+        const a = p32[i]! >>> 24
+        if (a !== 0)
+          p32[i] = (r32[a]! & 0x00FFFFFF) | (a << 24)
+      }
+    }
+    else {
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = pixels[i + 3]!
+        if (a === 0) continue
+        const base = a * 4
+        pixels[i] = ramp[base]!
+        pixels[i + 1] = ramp[base + 1]!
+        pixels[i + 2] = ramp[base + 2]!
+        // Leave alpha as the density estimate.
+      }
     }
     ctx.putImageData(image, 0, 0)
   }
@@ -298,19 +309,58 @@ export class HeatmapLayer extends Layer {
   }
 }
 
+const HEAT_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+let heatCellScratch = new Float64Array(0)
+
 /** The most weight in any `cell`-wide square of the canvas: at least that of the heaviest single point. */
 export function densestCell(points: ReadonlyArray<{ x: number, y: number, weight: number }>, cell: number, width: number, height: number): number {
-  const size = Math.max(1, cell)
-  const totals = new Map<number, number>()
+  const size = cell > 1 ? cell : 1
+  const invSize = 1 / size
+  const minX = -size
+  const minY = -size
+  const maxX = width + size
+  const maxY = height + size
+  const colMin = Math.floor(minX * invSize)
+  const colMax = Math.floor(maxX * invSize)
+  const rowMin = Math.floor(minY * invSize)
+  const rowMax = Math.floor(maxY * invSize)
+  const cols = colMax - colMin + 1
+  const rows = rowMax - rowMin + 1
+  const totalCells = cols * rows
   let peak = 0
-  for (const p of points) {
-    peak = Math.max(peak, p.weight)
-    if (p.x < -size || p.y < -size || p.x > width + size || p.y > height + size)
+
+  // Dense flat typed-array accumulator for normal viewports (eliminates Map hashing).
+  if (cols > 0 && rows > 0 && totalCells <= 32_768) {
+    if (heatCellScratch.length < totalCells)
+      heatCellScratch = new Float64Array(totalCells)
+    else
+      heatCellScratch.fill(0, 0, totalCells)
+    const grid = heatCellScratch
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!
+      const w = p.weight
+      if (w > peak) peak = w
+      if (p.x < minX || p.y < minY || p.x > maxX || p.y > maxY)
+        continue
+      const idx = (Math.floor(p.y * invSize) - rowMin) * cols + (Math.floor(p.x * invSize) - colMin)
+      const total = grid[idx]! + w
+      grid[idx] = total
+      if (total > peak) peak = total
+    }
+    return peak || 1
+  }
+
+  const totals = new Map<number, number>()
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!
+    const w = p.weight
+    if (w > peak) peak = w
+    if (p.x < minX || p.y < minY || p.x > maxX || p.y > maxY)
       continue
-    const key = Math.floor(p.y / size) * 100003 + Math.floor(p.x / size)
-    const total = (totals.get(key) ?? 0) + p.weight
+    const key = Math.floor(p.y * invSize) * 100003 + Math.floor(p.x * invSize)
+    const total = (totals.get(key) ?? 0) + w
     totals.set(key, total)
-    peak = Math.max(peak, total)
+    if (total > peak) peak = total
   }
   return peak || 1
 }
