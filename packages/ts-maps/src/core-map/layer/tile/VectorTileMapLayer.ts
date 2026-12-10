@@ -2421,7 +2421,11 @@ export class VectorTileMapLayer extends GridLayer {
       abort,
       promise: (async () => {
         const bytes = await this._fetchTileBytes(url, { abort } as DecodedTileEntry)
+        if (abort.signal.aborted)
+          throw new DOMException('aborted', 'AbortError')
         const decoded = await this._decode(bytes)
+        if (abort.signal.aborted)
+          throw new DOMException('aborted', 'AbortError')
         const built: { tile: DecodedTile, index?: RTree<RTreeItem> } = { tile: decoded }
         // Every tile that queued up behind this request still holds a claim,
         // so the count carries over rather than restarting at one.
@@ -2460,7 +2464,11 @@ export class VectorTileMapLayer extends GridLayer {
       try {
         return new FlatTile(await pool.run({ type: 'mvt-decode', payload: bytes }))
       }
-      catch (err) {
+      catch (err: any) {
+        // Pool shutdown during layer teardown / style swap is expected; abort
+        // instead of falling back to main-thread decoding for a discarded tile.
+        if (err?.message === 'pool shut down' || !this._holdsDecodePool)
+          throw new DOMException('aborted', 'AbortError')
         this._workersUsable = false
         console.warn('[ts-maps] worker decode failed; falling back to the main thread.', err)
       }
