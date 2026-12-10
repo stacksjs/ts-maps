@@ -2102,8 +2102,6 @@ export class VectorTileMapLayer extends GridLayer {
           cached.appearAt = 0
         }
       }
-      const tileRise = 0.35 + 0.65 * tileFade
-
       let solid = false
       let drewBuildings = false
       let maxRise = 0
@@ -2113,7 +2111,7 @@ export class VectorTileMapLayer extends GridLayer {
           continue
         const layerLook = look.get(item.layer)!
         const effectiveOpacity = layerOpacity * tileFade
-        const effectiveRise = layerLook.rise * tileRise
+        const effectiveRise = layerLook.rise
         draws.push({
           key: item,
           mesh: item.mesh,
