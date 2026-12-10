@@ -35,7 +35,7 @@ binding's `styles.css` is the core stylesheet; `import 'ts-maps/styles.css'`
 is the same file. Without it the map's panes are not positioned and the tiles
 stack down the page.
 
-All packages are at 0.4.0.
+All packages are versioned together and released in lockstep.
 
 ## The parity rule
 

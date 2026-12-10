@@ -180,7 +180,7 @@ can load it straight from a CDN:
 <head>
   <meta charset="utf-8">
   <title>ts-maps</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ts-maps@0.4/src/core-map/ts-maps.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ts-maps/src/core-map/ts-maps.css">
   <style>
     #map { height: 100vh; }
     body { margin: 0; }
@@ -189,7 +189,7 @@ can load it straight from a CDN:
 <body>
   <div id="map"></div>
   <script type="module">
-    import { Marker, styles, Map } from 'https://cdn.jsdelivr.net/npm/ts-maps@0.4/dist/index.js'
+    import { Marker, styles, Map } from 'https://cdn.jsdelivr.net/npm/ts-maps/dist/index.js'
 
     const map = new Map('map', {
       center: [48.8584, 2.2945],
@@ -203,8 +203,9 @@ can load it straight from a CDN:
 </html>
 ```
 
-`@0.4` follows the latest 0.4 release. Pin the full version (`ts-maps@0.4.0`)
-for a page that should never change under you.
+Omitting `@version` serves the latest release automatically. Pin a minor
+range (`ts-maps@0.6`) or exact version (`ts-maps@0.6.0`) for a page that
+should never change under you.
 
 A browser does not know what a bare `'ts-maps'` is. To write
 `import ... from 'ts-maps'` in a page anyway, as the docs do, map the name
@@ -214,7 +215,7 @@ first:
 <script type="importmap">
   {
     "imports": {
-      "ts-maps": "https://cdn.jsdelivr.net/npm/ts-maps@0.4/dist/index.js"
+      "ts-maps": "https://cdn.jsdelivr.net/npm/ts-maps/dist/index.js"
     }
   }
 </script>
