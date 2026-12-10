@@ -3,7 +3,7 @@
 // properties that consume evaluator output.
 
 import type { CompiledExpression, RGBA } from '../types'
-import { parseColor } from '../Color'
+import { parseColorReadonly } from '../Color'
 import { ExpressionError } from '../errors'
 import { registerOperator } from '../registry'
 
@@ -44,6 +44,58 @@ function registerAssertion(name: 'string' | 'number' | 'boolean' | 'object'): vo
       throw new ExpressionError(`"${name}" expects at least 1 argument`, [name, ...args], path)
     const children = args.map((a, i) => compile(a, 'value', path.concat(i + 1)))
     const expr = [name, ...args]
+    const deps = mergeDeps(children)
+    const returnType = name === 'object' ? 'value' : name
+
+    // Fast paths for the universal 2-arg fallback form, e.g.
+    // `['number', ['get', 'height'], 12]` or `['boolean', ['feature-state', 'hover'], false]`.
+    if (children.length === 2 && name !== 'object') {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      const raw1 = args[1]
+      if (name === 'number' && typeof raw1 === 'number') {
+        return {
+          evaluate: (ctx) => {
+            const v = c0.evaluate(ctx)
+            return typeof v === 'number' ? v : raw1
+          },
+          returnType,
+          ...deps,
+        }
+      }
+      if (name === 'boolean' && typeof raw1 === 'boolean') {
+        return {
+          evaluate: (ctx) => {
+            const v = c0.evaluate(ctx)
+            return typeof v === 'boolean' ? v : raw1
+          },
+          returnType,
+          ...deps,
+        }
+      }
+      if (name === 'string' && typeof raw1 === 'string') {
+        return {
+          evaluate: (ctx) => {
+            const v = c0.evaluate(ctx)
+            return typeof v === 'string' ? v : raw1
+          },
+          returnType,
+          ...deps,
+        }
+      }
+      return {
+        evaluate: (ctx) => {
+          const v0 = c0.evaluate(ctx)
+          if (typeof v0 === name) return v0
+          const v1 = c1.evaluate(ctx)
+          if (typeof v1 === name) return v1
+          throw new ExpressionError(`"${name}": expected ${name}, got ${typeOfValue(v1)}`, expr)
+        },
+        returnType,
+        ...deps,
+      }
+    }
+
     return {
       evaluate: (ctx) => {
         let last: unknown
@@ -53,8 +105,8 @@ function registerAssertion(name: 'string' | 'number' | 'boolean' | 'object'): vo
         }
         throw new ExpressionError(`"${name}": expected ${name}, got ${typeOfValue(last)}`, expr)
       },
-      returnType: name === 'object' ? 'value' : name,
-      ...mergeDeps(children),
+      returnType,
+      ...deps,
     }
   })
 }
@@ -200,31 +252,90 @@ export function registerConversionOps(): void {
       throw new ExpressionError('"to-color" expects at least 1 argument', ['to-color', ...args], path)
     const children = args.map((a, i) => compile(a, 'value', path.concat(i + 1)))
     const expr = ['to-color', ...args]
+    const deps = mergeDeps(children)
+
+    if (children.length === 2 && typeof args[1] === 'string') {
+      const fallbackFormatted = formatCoercedColor(args[1])
+      if (fallbackFormatted !== null) {
+        const c0 = children[0]!
+        return {
+          evaluate: (ctx) => {
+            const formatted = formatCoercedColor(c0.evaluate(ctx))
+            return formatted !== null ? formatted : fallbackFormatted
+          },
+          returnType: 'color',
+          ...deps,
+        }
+      }
+    }
+
     return {
       evaluate: (ctx) => {
         for (let i = 0; i < children.length; i++) {
-          const v = children[i]!.evaluate(ctx)
-          const rgba = coerceColor(v)
-          if (rgba) return formatRgba(rgba)
+          const formatted = formatCoercedColor(children[i]!.evaluate(ctx))
+          if (formatted !== null) return formatted
         }
         throw new ExpressionError('"to-color": could not convert any argument to a color', expr)
       },
       returnType: 'color',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 }
 
-// Normalise a `value` slot into an RGBA tuple. Accepts CSS strings, 3-tuples
-// (r,g,b), and 4-tuples (r,g,b,a). Numeric values are read as 0..255.
-function coerceColor(v: unknown): RGBA | null {
-  if (typeof v === 'string') return parseColor(v)
+const _formattedColorCache = new Map<string, string | null>()
+const FORMATTED_COLOR_CACHE_LIMIT = 128
+let _lastColorStr = ''
+let _lastColorFormatted: string | null = null
+let _hasLastColor = false
+
+function formatCoercedColor(v: unknown): string | null {
+  if (typeof v === 'string') {
+    if (_hasLastColor && v === _lastColorStr)
+      return _lastColorFormatted
+    let cached = _formattedColorCache.get(v)
+    if (cached === undefined) {
+      const parsed = parseColorReadonly(v)
+      cached = parsed ? formatRgba(parsed) : null
+      if (_formattedColorCache.size >= FORMATTED_COLOR_CACHE_LIMIT) {
+        const oldest = _formattedColorCache.keys().next().value
+        if (oldest !== undefined)
+          _formattedColorCache.delete(oldest)
+      }
+      _formattedColorCache.set(v, cached)
+    }
+    _lastColorStr = v
+    _lastColorFormatted = cached
+    _hasLastColor = true
+    return cached
+  }
   if (Array.isArray(v) && (v.length === 3 || v.length === 4)) {
     const r = Number(v[0])
     const g = Number(v[1])
     const b = Number(v[2])
     const a = v.length === 4 ? Number(v[3]) : 1
-    if ([r, g, b, a].some(Number.isNaN)) return null
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null
+    const rc = r < 0 ? 0 : r > 255 ? 255 : Math.round(r)
+    const gc = g < 0 ? 0 : g > 255 ? 255 : Math.round(g)
+    const bc = b < 0 ? 0 : b > 255 ? 255 : Math.round(b)
+    const ac = a < 0 ? 0 : a > 1 ? 1 : a
+    if (ac === 1) return `rgba(${rc},${gc},${bc},1)`
+    if (ac === 0) return `rgba(${rc},${gc},${bc},0)`
+    return `rgba(${rc},${gc},${bc},${Math.round(ac * 10000) / 10000})`
+  }
+  return null
+}
+
+// Normalise a `value` slot into an RGBA tuple. Accepts CSS strings, 3-tuples
+// (r,g,b), and 4-tuples (r,g,b,a). Numeric values are read as 0..255.
+function coerceColor(v: unknown): readonly [number, number, number, number] | RGBA | null {
+  if (typeof v === 'string') return parseColorReadonly(v)
+  if (Array.isArray(v) && (v.length === 3 || v.length === 4)) {
+    const r = Number(v[0])
+    const g = Number(v[1])
+    const b = Number(v[2])
+    const a = v.length === 4 ? Number(v[3]) : 1
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null
     return [clamp01(r / 255), clamp01(g / 255), clamp01(b / 255), clamp01(a)]
   }
   return null
@@ -234,10 +345,12 @@ function clamp01(n: number): number {
   return n < 0 ? 0 : n > 1 ? 1 : n
 }
 
-function formatRgba(c: RGBA): string {
+function formatRgba(c: readonly [number, number, number, number]): string {
   const r = Math.round(clamp01(c[0]) * 255)
   const g = Math.round(clamp01(c[1]) * 255)
   const b = Math.round(clamp01(c[2]) * 255)
   const a = clamp01(c[3])
-  return `rgba(${r},${g},${b},${a === 1 ? '1' : String(Number(a.toFixed(4)))})`
+  if (a === 1) return `rgba(${r},${g},${b},1)`
+  if (a === 0) return `rgba(${r},${g},${b},0)`
+  return `rgba(${r},${g},${b},${Math.round(a * 10000) / 10000})`
 }
