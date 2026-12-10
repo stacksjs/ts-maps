@@ -139,24 +139,22 @@ export function renderSdfAlphaInto(
 }
 
 /**
- * Colour one distance field.
- *
- * `field` is RGBA, of which only alpha is read. The result is RGBA the same
- * size, ready to hand to `putImageData`.
+ * Colour one RGBA distance field directly into a caller-supplied RGBA buffer
+ * (avoiding intermediate buffer allocation + copy when writing to ImageData).
  */
-export function renderSdfPixels(
+export function renderSdfPixelsInto(
   field: Uint8ClampedArray,
+  out: Uint8ClampedArray,
   width: number,
   height: number,
   options: SdfRenderOptions,
-): Uint8ClampedArray {
+): void {
   const total = width * height
-  const out = new Uint8ClampedArray(total * 4)
   const minNonZero = fillSdfLut(options, 0.5)
   if (minNonZero >= 256)
-    return out
+    return
 
-  if (IS_LITTLE_ENDIAN) {
+  if (IS_LITTLE_ENDIAN && (out.byteOffset & 3) === 0) {
     const out32 = new Uint32Array(out.buffer, out.byteOffset, total)
     for (let i = 0, aIdx = 3; i < total; i++, aIdx += 4) {
       const d = field[aIdx]!
@@ -164,7 +162,7 @@ export function renderSdfPixels(
         continue
       out32[i] = SDF_LUT_U32[d]!
     }
-    return out
+    return
   }
 
   for (let i = 0, o = 0; i < total; i++, o += 4) {
@@ -177,7 +175,22 @@ export function renderSdfPixels(
     out[o + 2] = SDF_LUT_U8[src + 2]!
     out[o + 3] = SDF_LUT_U8[src + 3]!
   }
+}
 
+/**
+ * Colour one distance field.
+ *
+ * `field` is RGBA, of which only alpha is read. The result is RGBA the same
+ * size, ready to hand to `putImageData`.
+ */
+export function renderSdfPixels(
+  field: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: SdfRenderOptions,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(width * height * 4)
+  renderSdfPixelsInto(field, out, width, height, options)
   return out
 }
 

@@ -35,24 +35,27 @@ export class Polygon extends Polyline {
   }
 
   _clipPoints(): void {
-    let bounds = this._renderer._bounds
+    const rawBounds = this._renderer._bounds
     const w = this.options!.weight
-    const p = new Point(w, w)
-    bounds = new Bounds(bounds.min.subtract(p), bounds.max.add(p))
+    const bounds = new Bounds(
+      new Point(rawBounds.min.x - w, rawBounds.min.y - w),
+      new Point(rawBounds.max.x + w, rawBounds.max.y + w),
+    )
 
     this._parts = []
     if (!this._pxBounds || !this._pxBounds.intersects(bounds))
-    return
+      return
 
     if (this.options!.noClip) {
       this._parts = this._rings
       return
     }
 
-    for (const ring of this._rings) {
-      const clipped = PolyUtil.clipPolygon(ring as any, bounds, true)
+    const rings = this._rings
+    for (let i = 0, len = rings.length; i < len; i++) {
+      const clipped = PolyUtil.clipPolygon(rings[i] as any, bounds, true)
       if (clipped.length)
-      this._parts!.push(clipped)
+        this._parts!.push(clipped)
     }
   }
 
@@ -61,18 +64,21 @@ export class Polygon extends Polyline {
   }
 
   _containsPoint(p: Point): boolean {
-    let inside = false
-
     if (!this._pxBounds || !this._pxBounds.contains(p))
-    return false
+      return false
 
-    for (let i = 0, len = (this._parts as Point[][]).length; i < len; i++) {
-      const part = (this._parts as Point[][])[i]
+    let inside = false
+    const px = p.x
+    const py = p.y
+    const parts = this._parts as Point[][]
+
+    for (let i = 0, len = parts.length; i < len; i++) {
+      const part = parts[i]!
       for (let j = 0, len2 = part.length, k = len2 - 1; j < len2; k = j++) {
-        const p1 = part[j]
-        const p2 = part[k]
-        if (((p1.y > p.y) !== (p2.y > p.y)) && (p.x < (p2.x - p1.x) * (p.y - p1.y) / (p2.y - p1.y) + p1.x))
-        inside = !inside
+        const p1 = part[j]!
+        const p2 = part[k]!
+        if (((p1.y > py) !== (p2.y > py)) && (px < (p2.x - p1.x) * (py - p1.y) / (p2.y - p1.y) + p1.x))
+          inside = !inside
       }
     }
 

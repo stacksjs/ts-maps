@@ -1,4 +1,4 @@
-import { renderSdfPixels } from './sdf'
+import { renderSdfPixelsInto } from './sdf'
 
 // IconAtlas — packs caller-supplied sprite entries into a single canvas.
 // Sprite pixel data may come from an HTMLImageElement, an HTMLCanvasElement,
@@ -43,6 +43,8 @@ export class IconAtlas {
   private _rowH: number
   private _sdfCache: Map<string, HTMLCanvasElement>
   private _sdfFields: Map<string, Uint8ClampedArray>
+  private _detourCanvas: HTMLCanvasElement | null = null
+  private _detourCtx: CanvasRenderingContext2D | null = null
 
   constructor() {
     this.canvas = document.createElement('canvas')
@@ -75,12 +77,16 @@ export class IconAtlas {
     const ctx = this._ctx
     if (ctx) {
       if (isImageData(source)) {
-        // Blit via a detour canvas because putImageData ignores the current
-        // transform and can't honour sub-rects cleanly.
-        const detour = document.createElement('canvas')
+        // Blit via a reused detour canvas because putImageData ignores the
+        // current transform and can't honour sub-rects cleanly.
+        if (!this._detourCanvas) {
+          this._detourCanvas = document.createElement('canvas')
+          this._detourCtx = this._detourCanvas.getContext('2d')
+        }
+        const detour = this._detourCanvas
         detour.width = source.width
         detour.height = source.height
-        const dctx = detour.getContext('2d')
+        const dctx = this._detourCtx
         if (dctx) {
           dctx.putImageData(source, 0, 0)
           ctx.drawImage(detour, entry.x, entry.y, w, h, dx, dy, w, h)
@@ -211,7 +217,7 @@ export class IconAtlas {
     }
 
     const pixels = octx.createImageData(w, h)
-    pixels.data.set(renderSdfPixels(fieldData, w, h, { color, haloColor, haloWidth }))
+    renderSdfPixelsInto(fieldData, pixels.data, w, h, { color, haloColor, haloWidth })
     octx.putImageData(pixels, 0, 0)
 
     // Evict oldest LRU entry (releasing its canvas backing store) instead of

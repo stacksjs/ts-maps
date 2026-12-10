@@ -108,26 +108,33 @@ export class Polyline extends Path {
   }
 
   _updateBounds(): void {
+    const raw = this._rawPxBounds
+    if (!raw)
+      return
     const w = this._clickTolerance()
-    const p = new Point(w, w)
-    if (!this._rawPxBounds)
-    return
-    this._pxBounds = new Bounds([
-    this._rawPxBounds.min.subtract(p),
-    this._rawPxBounds.max.add(p),
-    ])
+    this._pxBounds = new Bounds(
+      new Point(raw.min.x - w, raw.min.y - w),
+      new Point(raw.max.x + w, raw.max.y + w),
+    )
   }
 
   _projectLatlngs(latlngs: any[], result: Point[][], projectedBounds: Bounds): void {
     const flat = latlngs[0] instanceof LatLng
+    const len = latlngs.length
 
     if (flat) {
-      const ring = latlngs.map((latlng: any) => this._map.latLngToLayerPoint(latlng))
-      ring.forEach((r: Point) => projectedBounds.extend(r))
+      const ring: Point[] = []
+      const map = this._map
+      for (let i = 0; i < len; i++) {
+        const pt = map.latLngToLayerPoint(latlngs[i])
+        projectedBounds.extend(pt)
+        ring.push(pt)
+      }
       result.push(ring)
     }
     else {
-      latlngs.forEach((latlng: any) => this._projectLatlngs(latlng, result, projectedBounds))
+      for (let i = 0; i < len; i++)
+        this._projectLatlngs(latlngs[i], result, projectedBounds)
     }
   }
 
@@ -182,18 +189,84 @@ export class Polyline extends Path {
   }
 
   _containsPoint(p: Point, closed?: boolean): boolean {
-    const w = this._clickTolerance()
-
     if (!this._pxBounds || !this._pxBounds.contains(p))
-    return false
+      return false
 
-    for (let i = 0, len = (this._parts as Point[][]).length; i < len; i++) {
-      const part = (this._parts as Point[][])[i]
-      for (let j = 0, len2 = part.length, k = len2 - 1; j < len2; k = j++) {
-        if (!closed && j === 0)
+    const w = this._clickTolerance()
+    const w2 = w * w
+    const px = p.x
+    const py = p.y
+    const minPx = px - w
+    const maxPx = px + w
+    const minPy = py - w
+    const maxPy = py + w
+    const parts = this._parts as Point[][]
+
+    for (let i = 0, len = parts.length; i < len; i++) {
+      const part = parts[i]!
+      const len2 = part.length
+      if (len2 === 0)
         continue
-        if (LineUtil.pointToSegmentDistance(p, part[k], part[j]) <= w)
-        return true
+
+      let p1x = part[0]!.x
+      let p1y = part[0]!.y
+
+      if (closed) {
+        const last = part[len2 - 1]!
+        const lx = last.x
+        const ly = last.y
+        if (!((lx < minPx && p1x < minPx) || (lx > maxPx && p1x > maxPx) || (ly < minPy && p1y < minPy) || (ly > maxPy && p1y > maxPy))) {
+          let x = lx
+          let y = ly
+          let dx = p1x - x
+          let dy = p1y - y
+          const dot = dx * dx + dy * dy
+          if (dot > 0) {
+            const t = ((px - x) * dx + (py - y) * dy) / dot
+            if (t > 1) {
+              x = p1x
+              y = p1y
+            }
+            else if (t > 0) {
+              x += dx * t
+              y += dy * t
+            }
+          }
+          dx = px - x
+          dy = py - y
+          if (dx * dx + dy * dy <= w2)
+            return true
+        }
+      }
+
+      for (let j = 1; j < len2; j++) {
+        const p2 = part[j]!
+        const p2x = p2.x
+        const p2y = p2.y
+        if (!((p1x < minPx && p2x < minPx) || (p1x > maxPx && p2x > maxPx) || (p1y < minPy && p2y < minPy) || (p1y > maxPy && p2y > maxPy))) {
+          let x = p1x
+          let y = p1y
+          let dx = p2x - x
+          let dy = p2y - y
+          const dot = dx * dx + dy * dy
+          if (dot > 0) {
+            const t = ((px - x) * dx + (py - y) * dy) / dot
+            if (t > 1) {
+              x = p2x
+              y = p2y
+            }
+            else if (t > 0) {
+              x += dx * t
+              y += dy * t
+            }
+          }
+          dx = px - x
+          dy = py - y
+          if (dx * dx + dy * dy <= w2)
+            return true
+        }
+        p1x = p2x
+        p1y = p2y
       }
     }
     return false

@@ -17,38 +17,58 @@ export class Bounds {
       return a as Bounds
     }
 
-    const points = (b ? [a, b] : a) as any[]
-    for (const point of points) {
-      this.extend(point)
+    if (b) {
+      this.extend(a)
+      this.extend(b)
+      return
+    }
+
+    const points = a as any[]
+    for (let i = 0, len = points.length; i < len; i++) {
+      this.extend(points[i])
     }
   }
 
   extend(obj: any): this {
-    let min2: Point
-    let max2: Point
     if (!obj)
-    return this
+      return this
 
-    if (obj instanceof Point || (Array.isArray(obj) && typeof obj[0] === 'number') || (obj && 'x' in obj)) {
-      min2 = max2 = toPoint(obj)
+    let minX: number
+    let minY: number
+    let maxX: number
+    let maxY: number
+    if (obj instanceof Point) {
+      minX = maxX = obj.x
+      minY = maxY = obj.y
+    }
+    else if ((Array.isArray(obj) && typeof obj[0] === 'number') || 'x' in obj) {
+      const pt = toPoint(obj)
+      minX = maxX = pt.x
+      minY = maxY = pt.y
     }
     else {
-      const b = new Bounds(obj)
-      min2 = b.min
-      max2 = b.max
-      if (!min2 || !max2)
-      return this
+      const b = obj instanceof Bounds ? obj : new Bounds(obj)
+      if (!b.min || !b.max)
+        return this
+      minX = b.min.x
+      minY = b.min.y
+      maxX = b.max.x
+      maxY = b.max.y
     }
 
     if (!this.min && !this.max) {
-      this.min = min2.clone()
-      this.max = max2.clone()
+      this.min = new Point(minX, minY)
+      this.max = new Point(maxX, maxY)
     }
     else {
-      this.min.x = Math.min(min2.x, this.min.x)
-      this.max.x = Math.max(max2.x, this.max.x)
-      this.min.y = Math.min(min2.y, this.min.y)
-      this.max.y = Math.max(max2.y, this.max.y)
+      if (minX < this.min.x)
+        this.min.x = minX
+      if (maxX > this.max.x)
+        this.max.x = maxX
+      if (minY < this.min.y)
+        this.min.y = minY
+      if (maxY > this.max.y)
+        this.max.y = maxY
     }
     return this
   }
@@ -78,47 +98,44 @@ export class Bounds {
   }
 
   contains(obj: any): boolean {
-    let min: Point, max: Point
-    let target: any = obj
+    if (obj instanceof Point)
+      return obj.x >= this.min.x && obj.x <= this.max.x && obj.y >= this.min.y && obj.y <= this.max.y
 
-    if ((Array.isArray(target) && typeof target[0] === 'number') || target instanceof Point) {
-      target = toPoint(target)
+    let min: Point
+    let max: Point
+    if (obj instanceof Bounds) {
+      min = obj.min
+      max = obj.max
+    }
+    else if (Array.isArray(obj) && typeof obj[0] === 'number') {
+      const pt = toPoint(obj)
+      return pt.x >= this.min.x && pt.x <= this.max.x && pt.y >= this.min.y && pt.y <= this.max.y
     }
     else {
-      target = new Bounds(target)
-    }
-
-    if (target instanceof Bounds) {
-      min = target.min
-      max = target.max
-    }
-    else {
-      min = max = target
+      const b = new Bounds(obj)
+      min = b.min
+      max = b.max
     }
 
     return min.x >= this.min.x && max.x <= this.max.x && min.y >= this.min.y && max.y <= this.max.y
   }
 
   intersects(bounds: BoundsLike | PointLike): boolean {
-    const b = new Bounds(bounds as any)
+    const b = bounds instanceof Bounds ? bounds : new Bounds(bounds as any)
     const min = this.min
     const max = this.max
     const min2 = b.min
     const max2 = b.max
-    const xIntersects = max2.x >= min.x && min2.x <= max.x
-    const yIntersects = max2.y >= min.y && min2.y <= max.y
-    return xIntersects && yIntersects
+    return max2.x >= min.x && min2.x <= max.x && max2.y >= min.y && min2.y <= max.y
   }
 
   overlaps(bounds: BoundsLike | PointLike): boolean {
-    const b = new Bounds(bounds as any)
+    const b = bounds instanceof Bounds ? bounds : new Bounds(bounds as any)
     const min = this.min
     const max = this.max
     const min2 = b.min
     const max2 = b.max
-    const xOverlaps = max2.x > min.x && min2.x < max.x
-    const yOverlaps = max2.y > min.y && min2.y < max.y
-    return xOverlaps && yOverlaps
+    return max2.x > min.x && min2.x < max.x && max2.y > min.y && min2.y < max.y
   }
 
   isValid(): boolean {

@@ -61,23 +61,62 @@ export interface BuildingMesh {
   pitched?: Uint8Array
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+
+interface MeshBufferViews {
+  f32: Float32Array
+  u8: Uint8Array
+  u32: Uint32Array
+}
+
+const _meshViews = new WeakMap<ArrayBuffer, MeshBufferViews>()
+
+function getMeshViews(data: ArrayBuffer): MeshBufferViews {
+  let views = _meshViews.get(data)
+  if (!views) {
+    views = {
+      f32: new Float32Array(data),
+      u8: new Uint8Array(data),
+      u32: new Uint32Array(data),
+    }
+    _meshViews.set(data, views)
+  }
+  return views
+}
+
 /**
  * Give the prism at `[first, first + count)` a new colour and new heights,
  * in place. Only for flat-roofed prisms, whose every vertex is at the top or
  * at the bottom — which its `t` byte says.
  */
 export function patchPrism(mesh: BuildingMesh, first: number, count: number, top: number, bottom: number, color: [number, number, number, number]): void {
-  const f32 = new Float32Array(mesh.data)
-  const u8 = new Uint8Array(mesh.data)
-  const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)))
-  const rgba = [byte(color[0]), byte(color[1]), byte(color[2]), byte(color[3])]
-  for (let i = first; i < first + count; i++) {
+  if (count <= 0)
+    return
+  const views = getMeshViews(mesh.data)
+  const f32 = views.f32
+  const r = Math.max(0, Math.min(255, Math.round(color[0] * 255)))
+  const g = Math.max(0, Math.min(255, Math.round(color[1] * 255)))
+  const b = Math.max(0, Math.min(255, Math.round(color[2] * 255)))
+  const a = Math.max(0, Math.min(255, Math.round(color[3] * 255)))
+  if (IS_LITTLE_ENDIAN) {
+    const u32 = views.u32
+    const rgbaU32 = (r | (g << 8) | (b << 16) | (a << 24)) >>> 0
+    const endF = (first + count) * 5
+    for (let f = first * 5; f < endF; f += 5) {
+      f32[f + 2] = (u32[f + 3]! & 0x00FF0000) !== 0 ? top : bottom
+      u32[f + 4] = rgbaU32
+    }
+    return
+  }
+  const u8 = views.u8
+  const end = first + count
+  for (let i = first; i < end; i++) {
     const o = i * BUILDING_STRIDE
     f32[(o >> 2) + 2] = u8[o + 14]! ? top : bottom
-    u8[o + 16] = rgba[0]!
-    u8[o + 17] = rgba[1]!
-    u8[o + 18] = rgba[2]!
-    u8[o + 19] = rgba[3]!
+    u8[o + 16] = r
+    u8[o + 17] = g
+    u8[o + 18] = b
+    u8[o + 19] = a
   }
 }
 
@@ -307,13 +346,14 @@ export function buildBuildingMesh(buildings: BuildingFootprint[], tileSize: numb
 export function groupPolygons<P extends { x: number, y: number }>(rings: P[][]): { polygons: P[][][], outerSign: number } {
   const polygons: P[][][] = []
   let outerSign = 0
-  for (const ring of rings) {
+  for (let i = 0, len = rings.length; i < len; i++) {
+    const ring = rings[i]!
     if (ring.length < 3)
       continue
     const area = ringArea(ring)
     if (area === 0)
       continue
-    const sign = Math.sign(area)
+    const sign = area > 0 ? 1 : -1
     if (outerSign === 0)
       outerSign = sign
     if (sign === outerSign || polygons.length === 0)

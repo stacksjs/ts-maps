@@ -24,9 +24,20 @@ export function closestPointOnSegment(p: Point, p1: Point, p2: Point): Point {
   return _sqClosestPointOnSegment(p, p1, p2) as Point
 }
 
+let _dpMarkers = new Uint8Array(256)
+
 function _simplifyDP(points: Point[], sqTolerance: number): Point[] {
   const len = points.length
-  const markers = new Uint8Array(len)
+  if (len > _dpMarkers.length) {
+    let cap = _dpMarkers.length
+    while (cap < len)
+      cap *= 2
+    _dpMarkers = new Uint8Array(cap)
+  }
+  else {
+    _dpMarkers.fill(0, 0, len)
+  }
+  const markers = _dpMarkers
   markers[0] = markers[len - 1] = 1
 
   _simplifyDPStep(points, markers, sqTolerance, 0, len - 1)
@@ -34,7 +45,7 @@ function _simplifyDP(points: Point[], sqTolerance: number): Point[] {
   const newPoints: Point[] = []
   for (let i = 0; i < len; i++) {
     if (markers[i])
-    newPoints.push(points[i])
+      newPoints.push(points[i]!)
   }
   return newPoints
 }
@@ -108,30 +119,108 @@ let _lastCode: number
 
 // Cohen-Sutherland segment clipping.
 export function clipSegment(a: Point, b: Point, bounds: Bounds, useLastCode?: boolean, round?: boolean): [Point, Point] | false {
-  let codeA = useLastCode ? _lastCode : _getBitCode(a, bounds)
-  let codeB = _getBitCode(b, bounds)
+  const minX = bounds.min.x
+  const minY = bounds.min.y
+  const maxX = bounds.max.x
+  const maxY = bounds.max.y
+
+  let ax = a.x
+  let ay = a.y
+  let bx = b.x
+  let by = b.y
+
+  let codeA: number
+  if (useLastCode) {
+    codeA = _lastCode
+  }
+  else {
+    codeA = 0
+    if (ax < minX)
+      codeA |= 1
+    else if (ax > maxX)
+      codeA |= 2
+    if (ay < minY)
+      codeA |= 4
+    else if (ay > maxY)
+      codeA |= 8
+  }
+
+  let codeB = 0
+  if (bx < minX)
+    codeB |= 1
+  else if (bx > maxX)
+    codeB |= 2
+  if (by < minY)
+    codeB |= 4
+  else if (by > maxY)
+    codeB |= 8
 
   _lastCode = codeB
 
+  let aChanged = false
+  let bChanged = false
+
   // eslint-disable-next-line no-constant-condition
   while (true) {
-    if (!(codeA | codeB))
-    return [a, b]
+    if (!(codeA | codeB)) {
+      return [
+        aChanged ? new Point(ax, ay) : a,
+        bChanged ? new Point(bx, by) : b,
+      ]
+    }
 
     if (codeA & codeB)
-    return false
+      return false
 
     const codeOut = codeA || codeB
-    const p = _getEdgeIntersection(a, b, codeOut, bounds, round)
-    const newCode = _getBitCode(p, bounds)
+    const dx = bx - ax
+    const dy = by - ay
+    let x = 0
+    let y = 0
+
+    if (codeOut & 8) {
+      x = ax + dx * (maxY - ay) / dy
+      y = maxY
+    }
+    else if (codeOut & 4) {
+      x = ax + dx * (minY - ay) / dy
+      y = minY
+    }
+    else if (codeOut & 2) {
+      x = maxX
+      y = ay + dy * (maxX - ax) / dx
+    }
+    else if (codeOut & 1) {
+      x = minX
+      y = ay + dy * (minX - ax) / dx
+    }
+
+    if (round) {
+      x = Math.round(x)
+      y = Math.round(y)
+    }
+
+    let newCode = 0
+    if (x < minX)
+      newCode |= 1
+    else if (x > maxX)
+      newCode |= 2
+    if (y < minY)
+      newCode |= 4
+    else if (y > maxY)
+      newCode |= 8
 
     if (codeOut === codeA) {
-      a = p
+      ax = x
+      ay = y
       codeA = newCode
+      aChanged = true
     }
     else {
-      b = p
+      bx = x
+      by = y
       codeB = newCode
+      bChanged = true
     }
   }
 }
