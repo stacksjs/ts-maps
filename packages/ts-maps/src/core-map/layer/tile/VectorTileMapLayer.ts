@@ -507,6 +507,12 @@ export class VectorTileMapLayer extends GridLayer {
   declare _sourceCache: globalThis.Map<string, { tile: DecodedTile, index?: RTree<RTreeItem>, refs: number }>
   /** Ancestors currently being fetched, so siblings await one request. */
   declare _sourcePending: globalThis.Map<string, { promise: Promise<{ tile: DecodedTile, index?: RTree<RTreeItem> }>, refs: number, abort: AbortController }>
+  /** Background destination pre-warm claims held across a `flyTo` arc. */
+  declare _prewarmClaims?: DecodedTileEntry[]
+  declare _prewarmKeys?: Set<string>
+  declare _prewarmReleaseTimer?: ReturnType<typeof setTimeout>
+  declare _prewarmMeshQueue?: Array<{ coords: { x: number, y: number, z: number }, tile: DecodedTile }>
+  declare _prewarmMeshFrame?: number
   declare _symbolOverlay?: SymbolOverlay
   declare _symbolHandlers?: Record<string, () => void>
   declare _labelPlacer?: LabelPlacer
@@ -1093,12 +1099,154 @@ export class VectorTileMapLayer extends GridLayer {
     return canvas
   }
 
+  getEvents(): Record<string, any> {
+    const events = super.getEvents()
+    events.flyprewarm = this._onFlyPrewarm
+    return events
+  }
+
+  _onMoveEnd(e?: any): void {
+    super._onMoveEnd(e)
+    if (this._prewarmClaims?.length && !this._map?._animatingZoom && !(e && (e.zoomAnim || e.wheelZoom || e.easeTo || e.pinch || e.flyTo))) {
+      clearTimeout(this._prewarmReleaseTimer as any)
+      this._prewarmReleaseTimer = setTimeout(() => this._clearFlyPrewarm(), 600)
+    }
+  }
+
+  /**
+   * Silently fetch, decode, and pre-mesh the destination's unique source tiles
+   * early in a `flyTo` arc so 3D skylines and street tiles are already warm in
+   * `_sourceCache` and `_buildingMeshes` before the camera descends to them.
+   */
+  _onFlyPrewarm(e: { center: any, zoom: number, bearing?: number, pitch?: number }): void {
+    this._clearFlyPrewarm()
+    if (!this._map || !this.options!.url || this.options!.localSource || !this.options!.updateWhenZooming)
+      return
+    if (this._archive && !this._archive.tilejson)
+      return
+
+    const covering = this._coveringTilesFor(e.center, e.zoom, e.bearing, e.pitch)
+    if (!covering.length)
+      return
+
+    const seen = new Set<string>()
+    const targets: Array<{ key: string, coords: Point & { z: number }, url: string }> = []
+    for (const coords of covering) {
+      const key = this._sourceKey(coords)
+      if (seen.has(key))
+        continue
+      seen.add(key)
+      targets.push({ key, coords, url: this.getTileUrl(coords) })
+      if (targets.length >= 8)
+        break
+    }
+
+    const keys = new Set<string>()
+    const claims: DecodedTileEntry[] = []
+    this._prewarmKeys = keys
+    this._prewarmClaims = claims
+
+    const wantsBuildings = this._styleLayers.some(l =>
+      l.type === 'fill-extrusion'
+      && l.layout?.visibility !== 'none'
+      && !(l.minzoom !== undefined && e.zoom < l.minzoom)
+      && !(l.maxzoom !== undefined && e.zoom > l.maxzoom),
+    )
+
+    for (const target of targets) {
+      keys.add(target.key)
+      const abort = new AbortController()
+      const claim: DecodedTileEntry = {
+        canvas: null as unknown as HTMLCanvasElement,
+        tile: null,
+        coords: { x: target.coords.x, y: target.coords.y, z: target.coords.z },
+        abort,
+        index: null,
+        gl: null,
+      }
+      claims.push(claim)
+      void this._acquireSource(target.key, target.url, claim).then((source) => {
+        if (abort.signal.aborted || this._prewarmClaims !== claims) {
+          this._releaseSource(claim)
+          return
+        }
+        claim.tile = source.tile
+        if (wantsBuildings && this._buildingsActive()) {
+          this._prewarmMeshQueue ??= []
+          this._prewarmMeshQueue.push({ coords: claim.coords, tile: source.tile })
+          this._pumpPrewarmMeshes()
+        }
+      }, () => {
+        this._releaseSource(claim)
+      })
+    }
+  }
+
+  /** Build at most one pre-warmed building mesh per animation frame to avoid jank. */
+  _pumpPrewarmMeshes(): void {
+    if (this._prewarmMeshFrame !== undefined || !this._prewarmMeshQueue?.length)
+      return
+    const step = (): void => {
+      this._prewarmMeshFrame = undefined
+      const queue = this._prewarmMeshQueue
+      if (!queue?.length || !this._map)
+        return
+      const next = queue.shift()!
+      const key = this._sourceKey(next.coords)
+      if (this._prewarmKeys?.has(key) && this._buildingsActive()) {
+        const all = this._styleLayers.filter(l => l.type === 'fill-extrusion' && l.layout?.visibility !== 'none')
+        if (all.length) {
+          const dummy: DecodedTileEntry = {
+            canvas: null as unknown as HTMLCanvasElement,
+            tile: next.tile,
+            coords: next.coords,
+            abort: new AbortController(),
+            index: null,
+            gl: null,
+          }
+          this._buildingsFor(dummy, all)
+          const built = this._buildingMeshes?.get(key)
+          if (built)
+            built.appearAt = 0
+        }
+      }
+      if (queue.length)
+        this._pumpPrewarmMeshes()
+    }
+    this._prewarmMeshFrame = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(step)
+      : (setTimeout(step, 0) as unknown as number)
+  }
+
+  _clearFlyPrewarm(): void {
+    clearTimeout(this._prewarmReleaseTimer as any)
+    this._prewarmReleaseTimer = undefined
+    if (this._prewarmMeshFrame !== undefined) {
+      if (typeof cancelAnimationFrame === 'function')
+        cancelAnimationFrame(this._prewarmMeshFrame)
+      else
+        clearTimeout(this._prewarmMeshFrame as any)
+      this._prewarmMeshFrame = undefined
+    }
+    this._prewarmMeshQueue = undefined
+    const claims = this._prewarmClaims
+    this._prewarmClaims = undefined
+    this._prewarmKeys = undefined
+    if (claims) {
+      for (const claim of claims) {
+        claim.abort.abort()
+        this._releaseSource(claim)
+      }
+    }
+  }
+
   onAdd(map: any): void {
     super.onAdd(map)
     this._initSymbolOverlay()
   }
 
   onRemove(map: any): void {
+    this._clearFlyPrewarm()
     this._destroySymbolOverlay()
     for (const [canvas, entry] of this._decodedTiles) {
       entry.abort.abort()
@@ -1942,7 +2090,7 @@ export class VectorTileMapLayer extends GridLayer {
       // keeping live tiles' meshes warm so zooming briefly below minzoom and
       // back in never stutters re-meshing the city.
       if (this._buildingMeshes?.size || this._treeMeshes?.size) {
-        const held = new Set<string>()
+        const held = new Set<string>(this._prewarmKeys)
         const heldTrees = new Set<string>()
         for (const entry of this._decodedTiles.values()) {
           held.add(this._sourceKey(entry.coords))
@@ -2082,7 +2230,8 @@ export class VectorTileMapLayer extends GridLayer {
       // Out of time this frame. What the tile last showed stays up until its
       // turn comes, where it used to be left out — and a map re-meshing after
       // a change of style or data blinked out tile by tile while it did.
-      const late = (!ready(entry) || !treesReady) && now() - started > 6
+      const meshBudget = draws.length === 0 ? 12 : 8
+      const late = (!ready(entry) || !treesReady) && now() - started > meshBudget
       if (late)
         pending = true
       const tileMeshes = late ? (meshes.get(key)?.meshes ?? []) : this._buildingsFor(entry, all)
@@ -2093,7 +2242,7 @@ export class VectorTileMapLayer extends GridLayer {
       const cached = meshes.get(key)
       let tileFade = 1
       if (cached && cached.appearAt > 0) {
-        const raw = Math.min(1, (started - cached.appearAt) / 220)
+        const raw = Math.min(1, (started - cached.appearAt) / 130)
         if (raw < 1) {
           tileFade = raw * (2 - raw)
           pending = true
@@ -2110,7 +2259,10 @@ export class VectorTileMapLayer extends GridLayer {
         if (layerOpacity === undefined || layerOpacity <= 0 || !item.mesh.count)
           continue
         const layerLook = look.get(item.layer)!
-        const effectiveOpacity = layerOpacity * tileFade
+        // When buildings are still rising smoothly from their 2D footprints,
+        // skip the redundant X-ray opacity dissolve so the skyline stays solid.
+        const effectiveFade = layerLook.rise < 0.35 ? 1 : tileFade
+        const effectiveOpacity = layerOpacity * effectiveFade
         const effectiveRise = layerLook.rise
         draws.push({
           key: item,
@@ -2158,7 +2310,7 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     // Meshes whose source tile no tile holds any more go, with their buffers.
-    const held = new Set<string>()
+    const held = new Set<string>(this._prewarmKeys)
     for (const entry of this._decodedTiles.values())
       held.add(this._sourceKey(entry.coords))
     for (const [key, cached] of meshes) {
@@ -2437,7 +2589,7 @@ export class VectorTileMapLayer extends GridLayer {
    * current keeps its claim.
    */
   _abortLoading(): void {
-    const wanted = new Set<string>()
+    const wanted = new Set<string>(this._prewarmKeys)
     const staleKeys: string[] = []
     for (const key of Object.keys(this._tiles ?? {})) {
       const tile = this._tiles![key]

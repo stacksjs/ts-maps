@@ -873,7 +873,9 @@ export class Map extends Evented {
       this.fire('pitchstart', { pitch: startPitch })
 
     let prewarmed = false
+    let flyPrewarmed = false
     const shouldPrewarm = zoomDip > 1.2 || tz > startZoom
+    const shouldEarlyPrewarm = shouldPrewarm && (tz >= 11 || zoomDip > 1.5)
 
     anim.run({
       duration,
@@ -897,12 +899,19 @@ export class Map extends Evented {
             this._pitch = basePitch
           }
         }
-        // Once past the apex and descending within ~2.5 zooms of the destination,
-        // pre-warm the destination tiles while still airborne so they are decoded
-        // and painted before touchdown (without requesting z16 tiles while still at z4).
-        if (shouldPrewarm && !prewarmed && t >= 0.56 && Math.abs(tz - zoom) <= 2.5) {
+        // Silently pre-fetch, decode, and mesh the destination's source tiles
+        // early in the flight (without disturbing mid-flight zoom levels) so
+        // 3D skylines and street tiles are ready in memory before descent.
+        if (shouldEarlyPrewarm && !flyPrewarmed && t >= 0.15) {
+          flyPrewarmed = true
+          this.fire('flyprewarm', { center: targetCenter, zoom: tz, bearing: targetBearing, pitch: targetPitch })
+        }
+        // Once past the apex and descending within ~3 zooms of the destination,
+        // promote the destination tile level using its exact final bearing &
+        // pitch so every tilted foreground/horizon tile is ready before touchdown.
+        if (shouldPrewarm && !prewarmed && t >= 0.50 && Math.abs(tz - zoom) <= 3.0) {
           prewarmed = true
-          this.fire('zoomtarget', { center: targetCenter, zoom: tz, force: true })
+          this.fire('zoomtarget', { center: targetCenter, zoom: tz, bearing: targetBearing, pitch: targetPitch, force: true })
         }
         this._move(center, zoom, { flyTo: true, round: false })
         if (bearingChanged || pitchAnimates)
@@ -2000,8 +2009,40 @@ export class Map extends Evented {
     container.style.position = 'relative'
 
     this._initPanes()
+    this._ensureCoreStyles()
     if (this._initControlPos)
     this._initControlPos()
+  }
+
+  /**
+   * Inject minimal structural positioning rules if the host page did not load
+   * `ts-maps/styles.css`. Without `position: absolute` on panes/tiles and
+   * `transform-origin: 0 0` on tile containers, tiles stack vertically in normal
+   * flow and zoom/tilt perspective transforms fling them off-screen.
+   */
+  _ensureCoreStyles(): void {
+    const tilePane = this._panes?.tilePane
+    const doc = this._container?.ownerDocument
+    if (!tilePane || !doc || typeof getComputedStyle !== 'function')
+      return
+    const cs = getComputedStyle(tilePane)
+    if (cs.position === 'absolute')
+      return
+    const root = typeof this._container.getRootNode === 'function'
+      ? this._container.getRootNode()
+      : doc
+    const host = (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) ? root : doc.head
+    if (!host || host.querySelector?.('style[data-tsmap-core]'))
+      return
+    const style = doc.createElement('style')
+    style.setAttribute('data-tsmap-core', '')
+    style.textContent = '.tsmap-container{overflow:hidden;overflow:clip;contain:layout style}'
+      + '.tsmap-pane,.tsmap-tile,.tsmap-tile-container,.tsmap-layer,.tsmap-marker-icon,.tsmap-marker-shadow,.tsmap-image-layer,.tsmap-pane>svg,.tsmap-pane>canvas{position:absolute;left:0;top:0}'
+      + '.tsmap-tile-container{transform-origin:0 0;pointer-events:none}'
+      + '.tsmap-tile{visibility:hidden;user-select:none;-webkit-user-drag:none;max-width:none!important;max-height:none!important}'
+      + '.tsmap-tile-loaded{visibility:inherit}'
+      + '.tsmap-pane{z-index:400}.tsmap-tile-pane{z-index:200}.tsmap-building-pane{z-index:320}.tsmap-symbol-pane{z-index:350}.tsmap-overlay-pane{z-index:400}.tsmap-shadow-pane{z-index:500}.tsmap-marker-pane{z-index:600}.tsmap-tooltip-pane{z-index:650}.tsmap-popup-pane{z-index:700}'
+    host.appendChild(style)
   }
 
   _initPanes(): void {

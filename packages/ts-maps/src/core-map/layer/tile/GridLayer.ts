@@ -28,6 +28,7 @@ export class GridLayer extends Layer {
   declare _tiles: Record<string, TileEntry>
   declare _level?: Level
   declare _tileZoom?: number
+  declare _gridZoom?: number
   declare _lastTileZoom?: number
   declare _prewarmTileZoom?: number
   declare _tiltZoomUpdateAt?: number
@@ -292,6 +293,7 @@ export class GridLayer extends Layer {
     const maxZoom = this.options!.maxZoom ?? 30
     level = this._levels[z] = {} as Level
     level.el = DomUtil.create('div', 'tsmap-tile-container tsmap-zoom-animated', this._container)
+    level.el.style.transformOrigin = '0 0'
     // Finer levels over coarser ones at equal distance from current tileZoom.
     const refZ = this._tileZoom ?? z
     level.el.style.zIndex = String(maxZoom * 2 - Math.abs(refZ - z) * 2 + (z > refZ ? 1 : 0))
@@ -307,6 +309,20 @@ export class GridLayer extends Layer {
   _onRemoveLevel(_z: number): void {}
   _onCreateLevel(_level: Level): void {}
 
+  /**
+   * On globe-projection maps, keep the tiny 4-tile world backdrop (`z === 2`,
+   * clamped to `minZoom`) warm across zoom cycles so flying back out from a
+   * city or crossing an ocean never exposes a blank canvas while mid-zoom
+   * tiles download. The container is `display: none` whenever zoomed more than
+   * 5 levels past it, so it costs zero compositor work at street zoom.
+   */
+  _isWorldAnchor(z: number): boolean {
+    if (!this._map?._isGlobeProjection?.())
+      return false
+    const anchorZ = Math.max(this.options!.minNativeZoom ?? this.options!.minZoom ?? 0, 2)
+    return z === anchorZ
+  }
+
   _pruneTiles(): void {
     if (!this._map)
     return
@@ -318,7 +334,7 @@ export class GridLayer extends Layer {
     }
 
     for (const tile of Object.values(this._tiles))
-    tile.retain = tile.current
+    tile.retain = tile.current || (!!tile.loaded && this._isWorldAnchor(tile.coords.z))
 
     const zoomingOut = this._lastTileZoom !== undefined && this._tileZoom !== undefined && this._tileZoom < this._lastTileZoom
     for (const tile of Object.values(this._tiles)) {
@@ -542,13 +558,32 @@ export class GridLayer extends Layer {
 
   /**
    * During multi-zoom `flyTo` arcs, drop unloaded tiles and extreme-scale
-   * zoom containers (> 3 levels away once a closer loaded level exists) so
-   * stale `.tsmap-tile-container` elements never pile up at 20x–40x scale.
+   * zoom containers that are no longer needed as fallbacks for uncovered ground
+   * so stale `.tsmap-tile-container` elements never pile up while keeping
+   * loaded ancestors covering every unloaded current tile (zero blank gaps).
    */
   _pruneStaleZoomLevels(): void {
     const currentZ = this._tileZoom
     if (currentZ === undefined)
       return
+    for (const tile of Object.values(this._tiles))
+      tile.retain = tile.current || (!!tile.loaded && this._isWorldAnchor(tile.coords.z))
+
+    const zoomingOut = this._lastTileZoom !== undefined && currentZ < this._lastTileZoom
+    for (const tile of Object.values(this._tiles)) {
+      if (tile.current && !tile.active) {
+        const coords = tile.coords
+        if (zoomingOut) {
+          if (!this._retainChildren(coords.x, coords.y, coords.z, coords.z + 2))
+            this._retainParent(coords.x, coords.y, coords.z, coords.z - 6)
+        }
+        else if (!this._retainParent(coords.x, coords.y, coords.z, coords.z - 1)) {
+          if (!this._retainChildren(coords.x, coords.y, coords.z, coords.z + 2))
+            this._retainParent(coords.x, coords.y, coords.z, coords.z - 6)
+        }
+      }
+    }
+
     let hasCloserLoaded = false
     for (const tile of Object.values(this._tiles)) {
       if (tile.loaded && Math.abs(tile.coords.z - currentZ) <= 3) {
@@ -557,7 +592,7 @@ export class GridLayer extends Layer {
       }
     }
     for (const [key, tile] of Object.entries(this._tiles)) {
-      if (tile.current)
+      if (tile.current || tile.retain)
         continue
       const dist = Math.abs(tile.coords.z - currentZ)
       if (!tile.loaded || dist > 4 || (hasCloserLoaded && dist > 3))
@@ -572,6 +607,15 @@ export class GridLayer extends Layer {
   }
 
   _setZoomTransform(level: Level, center: any, zoom: number): void {
+    // Keep retained coarse world-anchor levels hidden at high street zoom so
+    // the browser never composites a huge scaled layer unnecessarily.
+    if (level.zoom !== this._tileZoom && this._isWorldAnchor(level.zoom) && zoom - level.zoom > 5) {
+      if (level.el.style.display !== 'none')
+        level.el.style.display = 'none'
+      return
+    }
+    if (level.el.style.display === 'none')
+      level.el.style.display = ''
     const scale = this._map.getZoomScale(zoom, level.zoom)
     // Not rounded: at a fractional zoom the level is scaled, so a whole-pixel
     // offset buys no crispness, and rounding it put the tiles up to half a
@@ -587,6 +631,7 @@ export class GridLayer extends Layer {
     const crs = map.options.crs
     const tileSize = this._tileSize = this.getTileSize()
     const tileZoom = this._tileZoom!
+    this._gridZoom = tileZoom
     this._grids = undefined
 
     const bounds = this._map.getPixelWorldBounds(this._tileZoom)
@@ -605,7 +650,7 @@ export class GridLayer extends Layer {
 
   /** The world's tile range and wrap limits at zoom `z`. */
   _gridFor(z: number): { range: Bounds | undefined, wrapX: [number, number] | false, wrapY: [number, number] | false } {
-    if (z === this._tileZoom)
+    if (z === this._gridZoom)
     return { range: this._globalTileRange, wrapX: this._wrapX ?? false, wrapY: this._wrapY ?? false }
 
     this._grids ??= new Map()
@@ -772,11 +817,58 @@ export class GridLayer extends Layer {
   }
 
   /**
+   * Pure read-only helper: computes the covering tile coords for an arbitrary
+   * destination camera `(center, zoom, bearing, pitch)` without mutating DOM
+   * or tile state. Used by `VectorTileMapLayer` to silently pre-warm
+   * destination source tiles early in a `flyTo` arc.
+   */
+  _coveringTilesFor(center: any, zoom: number, bearing?: number, pitch?: number): Array<Point & { z: number }> {
+    const map = this._map
+    const targetTileZoom = this._tileZoomFor(zoom)
+    if (!map || targetTileZoom === undefined)
+      return []
+    const prevTileZoom = this._tileZoom
+    const prevZoom = map._zoom
+    const prevBearing = map._bearing
+    const prevPitch = map._pitch
+    const targetB = bearing ?? prevBearing
+    const targetP = pitch ?? prevPitch
+    try {
+      this._tileZoom = targetTileZoom
+      map._zoom = zoom
+      map._bearing = targetB
+      map._pitch = targetP
+      if ((targetB || targetP) && map._groundOffset)
+        return this._coveringTiles(center, zoom)
+      const pixelBounds = this._getTiledPixelBounds(center, zoom)
+      const tileRange = this._pxBoundsToTileRange(pixelBounds)
+      const tileCenter = tileRange.getCenter()
+      const out: Array<Point & { z: number }> = []
+      for (let j = tileRange.min.y; j <= tileRange.max.y; j++) {
+        for (let i = tileRange.min.x; i <= tileRange.max.x; i++) {
+          const coords = new Point(i, j) as Point & { z: number }
+          coords.z = targetTileZoom
+          if (this._isValidTile(coords))
+            out.push(coords)
+        }
+      }
+      out.sort((a, b) => a.distanceTo(tileCenter) - b.distanceTo(tileCenter))
+      return out
+    }
+    finally {
+      this._tileZoom = prevTileZoom
+      map._zoom = prevZoom
+      map._bearing = prevBearing
+      map._pitch = prevPitch
+    }
+  }
+
+  /**
    * Pre-warm destination zoom tiles at the start of an animated zoom so
    * high-resolution tiles begin fetching on frame 0 instead of halfway through,
    * while keeping existing tiles intact underneath (`noPrune: true`).
    */
-  _onZoomTarget(e: { center: any, zoom: number, force?: boolean }): void {
+  _onZoomTarget(e: { center: any, zoom: number, bearing?: number, pitch?: number, force?: boolean }): void {
     if (!this._map || !this.options!.updateWhenZooming)
       return
     const targetTileZoom = this._tileZoomFor(e.zoom)
@@ -790,7 +882,20 @@ export class GridLayer extends Layer {
     this._updateLevels()
     this._resetGrid()
     this._noPrune = true
-    this._update(e.center, e.zoom)
+    const map = this._map
+    const prevB = map._bearing
+    const prevP = map._pitch
+    if (typeof e.bearing === 'number')
+      map._bearing = e.bearing
+    if (typeof e.pitch === 'number')
+      map._pitch = e.pitch
+    try {
+      this._update(e.center, e.zoom)
+    }
+    finally {
+      map._bearing = prevB
+      map._pitch = prevP
+    }
     if (this._abortLoading)
       this._abortLoading()
     this._setZoomTransforms(this._map.getCenter(), this._map.getZoom())

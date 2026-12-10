@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { AttributionControl } from '../src/core-map/control/AttributionControl'
 import * as DomUtil from '../src/core-map/dom/DomUtil'
 import { Point } from '../src/core-map/geometry/Point'
 import { BlanketOverlay } from '../src/core-map/layer/BlanketOverlay'
@@ -524,5 +525,75 @@ describe('animated zoom', () => {
     const finer = layer._levelFor(16)
     const coarser = layer._levelFor(14)
     expect(Number(finer.el.style.zIndex)).toBeGreaterThan(Number(coarser.el.style.zIndex))
+    expect(finer.el.style.transformOrigin).toBe('0 0')
+  })
+
+  test('Map injects core structural styles when ts-maps/styles.css is missing', () => {
+    const map = makeMap()
+    const core = document.head.querySelector('style[data-tsmap-core]')
+    expect(core).not.toBeNull()
+    expect(core!.textContent).toContain('.tsmap-tile-container{transform-origin:0 0')
+    map.remove()
+  })
+
+  test('flyTo emits early flyprewarm and passes final bearing & pitch to zoomtarget', () => {
+    const map = makeMap()
+    map.setView([44, -42], 2.3, { animate: false })
+    const prewarms: Array<{ zoom: number, bearing: number, pitch: number }> = []
+    const zoomTargets: Array<{ zoom: number, bearing?: number, pitch?: number }> = []
+    map.on('flyprewarm', (e: any) => prewarms.push({ zoom: e.zoom, bearing: e.bearing, pitch: e.pitch }))
+    map.on('zoomtarget', (e: any) => zoomTargets.push({ zoom: e.zoom, bearing: e.bearing, pitch: e.pitch }))
+
+    map.flyTo([40.7536, -73.9832], 15.9, { pitch: 58, bearing: -32, duration: 1000 })
+    for (let i = 0; i < 80 && queue.length; i++)
+      pump(20)
+
+    expect(prewarms.length).toBe(1)
+    expect(prewarms[0]!.zoom).toBeCloseTo(15.9, 2)
+    expect(prewarms[0]!.pitch).toBe(58)
+    expect(prewarms[0]!.bearing).toBeCloseTo(328, 2)
+    expect(zoomTargets.length).toBe(1)
+    expect(zoomTargets[0]!.pitch).toBe(58)
+    expect(zoomTargets[0]!.bearing).toBeCloseTo(328, 2)
+  })
+
+  test('GridLayer retains loaded world-anchor tiles on globe maps and hides them at high street zoom', () => {
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const map = new Map(el, { center: [40.754, -73.984], zoom: 2, projection: 'globe' })
+    ;(map as any)._size = new Point(800, 600)
+    ;(map as any)._sizeChanged = false
+    const layer = new GridLayer({ tileSize: 512, maxZoom: 20 } as any).addTo(map)
+    // Mark z=2 tiles as loaded
+    for (const tile of Object.values(layer._tiles)) {
+      tile.loaded = Date.now()
+      tile.active = true
+    }
+    const anchorKeys = Object.keys(layer._tiles).filter(k => layer._tiles[k]!.coords.z === 2)
+    expect(anchorKeys.length).toBeGreaterThan(0)
+
+    map.flyTo([40.754, -73.984], 16, { duration: 400 })
+    for (let i = 0; i < 40 && queue.length; i++)
+      pump(20)
+    layer._pruneTiles()
+    for (const key of anchorKeys)
+      expect(layer._tiles[key]).toBeDefined()
+    expect(layer._levels[2]!.el.style.display).toBe('none')
+
+    // Zooming back out reveals the retained z=2 world backdrop seamlessly.
+    map.flyTo([45, -30], 5, { duration: 400 })
+    for (let i = 0; i < 40 && queue.length; i++)
+      pump(20)
+    expect(layer._levels[2]!.el.style.display).toBe('')
+    map.remove()
+  })
+
+  test('AttributionControl avoids duplicating MapsHQ prefix when a layer already credits MapsHQ', () => {
+    const map = makeMap()
+    const ctrl = (map as any).attributionControl ?? new AttributionControl().addTo(map)
+    ctrl.addAttribution('<a href="https://mapshq.org">© MapsHQ</a> © OpenStreetMap contributors')
+    expect(ctrl._container.textContent).not.toContain('MapsHQ |')
+    expect(ctrl._container.textContent).toContain('© MapsHQ')
+    map.remove()
   })
 })
