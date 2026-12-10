@@ -17,11 +17,11 @@ export interface TileUrlData {
 // Pick a subdomain for a given tile coord. Stable, so the same tile always
 // resolves to the same subdomain — important for HTTP-cache friendliness.
 export function getSubdomain(tilePoint: { x: number, y: number }, subdomains: string | string[]): string {
-  const arr = typeof subdomains === 'string' ? subdomains.split('') : subdomains
-  if (!arr || arr.length === 0)
+  if (!subdomains || subdomains.length === 0)
     return ''
-  const index = Math.abs(tilePoint.x + tilePoint.y) % arr.length
-  return arr[index]
+  const sum = tilePoint.x + tilePoint.y
+  const index = (sum < 0 ? -sum : sum) % subdomains.length
+  return subdomains[index] ?? ''
 }
 
 // Compose a URL from a template and a bag of variables. The template may

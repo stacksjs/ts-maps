@@ -368,33 +368,38 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         else if (gtag === 2) {
           if (gwire === 2) {
             const tagsEnd = Math.min(readVarint() + pos, end, len)
-            while (pos < tagsEnd) {
+            // Uncaptured local `tpos` keeps cursor in a CPU register instead of
+            // a closure-captured heap cell inside the packed-tags inner loop.
+            let tpos = pos
+            while (tpos < tagsEnd) {
               if (tagsLen >= tagsBuf.length) {
                 const next = new Uint32Array(tagsBuf.length * 2)
                 next.set(tagsBuf)
                 tagsBuf = next
               }
-              let b = buf[pos++]!
+              let b = buf[tpos++]!
               if (b < 0x80) {
                 tagsBuf[tagsLen++] = b
               }
               else {
                 let v = b & 0x7F
-                if (pos < tagsEnd) {
-                  b = buf[pos++]!
+                if (tpos < tagsEnd) {
+                  b = buf[tpos++]!
                   v |= (b & 0x7F) << 7
                   if (b < 0x80) {
                     tagsBuf[tagsLen++] = v
                     continue
                   }
-                  pos -= 2
+                  pos = tpos - 2
                   tagsBuf[tagsLen++] = readVarint()
+                  tpos = pos
                 }
                 else {
                   tagsBuf[tagsLen++] = v
                 }
               }
             }
+            pos = tpos
           }
           else {
             if (tagsLen >= tagsBuf.length) {
@@ -421,7 +426,9 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       if (geometryStart < 0)
         continue
 
-      pos = geometryStart
+      // Uncaptured local `gpos` stays in a CPU register across the entire
+      // geometry stream instead of going through the closure LexicalEnvironment.
+      let gpos = geometryStart
       let cmd = 1
       let length = 0
       let x = 0
@@ -431,13 +438,14 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       let ringFirstY = 0
       let inRing = false
 
-      while (pos < geometryEnd) {
+      while (gpos < geometryEnd) {
         if (length <= 0) {
-          let b = buf[pos++]!
-          let cmdLen = b & 0x7F
-          if (b >= 0x80) {
-            pos--
+          const b0 = buf[gpos++]!
+          let cmdLen = b0 & 0x7F
+          if (b0 >= 0x80) {
+            pos = gpos - 1
             cmdLen = readVarint()
+            gpos = pos
           }
           cmd = cmdLen & 0x7
           length = cmdLen >> 3
@@ -445,32 +453,34 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         length--
 
         if (cmd === 1 || cmd === 2) {
-          if (pos >= geometryEnd) {
+          if (gpos >= geometryEnd) {
             length++
             break
           }
-          let b = buf[pos++]!
+          let b = buf[gpos++]!
           let zx = b & 0x7F
-          if (b >= 0x80 && pos < geometryEnd) {
-            b = buf[pos++]!
+          if (b >= 0x80 && gpos < geometryEnd) {
+            b = buf[gpos++]!
             zx |= (b & 0x7F) << 7
             if (b >= 0x80) {
-              pos -= 2
+              pos = gpos - 2
               zx = readVarint()
+              gpos = pos
             }
           }
-          if (pos >= geometryEnd) {
+          if (gpos >= geometryEnd) {
             length++
             break
           }
-          b = buf[pos++]!
+          b = buf[gpos++]!
           let zy = b & 0x7F
-          if (b >= 0x80 && pos < geometryEnd) {
-            b = buf[pos++]!
+          if (b >= 0x80 && gpos < geometryEnd) {
+            b = buf[gpos++]!
             zy |= (b & 0x7F) << 7
             if (b >= 0x80) {
-              pos -= 2
+              pos = gpos - 2
               zy = readVarint()
+              gpos = pos
             }
           }
           x += (zx >>> 1) ^ (-(zx & 1))
@@ -489,9 +499,6 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
             ringPoints = 0
           }
           if (!inRing) {
-            // LineTo with no MoveTo before it. Malformed, but the Pbf path
-            // tolerates it by opening a ring, so match that rather than
-            // dropping the feature.
             inRing = true
             ringPoints = 0
           }
@@ -524,6 +531,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
           throw new Error(`Unknown geometry command id: ${cmd}`)
         }
       }
+      pos = gpos
 
       if (inRing) {
         if (ringLen >= ringBuf.length) {

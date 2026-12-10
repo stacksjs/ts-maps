@@ -85,17 +85,69 @@ export function setOptions < T extends { options?: Record<string, any> } > (obj:
 // backtracking path of the naive `\{ *([\w\- ]+) *\}` form.
 const templateRe = /\{([^{}]+)\}/g
 
+interface CompiledTemplate {
+  literals: string[]
+  keys: string[]
+  rawMatches: string[]
+}
+
+const TEMPLATE_CACHE = new Map<string, CompiledTemplate>()
+const TEMPLATE_CACHE_LIMIT = 64
+let _lastTemplateStr = ''
+let _lastTemplateCompiled: CompiledTemplate | null = null
+
+function compileTemplate(str: string): CompiledTemplate {
+  if (str === _lastTemplateStr && _lastTemplateCompiled !== null)
+    return _lastTemplateCompiled
+  let compiled = TEMPLATE_CACHE.get(str)
+  if (compiled) {
+    _lastTemplateStr = str
+    _lastTemplateCompiled = compiled
+    return compiled
+  }
+  const literals: string[] = []
+  const keys: string[] = []
+  const rawMatches: string[] = []
+  templateRe.lastIndex = 0
+  let lastEnd = 0
+  let match = templateRe.exec(str)
+  while (match !== null) {
+    literals.push(str.slice(lastEnd, match.index))
+    keys.push(match[1]!.trim())
+    rawMatches.push(match[0]!)
+    lastEnd = match.index + match[0]!.length
+    match = templateRe.exec(str)
+  }
+  literals.push(str.slice(lastEnd))
+  compiled = { literals, keys, rawMatches }
+  if (TEMPLATE_CACHE.size >= TEMPLATE_CACHE_LIMIT) {
+    const oldest = TEMPLATE_CACHE.keys().next().value
+    if (oldest !== undefined)
+      TEMPLATE_CACHE.delete(oldest)
+  }
+  TEMPLATE_CACHE.set(str, compiled)
+  _lastTemplateStr = str
+  _lastTemplateCompiled = compiled
+  return compiled
+}
+
 // Simple templating facility: `'Hello {a}, {b}'` + `{a: 'foo', b: 'bar'}` -> `'Hello foo, bar'`.
 export function template(str: string, data: Record<string, any>): string {
-  return str.replace(templateRe, (match, key) => {
-    const k = (key as string).trim()
-    let value = data[k]
+  const { literals, keys, rawMatches } = compileTemplate(str)
+  const keyCount = keys.length
+  if (keyCount === 0)
+    return str
+  let out = literals[0]!
+  for (let i = 0; i < keyCount; i++) {
+    let value = data[keys[i]!]
     if (value === undefined)
-      throw new Error(`No value provided for variable ${match}`)
-    else if (typeof value === 'function')
+      throw new Error(`No value provided for variable ${rawMatches[i]!}`)
+    if (typeof value === 'function')
       value = value(data)
-    return value
-  })
+    out += value
+    out += literals[i + 1]!
+  }
+  return out
 }
 
 // No-op function.

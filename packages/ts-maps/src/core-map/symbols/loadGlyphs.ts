@@ -56,72 +56,177 @@ export function rangeStartFor(codePoint: number): number {
   return Math.floor(codePoint / 256) * 256
 }
 
+let glyphSlowPos = 0
+
+function readGlyphVarintSlow(bytes: Uint8Array, startPos: number): number {
+  const pbf = new Pbf(bytes)
+  pbf.pos = startPos
+  const val = pbf.readVarint()
+  glyphSlowPos = pbf.pos
+  return val
+}
+
+function skipGlyphFieldSlow(bytes: Uint8Array, startPos: number, tagVal: number): number {
+  const pbf = new Pbf(bytes)
+  pbf.pos = startPos
+  pbf.type = tagVal & 0x7
+  pbf.skip(tagVal)
+  return pbf.pos
+}
+
 /** Decode one `glyphs.proto` message. */
 export function decodeGlyphPbf(bytes: Uint8Array): GlyphRange {
   const glyphs: GlyphRange = new Map()
-  const pbf = new Pbf(bytes)
+  const len = bytes.length
+  let pos = 0
 
-  while (pbf.pos < pbf.length) {
-    const value = pbf.readVarint()
+  // Keep `pos` uncaptured by closures so the JIT holds it in a CPU register.
+  while (pos < len) {
+    let b = bytes[pos++]!
+    let value = b & 0x7F
+    if (b >= 0x80) {
+      b = bytes[pos++]!
+      value |= (b & 0x7F) << 7
+      if (b >= 0x80) {
+        value = readGlyphVarintSlow(bytes, pos - 2)
+        pos = glyphSlowPos
+      }
+    }
     const tag = value >> 3
-    pbf.type = value & 0x7
     if (tag !== 1) {
-      pbf.skip(value)
+      pos = skipGlyphFieldSlow(bytes, pos, value)
       continue
     }
 
     // fontstack — length-delimited.
-    const stackEnd = pbf.readVarint() + pbf.pos
-    while (pbf.pos < stackEnd) {
-      const value = pbf.readVarint()
-      const stackTag = value >> 3
-      pbf.type = value & 0x7
+    b = bytes[pos++]!
+    let stackLen = b & 0x7F
+    if (b >= 0x80) {
+      b = bytes[pos++]!
+      stackLen |= (b & 0x7F) << 7
+      if (b >= 0x80) {
+        stackLen = readGlyphVarintSlow(bytes, pos - 2)
+        pos = glyphSlowPos
+      }
+    }
+    const stackEnd = pos + stackLen
+    while (pos < stackEnd) {
+      b = bytes[pos++]!
+      let sv = b & 0x7F
+      if (b >= 0x80) {
+        b = bytes[pos++]!
+        sv |= (b & 0x7F) << 7
+        if (b >= 0x80) {
+          sv = readGlyphVarintSlow(bytes, pos - 2)
+          pos = glyphSlowPos
+        }
+      }
+      const stackTag = sv >> 3
 
       if (stackTag !== 3) {
-        pbf.skip(value)
+        const wire = sv & 0x7
+        if (wire === 2) {
+          b = bytes[pos++]!
+          let skipLen = b & 0x7F
+          if (b >= 0x80) {
+            b = bytes[pos++]!
+            skipLen |= (b & 0x7F) << 7
+            if (b >= 0x80) {
+              skipLen = readGlyphVarintSlow(bytes, pos - 2)
+              pos = glyphSlowPos
+            }
+          }
+          pos += skipLen
+        }
+        else {
+          pos = skipGlyphFieldSlow(bytes, pos, sv)
+        }
         continue
       }
 
-      const glyphEnd = pbf.readVarint() + pbf.pos
-      const glyph: Glyph = { id: 0, width: 0, height: 0, left: 0, top: 0, advance: 0 }
+      b = bytes[pos++]!
+      let glyphLen = b & 0x7F
+      if (b >= 0x80) {
+        b = bytes[pos++]!
+        glyphLen |= (b & 0x7F) << 7
+        if (b >= 0x80) {
+          glyphLen = readGlyphVarintSlow(bytes, pos - 2)
+          pos = glyphSlowPos
+        }
+      }
+      const glyphEnd = pos + glyphLen
+      let id = 0
+      let bitmap: Uint8Array | undefined
+      let width = 0
+      let height = 0
+      let left = 0
+      let top = 0
+      let advance = 0
 
-      while (pbf.pos < glyphEnd) {
-        const gv = pbf.readVarint()
+      while (pos < glyphEnd) {
+        b = bytes[pos++]!
+        let gv = b & 0x7F
+        if (b >= 0x80) {
+          b = bytes[pos++]!
+          gv |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            gv = readGlyphVarintSlow(bytes, pos - 2)
+            pos = glyphSlowPos
+          }
+        }
         const gTag = gv >> 3
-        pbf.type = gv & 0x7
 
-        switch (gTag) {
-          case 1:
-            glyph.id = pbf.readVarint()
-            break
-          case 2:
-            glyph.bitmap = pbf.readBytes()
-            break
-          case 3:
-            glyph.width = pbf.readVarint()
-            break
-          case 4:
-            glyph.height = pbf.readVarint()
-            break
-          case 5:
-            glyph.left = pbf.readSVarint()
-            break
-          case 6:
-            glyph.top = pbf.readSVarint()
-            break
-          case 7:
-            glyph.advance = pbf.readVarint()
-            break
-          default:
-            pbf.skip(gv)
+        if (gTag === 2) {
+          b = bytes[pos++]!
+          let bLen = b & 0x7F
+          if (b >= 0x80) {
+            b = bytes[pos++]!
+            bLen |= (b & 0x7F) << 7
+            if (b >= 0x80) {
+              bLen = readGlyphVarintSlow(bytes, pos - 2)
+              pos = glyphSlowPos
+            }
+          }
+          bitmap = bytes.subarray(pos, pos + bLen)
+          pos += bLen
+        }
+        else if (gTag >= 1 && gTag <= 7) {
+          b = bytes[pos++]!
+          let v = b & 0x7F
+          if (b >= 0x80) {
+            b = bytes[pos++]!
+            v |= (b & 0x7F) << 7
+            if (b >= 0x80) {
+              v = readGlyphVarintSlow(bytes, pos - 2)
+              pos = glyphSlowPos
+            }
+          }
+          if (gTag === 1)
+            id = v
+          else if (gTag === 3)
+            width = v
+          else if (gTag === 4)
+            height = v
+          else if (gTag === 5)
+            left = (v >>> 1) ^ (-(v & 1))
+          else if (gTag === 6)
+            top = (v >>> 1) ^ (-(v & 1))
+          else
+            advance = v
+        }
+        else {
+          pos = skipGlyphFieldSlow(bytes, pos, gv)
         }
       }
 
-      pbf.pos = glyphEnd
-      glyphs.set(glyph.id, glyph)
+      pos = glyphEnd
+      const glyph: Glyph = bitmap !== undefined
+        ? { id, bitmap, width, height, left, top, advance }
+        : { id, width, height, left, top, advance }
+      glyphs.set(id, glyph)
     }
 
-    pbf.pos = stackEnd
+    pos = stackEnd
   }
 
   return glyphs
@@ -152,12 +257,14 @@ export class GlyphSource {
 
   /** A glyph, if its range has already been loaded. Never fetches. */
   get(fontstack: string, codePoint: number): Glyph | undefined {
-    const key = `${fontstack}/${rangeStartFor(codePoint)}`
+    const key = `${fontstack}/${codePoint & ~255}`
     const range = this._ranges.get(key)
     if (range) {
-      // Refresh LRU order.
-      this._ranges.delete(key)
-      this._ranges.set(key, range)
+      // Only refresh LRU order when the cache is near capacity.
+      if (this._ranges.size >= this._maxRanges) {
+        this._ranges.delete(key)
+        this._ranges.set(key, range)
+      }
       return range.get(codePoint)
     }
     return undefined
