@@ -19,6 +19,9 @@ export interface ValidationError {
   path?: string[]
 }
 
+const SOURCE_TYPE_SET = new Set<string>(sourceTypes)
+const LAYER_TYPE_SET = new Set<string>(layerTypes)
+
 // Helper: push a well-formed error into the accumulator. Keeping this tiny
 // keeps the call sites focused on what the error *is* rather than on how
 // it's recorded.
@@ -109,37 +112,37 @@ function matchesSchema(value: unknown, schema: PropertySchema): true | false | s
 
 // ---------- property validation ----------
 
-function validateProperty(
+function validatePropertyInto(
+  errors: ValidationError[],
   schemas: Record<string, PropertySchema> | undefined,
   layerType: LayerType,
   kind: 'paint' | 'layout',
   name: string,
   value: unknown,
-  path: string[],
-): ValidationError[] {
-  const errors: ValidationError[] = []
+  pathPrefix: string[] | null,
+  layerIndex: number,
+): void {
   const schema = schemas ? schemas[name] : undefined
 
   if (!schema) {
-    pushError(errors, `Unknown ${kind} property "${name}" for layer type "${layerType}"`, path)
-    return errors
+    const path = pathPrefix ? [...pathPrefix, kind, name] : ['layers', String(layerIndex), kind, name]
+    errors.push({ message: `Unknown ${kind} property "${name}" for layer type "${layerType}"`, path })
+    return
   }
 
   const result = matchesSchema(value, schema)
-  if (result === true) return errors
+  if (result === true)
+    return
+  const path = pathPrefix ? [...pathPrefix, kind, name] : ['layers', String(layerIndex), kind, name]
   if (result === false) {
-    pushError(
-      errors,
-      `Invalid value for ${kind} property "${name}" (expected ${describeSchema(schema)})`,
+    errors.push({
+      message: `Invalid value for ${kind} property "${name}" (expected ${describeSchema(schema)})`,
       path,
-    )
-    return errors
+    })
+    return
   }
-  // Expression validation produced structured errors — surface each one on
-  // the property's path so the caller sees the full detail.
-  for (const message of result)
-    pushError(errors, `Invalid expression for ${kind} property "${name}": ${message}`, path)
-  return errors
+  for (let i = 0; i < result.length; i++)
+    errors.push({ message: `Invalid expression for ${kind} property "${name}": ${result[i]!}`, path: path.slice() })
 }
 
 function describeSchema(schema: PropertySchema): string {
@@ -151,35 +154,41 @@ function describeSchema(schema: PropertySchema): string {
 }
 
 export function validatePaintProperty(layerType: LayerType, name: string, value: unknown): ValidationError[] {
-  const schemas = paintPropertySchemas[layerType]
-  return validateProperty(schemas, layerType, 'paint', name, value, ['paint', name])
+  const errors: ValidationError[] = []
+  validatePropertyInto(errors, paintPropertySchemas[layerType], layerType, 'paint', name, value, [], -1)
+  return errors
 }
 
 export function validateLayoutProperty(layerType: LayerType, name: string, value: unknown): ValidationError[] {
-  const schemas = layoutPropertySchemas[layerType]
-  return validateProperty(schemas, layerType, 'layout', name, value, ['layout', name])
+  const errors: ValidationError[] = []
+  validatePropertyInto(errors, layoutPropertySchemas[layerType], layerType, 'layout', name, value, [], -1)
+  return errors
 }
 
 // ---------- source validation ----------
 
-export function validateSource(source: unknown, id?: string): ValidationError[] {
-  const errors: ValidationError[] = []
-  const path: string[] = id !== undefined ? ['sources', id] : ['source']
+function sourcePath(id: string | undefined, suffix?: string): string[] {
+  const base = id !== undefined ? ['sources', id] : ['source']
+  if (suffix !== undefined)
+    base.push(suffix)
+  return base
+}
 
+function validateSourceInto(errors: ValidationError[], source: unknown, id?: string): void {
   if (!isPlainObject(source)) {
-    pushError(errors, 'Source must be an object', path)
-    return errors
+    errors.push({ message: 'Source must be an object', path: sourcePath(id) })
+    return
   }
 
   const type = source.type
   if (typeof type !== 'string') {
-    pushError(errors, 'Source is missing required "type" property', path.concat('type'))
-    return errors
+    errors.push({ message: 'Source is missing required "type" property', path: sourcePath(id, 'type') })
+    return
   }
 
-  if (!sourceTypes.includes(type)) {
-    pushError(errors, `Unknown source type "${type}"`, path.concat('type'))
-    return errors
+  if (!SOURCE_TYPE_SET.has(type)) {
+    errors.push({ message: `Unknown source type "${type}"`, path: sourcePath(id, 'type') })
+    return
   }
 
   // Tile-based sources need either `url` or `tiles`.
@@ -187,56 +196,66 @@ export function validateSource(source: unknown, id?: string): ValidationError[] 
     const hasUrl = typeof source.url === 'string'
     const hasTiles = Array.isArray(source.tiles) && source.tiles.length > 0
     if (!hasUrl && !hasTiles) {
-      pushError(
-        errors,
-        `Source of type "${type}" must define either "url" or a non-empty "tiles" array`,
-        path,
-      )
+      errors.push({
+        message: `Source of type "${type}" must define either "url" or a non-empty "tiles" array`,
+        path: sourcePath(id),
+      })
     }
     if (source.tiles !== undefined && !Array.isArray(source.tiles))
-      pushError(errors, '"tiles" must be an array of URL templates', path.concat('tiles'))
+      errors.push({ message: '"tiles" must be an array of URL templates', path: sourcePath(id, 'tiles') })
     if (source.url !== undefined && typeof source.url !== 'string')
-      pushError(errors, '"url" must be a string', path.concat('url'))
+      errors.push({ message: '"url" must be a string', path: sourcePath(id, 'url') })
     if (source.minzoom !== undefined && typeof source.minzoom !== 'number')
-      pushError(errors, '"minzoom" must be a number', path.concat('minzoom'))
+      errors.push({ message: '"minzoom" must be a number', path: sourcePath(id, 'minzoom') })
     if (source.maxzoom !== undefined && typeof source.maxzoom !== 'number')
-      pushError(errors, '"maxzoom" must be a number', path.concat('maxzoom'))
+      errors.push({ message: '"maxzoom" must be a number', path: sourcePath(id, 'maxzoom') })
   }
 
   if (type === 'geojson') {
     if (source.data === undefined)
-      pushError(errors, 'GeoJSON source is missing required "data" property', path.concat('data'))
+      errors.push({ message: 'GeoJSON source is missing required "data" property', path: sourcePath(id, 'data') })
   }
+}
 
+export function validateSource(source: unknown, id?: string): ValidationError[] {
+  const errors: ValidationError[] = []
+  validateSourceInto(errors, source, id)
   return errors
 }
 
 // ---------- layer validation ----------
 
-export function validateLayer(
-  layer: unknown,
-  sources?: Record<string, SourceSpecification>,
-): ValidationError[] {
-  const errors: ValidationError[] = []
-  const path: string[] = ['layer']
+function layerPath(pathPrefix: string[] | null, layerIndex: number, suffix?: string): string[] {
+  const base = pathPrefix ? pathPrefix.slice() : ['layers', String(layerIndex)]
+  if (suffix !== undefined)
+    base.push(suffix)
+  return base
+}
 
+function validateLayerInto(
+  errors: ValidationError[],
+  layer: unknown,
+  sources: Record<string, SourceSpecification> | undefined,
+  pathPrefix: string[] | null,
+  layerIndex: number,
+): void {
   if (!isPlainObject(layer)) {
-    pushError(errors, 'Layer must be an object', path)
-    return errors
+    errors.push({ message: 'Layer must be an object', path: layerPath(pathPrefix, layerIndex) })
+    return
   }
 
   if (typeof layer.id !== 'string' || layer.id.length === 0)
-    pushError(errors, 'Layer is missing required "id" property', path.concat('id'))
+    errors.push({ message: 'Layer is missing required "id" property', path: layerPath(pathPrefix, layerIndex, 'id') })
 
   const type = layer.type
   if (typeof type !== 'string') {
-    pushError(errors, 'Layer is missing required "type" property', path.concat('type'))
-    return errors
+    errors.push({ message: 'Layer is missing required "type" property', path: layerPath(pathPrefix, layerIndex, 'type') })
+    return
   }
 
-  if (!layerTypes.includes(type as LayerType)) {
-    pushError(errors, `Unknown layer type "${type}"`, path.concat('type'))
-    return errors
+  if (!LAYER_TYPE_SET.has(type)) {
+    errors.push({ message: `Unknown layer type "${type}"`, path: layerPath(pathPrefix, layerIndex, 'type') })
+    return
   }
 
   const layerType = type as LayerType
@@ -244,29 +263,29 @@ export function validateLayer(
   // `source` is required for every layer type except `background`.
   if (layerType !== 'background') {
     if (typeof layer.source !== 'string') {
-      pushError(errors, `Layer of type "${layerType}" is missing required "source" property`, path.concat('source'))
+      errors.push({ message: `Layer of type "${layerType}" is missing required "source" property`, path: layerPath(pathPrefix, layerIndex, 'source') })
     }
     else if (sources && !(layer.source in sources)) {
-      pushError(errors, `Layer references undefined source "${layer.source}"`, path.concat('source'))
+      errors.push({ message: `Layer references undefined source "${layer.source}"`, path: layerPath(pathPrefix, layerIndex, 'source') })
     }
   }
 
   if (layer.minzoom !== undefined && typeof layer.minzoom !== 'number')
-    pushError(errors, '"minzoom" must be a number', path.concat('minzoom'))
+    errors.push({ message: '"minzoom" must be a number', path: layerPath(pathPrefix, layerIndex, 'minzoom') })
   if (layer.maxzoom !== undefined && typeof layer.maxzoom !== 'number')
-    pushError(errors, '"maxzoom" must be a number', path.concat('maxzoom'))
+    errors.push({ message: '"maxzoom" must be a number', path: layerPath(pathPrefix, layerIndex, 'maxzoom') })
 
   const paint = layer.paint
   if (paint !== undefined) {
     if (!isPlainObject(paint)) {
-      pushError(errors, 'Layer "paint" must be an object', path.concat('paint'))
+      errors.push({ message: 'Layer "paint" must be an object', path: layerPath(pathPrefix, layerIndex, 'paint') })
     }
     else {
       const schemas = paintPropertySchemas[layerType]
-      for (const name of Object.keys(paint)) {
-        const subErrors = validateProperty(schemas, layerType, 'paint', name, paint[name], path.concat('paint', name))
-        for (const e of subErrors)
-          errors.push(e)
+      const keys = Object.keys(paint)
+      for (let i = 0; i < keys.length; i++) {
+        const name = keys[i]!
+        validatePropertyInto(errors, schemas, layerType, 'paint', name, paint[name], pathPrefix, layerIndex)
       }
     }
   }
@@ -274,18 +293,25 @@ export function validateLayer(
   const layout = layer.layout
   if (layout !== undefined) {
     if (!isPlainObject(layout)) {
-      pushError(errors, 'Layer "layout" must be an object', path.concat('layout'))
+      errors.push({ message: 'Layer "layout" must be an object', path: layerPath(pathPrefix, layerIndex, 'layout') })
     }
     else {
       const schemas = layoutPropertySchemas[layerType]
-      for (const name of Object.keys(layout)) {
-        const subErrors = validateProperty(schemas, layerType, 'layout', name, layout[name], path.concat('layout', name))
-        for (const e of subErrors)
-          errors.push(e)
+      const keys = Object.keys(layout)
+      for (let i = 0; i < keys.length; i++) {
+        const name = keys[i]!
+        validatePropertyInto(errors, schemas, layerType, 'layout', name, layout[name], pathPrefix, layerIndex)
       }
     }
   }
+}
 
+export function validateLayer(
+  layer: unknown,
+  sources?: Record<string, SourceSpecification>,
+): ValidationError[] {
+  const errors: ValidationError[] = []
+  validateLayerInto(errors, layer, sources, ['layer'], -1)
   return errors
 }
 
@@ -317,10 +343,9 @@ export function validateStyle(style: unknown): ValidationError[] {
     pushError(errors, 'Style "sources" must be an object', ['sources'])
   }
   else {
-    for (const id of Object.keys(sources)) {
-      const sourceErrors = validateSource(sources[id], id)
-      for (const e of sourceErrors)
-        errors.push(e)
+    for (const id in sources) {
+      if (Object.prototype.hasOwnProperty.call(sources, id))
+        validateSourceInto(errors, sources[id], id)
     }
   }
 
@@ -340,27 +365,21 @@ export function validateStyle(style: unknown): ValidationError[] {
 
     for (let i = 0; i < layers.length; i++) {
       const layer: unknown = layers[i]
-      const layerPath: string[] = ['layers', String(i)]
 
       if (!isPlainObject(layer)) {
-        pushError(errors, 'Layer must be an object', layerPath)
+        errors.push({ message: 'Layer must be an object', path: ['layers', String(i)] })
         continue
       }
 
-      // Duplicate id check. Empty/invalid ids are handled by validateLayer.
+      // Duplicate id check. Empty/invalid ids are handled by validateLayerInto.
       if (typeof layer.id === 'string') {
         if (seenIds.has(layer.id))
-          pushError(errors, `Duplicate layer id "${layer.id}"`, layerPath.concat('id'))
+          errors.push({ message: `Duplicate layer id "${layer.id}"`, path: ['layers', String(i), 'id'] })
         else
           seenIds.add(layer.id)
       }
 
-      const subErrors = validateLayer(layer, sourceMap)
-      for (const e of subErrors) {
-        // Rewrite the per-layer relative paths under the style-wide index.
-        const relPath = e.path ? e.path.slice(1) : []
-        errors.push({ message: e.message, path: layerPath.concat(relPath) })
-      }
+      validateLayerInto(errors, layer, sourceMap, null, i)
     }
   }
 

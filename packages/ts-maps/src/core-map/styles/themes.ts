@@ -790,16 +790,26 @@ export function theme(idOrDef: BuiltinThemeId | ThemeDefinition | string, option
 // Snazzy Maps / Google Maps JSON importer
 // ---------------------------------------------------------------------------
 
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+
 function extractStylerColor(stylers: Array<Record<string, string | number | boolean>> | undefined): { color?: string, lightness?: number } {
   if (!Array.isArray(stylers))
     return {}
   let color: string | undefined
   let lightness: number | undefined
-  for (const s of stylers) {
-    if (typeof s.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(s.color.trim()))
-      color = s.color.trim()
-    else if (typeof s.hue === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(s.hue.trim()) && !color)
-      color = s.hue.trim()
+  for (let i = 0; i < stylers.length; i++) {
+    const s = stylers[i]!
+    const c = s.color
+    if (typeof c === 'string') {
+      const trimmed = c.trim()
+      if (HEX_COLOR_RE.test(trimmed))
+        color = trimmed
+    }
+    else if (!color && typeof s.hue === 'string') {
+      const trimmed = s.hue.trim()
+      if (HEX_COLOR_RE.test(trimmed))
+        color = trimmed
+    }
     if (typeof s.lightness === 'number' && Number.isFinite(s.lightness))
       lightness = s.lightness
   }
@@ -936,7 +946,7 @@ export function fromSnazzyMaps(
 ): ThemeDefinition {
   const probe = snazzyToPalette(rules, 'light')
   const mode: 'light' | 'dark' = probe.background ? (isDarkHex(probe.background) ? 'dark' : 'light') : 'light'
-  const palette = snazzyToPalette(rules, mode)
+  const palette = mode === 'light' ? probe : snazzyToPalette(rules, 'dark')
   return defineTheme({
     id: meta.id,
     name: meta.name,

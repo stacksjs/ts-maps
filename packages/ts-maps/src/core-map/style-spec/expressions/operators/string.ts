@@ -34,6 +34,30 @@ export function registerStringOps(): void {
   // concat — coerces every argument to a string and glues them together.
   registerOperator('concat', (args, compile, path) => {
     const children = args.map((a, i) => compile(a, 'value', path.concat(i + 1)))
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      if (typeof args[1] === 'string') {
+        const s1 = args[1]
+        return { evaluate: ctx => toStr(c0.evaluate(ctx)) + s1, returnType: 'string', ...deps }
+      }
+      if (typeof args[0] === 'string') {
+        const s0 = args[0]
+        return { evaluate: ctx => s0 + toStr(c1.evaluate(ctx)), returnType: 'string', ...deps }
+      }
+      return { evaluate: ctx => toStr(c0.evaluate(ctx)) + toStr(c1.evaluate(ctx)), returnType: 'string', ...deps }
+    }
+    if (children.length === 3) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      const c2 = children[2]!
+      if (typeof args[1] === 'string') {
+        const s1 = args[1]
+        return { evaluate: ctx => toStr(c0.evaluate(ctx)) + s1 + toStr(c2.evaluate(ctx)), returnType: 'string', ...deps }
+      }
+      return { evaluate: ctx => toStr(c0.evaluate(ctx)) + toStr(c1.evaluate(ctx)) + toStr(c2.evaluate(ctx)), returnType: 'string', ...deps }
+    }
     return {
       evaluate: (ctx) => {
         let out = ''
@@ -42,7 +66,7 @@ export function registerStringOps(): void {
         return out
       },
       returnType: 'string',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
@@ -212,14 +236,40 @@ export function registerStringOps(): void {
       typeof s.color === 'object' ? s.color : undefined,
     ].filter(Boolean) as CompiledExpression[])
 
+    const secCount = sections.length
+    const hasDynamic = sections.some(s => typeof s.scale === 'object' || typeof s.color === 'object')
+    if (!hasDynamic) {
+      return {
+        evaluate: (ctx) => {
+          const out = new Array(secCount)
+          for (let i = 0; i < secCount; i++) {
+            const s = sections[i]!
+            out[i] = {
+              text: toStr(s.value.evaluate(ctx)),
+              scale: s.scale as number | undefined,
+              fontStack: s.fontStack,
+              color: s.color as string | undefined,
+            }
+          }
+          return new Formatted(out)
+        },
+        returnType: 'formatted',
+        ...mergeDeps(deps),
+      }
+    }
     return {
       evaluate: (ctx) => {
-        return new Formatted(sections.map(section => ({
-          text: toStr(section.value.evaluate(ctx)),
-          scale: typeof section.scale === 'object' ? Number(section.scale.evaluate(ctx)) : section.scale,
-          fontStack: section.fontStack,
-          color: typeof section.color === 'object' ? toStr(section.color.evaluate(ctx)) : section.color,
-        })))
+        const out = new Array(secCount)
+        for (let i = 0; i < secCount; i++) {
+          const section = sections[i]!
+          out[i] = {
+            text: toStr(section.value.evaluate(ctx)),
+            scale: typeof section.scale === 'object' ? Number(section.scale.evaluate(ctx)) : section.scale,
+            fontStack: section.fontStack,
+            color: typeof section.color === 'object' ? toStr(section.color.evaluate(ctx)) : section.color,
+          }
+        }
+        return new Formatted(out)
       },
       returnType: 'formatted',
       ...mergeDeps(deps),

@@ -3,7 +3,7 @@
 // that downstream consumers (the renderer, caches) use to skip work.
 
 import type { CompiledExpression, ExpressionType } from './types'
-import { parseColor } from './Color'
+import { parseColorReadonly } from './Color'
 import { ExpressionError } from './errors'
 import { registerBindingOps } from './operators/binding'
 import { registerConversionOps } from './operators/conversion'
@@ -38,7 +38,7 @@ function compileLiteral(value: unknown, expected: ExpressionType, path: (string 
   if (expected === 'color') {
     if (typeof value !== 'string')
       throw new ExpressionError(`expected color string, got ${typeof value}`, value, path)
-    const rgba = parseColor(value)
+    const rgba = parseColorReadonly(value)
     if (!rgba) throw new ExpressionError(`invalid color string ${JSON.stringify(value)}`, value, path)
     return {
       evaluate: () => value,
