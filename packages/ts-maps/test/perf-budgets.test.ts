@@ -4,6 +4,7 @@ import { runExpressionsSuite } from '../bench/suites/expressions.bench'
 import { runExtrusionSuite } from '../bench/suites/extrusion.bench'
 import { runMvtSuite } from '../bench/suites/mvt.bench'
 import { runPbfSuite } from '../bench/suites/pbf.bench'
+import { runPipelineSuite } from '../bench/suites/pipeline.bench'
 import { runRenderingSuite } from '../bench/suites/rendering.bench'
 import { runSearchSuite } from '../bench/suites/search.bench'
 import { runSpatialSuite } from '../bench/suites/spatial.bench'
@@ -64,6 +65,17 @@ const P50_BUDGETS_US: Record<string, number> = {
   'geo.selfIntersects-100': 60,
   'expressions.math-100features': 15,
   'geo.globe-roundtrip-500': 250,
+  'earcut.quads-and-tris-500': 70,
+  'earcut.flatten-200': 70,
+  'mvt.toGeoJSON-200features': 220,
+  'mvt.bbox-310features': 220,
+  'offline.extractTile-310features': 1_500,
+  'offline.mergePlaces-1000': 700,
+  'offline.labelGlyphRanges-310': 260,
+  'offline.planArea-build-z0-14': 160,
+  'style.validateStyle-basemap': 450,
+  'expressions.string-concat-format-100': 60,
+  'themes.fromSnazzyMaps-20': 450,
 }
 
 describe('ts-maps hot-path performance budgets', () => {
@@ -79,6 +91,7 @@ describe('ts-maps hot-path performance budgets', () => {
       ...runSearchSuite(),
       ...runRenderingSuite(),
       ...runComputeSuite(),
+      ...runPipelineSuite(),
     ]
 
     const byName = new Map(results.map(r => [r.name, r]))

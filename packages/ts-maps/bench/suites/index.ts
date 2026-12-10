@@ -28,6 +28,7 @@ import { runGeometrySuite } from './geometry.bench'
 import { runMapSuite } from './map.bench'
 import { runMvtSuite } from './mvt.bench'
 import { runPbfSuite } from './pbf.bench'
+import { runPipelineSuite } from './pipeline.bench'
 import { runRenderingSuite } from './rendering.bench'
 import { runSearchSuite } from './search.bench'
 import { runSpatialSuite } from './spatial.bench'
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     { name: 'search', run: runSearchSuite },
     { name: 'rendering', run: runRenderingSuite },
     { name: 'compute', run: runComputeSuite },
+    { name: 'pipeline', run: runPipelineSuite },
   ]
   const selected = onlySuite ? suites.filter(s => s.name === onlySuite) : suites
 
