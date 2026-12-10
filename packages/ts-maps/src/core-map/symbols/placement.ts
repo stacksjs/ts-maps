@@ -84,6 +84,14 @@ export function offsetPixels(offset: unknown, textSize: number): Vec {
  * 45° reserves a box far smaller than the ink it actually lays down.
  */
 export function rotatedBounds(x: number, y: number, width: number, height: number, angle: number, originX: number = x, originY: number = y): { minX: number, minY: number, maxX: number, maxY: number } {
+  if (angle === 0) {
+    return {
+      minX: width >= 0 ? x : x + width,
+      minY: height >= 0 ? y : y + height,
+      maxX: width >= 0 ? x + width : x,
+      maxY: height >= 0 ? y + height : y,
+    }
+  }
   const cos = Math.cos(angle)
   const sin = Math.sin(angle)
   const dx0 = x - originX
@@ -242,12 +250,17 @@ export function placeGlyphsAlongLine(line: Vec[], options: LinePlacementOptions)
   let segDx = segB.x - segA.x
   let segDy = segB.y - segA.y
   let segLength = Math.sqrt(segDx * segDx + segDy * segDy)
-  let segAngle = Number.NaN
+  let segInvLen = segLength > 0 ? 1 / segLength : 0
+  let segDirty = true
+  let segAngle = 0
+  let segCos = 1
+  let segSin = 0
 
   for (let i = 0; i < count; i++) {
     const index = flip ? count - 1 - i : i
     const advance = advances[index]!
-    const target = cursor + advance / 2
+    const halfAdvance = advance * 0.5
+    const target = cursor + halfAdvance
 
     while (segTravelled + segLength < target) {
       segTravelled += segLength
@@ -259,39 +272,42 @@ export function placeGlyphsAlongLine(line: Vec[], options: LinePlacementOptions)
       segDx = segB.x - segA.x
       segDy = segB.y - segA.y
       segLength = Math.sqrt(segDx * segDx + segDy * segDy)
-      segAngle = Number.NaN
+      segInvLen = segLength > 0 ? 1 / segLength : 0
+      segDirty = true
     }
     if (segLength === 0)
       return null
 
-    if (Number.isNaN(segAngle))
-      segAngle = Math.atan2(segDy, segDx)
+    if (segDirty) {
+      const rawAngle = Math.atan2(segDy, segDx)
+      segAngle = flip ? rawAngle + Math.PI : rawAngle
+      if (firstAngle === null) {
+        firstAngle = segAngle
+      }
+      else {
+        // Signed difference wrapped to [-π, π], so a label crossing due-west
+        // isn't rejected for the 2π discontinuity.
+        const delta = Math.abs(((segAngle - firstAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI)
+        if (delta > maxAngle)
+          return null
+      }
+      // Unit tangent along the glyph direction avoids Math.cos/Math.sin completely!
+      segCos = flip ? -segDx * segInvLen : segDx * segInvLen
+      segSin = flip ? -segDy * segInvLen : segDy * segInvLen
+      segDirty = false
+    }
 
-    const t = (target - segTravelled) / segLength
+    const t = (target - segTravelled) * segInvLen
     const px = segA.x + segDx * t
     const py = segA.y + segDy * t
 
-    const angle = flip ? segAngle + Math.PI : segAngle
-    if (firstAngle === null) {
-      firstAngle = angle
-    }
-    else {
-      // Signed difference wrapped to [-π, π], so a label crossing due-west
-      // isn't rejected for the 2π discontinuity.
-      const delta = Math.abs(((angle - firstAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI)
-      if (delta > maxAngle)
-        return null
-    }
-
     // The glyph is drawn from its own left edge, so step back half an advance
     // from the sample point taken at the glyph's centre.
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
     const outIdx = flip ? count - 1 - i : i
     placed[outIdx] = {
-      x: px - cos * (advance / 2),
-      y: py - sin * (advance / 2),
-      angle,
+      x: px - segCos * halfAdvance,
+      y: py - segSin * halfAdvance,
+      angle: segAngle,
       index,
     }
     cursor += advance

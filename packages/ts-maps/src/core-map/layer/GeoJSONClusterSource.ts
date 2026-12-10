@@ -236,6 +236,10 @@ function withinKD(
   out: number[],
 ): void {
   const r2 = r * r
+  const minX = qx - r
+  const maxX = qx + r
+  const minY = qy - r
+  const maxY = qy + r
   let sp = 0
   KD_STACK[sp++] = initLeft
   KD_STACK[sp++] = initRight
@@ -247,9 +251,9 @@ function withinKD(
     const left = KD_STACK[--sp]!
 
     if (right - left <= nodeSize) {
-      for (let i = left; i <= right; i++) {
-        const dx = coords[2 * i]! - qx
-        const dy = coords[2 * i + 1]! - qy
+      for (let i = left, p = left << 1; i <= right; i++, p += 2) {
+        const dx = coords[p]! - qx
+        const dy = coords[p + 1]! - qy
         if (dx * dx + dy * dy <= r2)
           out.push(ids[i]!)
       }
@@ -257,20 +261,21 @@ function withinKD(
     }
 
     const m = (left + right) >> 1
-    const x = coords[2 * m]!
-    const y = coords[2 * m + 1]!
+    const pm = m << 1
+    const x = coords[pm]!
+    const y = coords[pm + 1]!
     const dx = x - qx
     const dy = y - qy
     if (dx * dx + dy * dy <= r2)
       out.push(ids[m]!)
 
     const nextAxis = 1 - axis
-    if (axis === 0 ? qx - r <= x : qy - r <= y) {
+    if (axis === 0 ? minX <= x : minY <= y) {
       KD_STACK[sp++] = left
       KD_STACK[sp++] = m - 1
       KD_STACK[sp++] = nextAxis
     }
-    if (axis === 0 ? qx + r >= x : qy + r >= y) {
+    if (axis === 0 ? maxX >= x : maxY >= y) {
       KD_STACK[sp++] = m + 1
       KD_STACK[sp++] = right
       KD_STACK[sp++] = nextAxis
@@ -361,11 +366,20 @@ export class GeoJSONClusterSource {
     this._trees[maxZoom + 1] = this._buildTree(leafData)
 
     // Cluster upwards, zoom by zoom, until minZoom.
+    // Reuse one scratch Float64Array and one neighbour array across all zooms
+    // so lower zoom levels don't allocate and discard parent-sized buffers.
+    const scratch = new Float64Array(leafData.length)
+    const neighbours: number[] = []
     let data = leafData
     for (let z = maxZoom; z >= minZoom; z--) {
-      data = this._cluster(data, z)
+      const prevTree = this._trees[z + 1]!
+      const { next, identical } = this._cluster(data, z, scratch, neighbours)
+      data = next
       this._data[z] = data
-      this._trees[z] = this._buildTree(data)
+      // When no points clustered or reordered at zoom `z`, the coordinates and
+      // indices are bit-for-bit identical to zoom `z + 1` so we can share the
+      // immutable KDBush directly and skip re-sorting.
+      this._trees[z] = identical ? prevTree : this._buildTree(data)
     }
 
     return this
@@ -500,12 +514,17 @@ export class GeoJSONClusterSource {
     return tree
   }
 
-  private _cluster(data: Float64Array, zoom: number): Float64Array<ArrayBuffer> {
+  private _cluster(
+    data: Float64Array,
+    zoom: number,
+    nextBuf: Float64Array,
+    neighbours: number[],
+  ): { next: Float64Array<ArrayBuffer>, identical: boolean } {
     const { radius, extent, reduce, minPoints } = this.options
     const r = radius / (extent * 2 ** zoom)
     const sourceTree = this._trees[zoom + 1]!
-    const nextBuffer: number[] = []
-    const neighbours: number[] = []
+    let outLen = 0
+    let identical = true
 
     for (let i = 0; i < data.length; i += STRIDE) {
       if (data[i + OFFSET_ZOOM]! <= zoom)
@@ -517,15 +536,32 @@ export class GeoJSONClusterSource {
       sourceTree.within(x, y, r, neighbours)
 
       const numPointsOrigin = data[i + OFFSET_NUM_POINTS]!
+      const nLen = neighbours.length
+
+      // Fast path: only the point itself fell inside radius `r` (common at
+      // high zooms), so it passes straight through with zero clustering work.
+      if (nLen <= 1) {
+        nextBuf[outLen] = x
+        nextBuf[outLen + 1] = y
+        nextBuf[outLen + 2] = Infinity
+        nextBuf[outLen + 3] = data[i + 3]!
+        nextBuf[outLen + 4] = data[i + 4]!
+        nextBuf[outLen + 5] = numPointsOrigin
+        nextBuf[outLen + 6] = data[i + 6]!
+        outLen += STRIDE
+        continue
+      }
+
       let numPoints = numPointsOrigin
 
-      for (const neighbourId of neighbours) {
-        const k = neighbourId * STRIDE
+      for (let ni = 0; ni < nLen; ni++) {
+        const k = neighbours[ni]! * STRIDE
         if (data[k + OFFSET_ZOOM]! > zoom)
           numPoints += data[k + OFFSET_NUM_POINTS]!
       }
 
       if (numPoints > numPointsOrigin && numPoints >= minPoints) {
+        identical = false
         let wx = x * numPointsOrigin
         let wy = y * numPointsOrigin
         let clusterProperties: Record<string, unknown> | undefined
@@ -537,8 +573,8 @@ export class GeoJSONClusterSource {
         // convention.
         const clusterId = ((i / STRIDE) << 5) + (zoom + 1)
 
-        for (const neighbourId of neighbours) {
-          const k = neighbourId * STRIDE
+        for (let ni = 0; ni < nLen; ni++) {
+          const k = neighbours[ni]! * STRIDE
           if (data[k + OFFSET_ZOOM]! <= zoom)
             continue
           data[k + OFFSET_ZOOM] = zoom
@@ -559,39 +595,52 @@ export class GeoJSONClusterSource {
           clusterPropIdx = this._clusterProps.length
           this._clusterProps.push(clusterProperties)
         }
-        nextBuffer.push(wx / numPoints, wy / numPoints, Infinity, clusterId, -1, numPoints, clusterPropIdx)
+        nextBuf[outLen] = wx / numPoints
+        nextBuf[outLen + 1] = wy / numPoints
+        nextBuf[outLen + 2] = Infinity
+        nextBuf[outLen + 3] = clusterId
+        nextBuf[outLen + 4] = -1
+        nextBuf[outLen + 5] = numPoints
+        nextBuf[outLen + 6] = clusterPropIdx
+        outLen += STRIDE
       }
       else {
         // Single point that didn't cluster — passes through to next zoom.
-        for (let k = 0; k < STRIDE; k++)
-          nextBuffer.push(data[i + k]!)
-        nextBuffer[nextBuffer.length - STRIDE + OFFSET_ZOOM] = Infinity
+        nextBuf[outLen] = x
+        nextBuf[outLen + 1] = y
+        nextBuf[outLen + 2] = Infinity
+        nextBuf[outLen + 3] = data[i + 3]!
+        nextBuf[outLen + 4] = data[i + 4]!
+        nextBuf[outLen + 5] = numPointsOrigin
+        nextBuf[outLen + 6] = data[i + 6]!
+        outLen += STRIDE
 
         if (numPoints > 1) {
           // Special case: minPoints prevented clustering, but neighbours still
           // exist — collect them individually.
-          for (const neighbourId of neighbours) {
-            const k = neighbourId * STRIDE
+          for (let ni = 0; ni < nLen; ni++) {
+            const k = neighbours[ni]! * STRIDE
             if (data[k + OFFSET_ZOOM]! <= zoom)
               continue
+            identical = false
             data[k + OFFSET_ZOOM] = zoom
-            for (let l = 0; l < STRIDE; l++)
-              nextBuffer.push(data[k + l]!)
-            nextBuffer[nextBuffer.length - STRIDE + OFFSET_ZOOM] = Infinity
+            nextBuf[outLen] = data[k]!
+            nextBuf[outLen + 1] = data[k + 1]!
+            nextBuf[outLen + 2] = Infinity
+            nextBuf[outLen + 3] = data[k + 3]!
+            nextBuf[outLen + 4] = data[k + 4]!
+            nextBuf[outLen + 5] = data[k + 5]!
+            nextBuf[outLen + 6] = data[k + 6]!
+            outLen += STRIDE
           }
         }
       }
     }
 
-    // Explicit ArrayBuffer construction keeps the result typed as
-    // `Float64Array<ArrayBuffer>` under the newer TypeScript lib.d.ts where
-    // `new Float64Array(numberArray)` widens the backing buffer to
-    // `ArrayBufferLike`.
-    const buf = new ArrayBuffer(nextBuffer.length * 8)
-    const out = new Float64Array(buf)
-    for (let i = 0; i < nextBuffer.length; i++)
-      out[i] = nextBuffer[i]!
-    return out
+    // Copy the exact active slice into a right-sized ArrayBuffer-backed array.
+    const out = new Float64Array(new ArrayBuffer(outLen * 8))
+    out.set(nextBuf.subarray(0, outLen))
+    return { next: out, identical: identical && outLen === data.length }
   }
 
   private _mapForCluster(i: number, data: Float64Array): Record<string, unknown> {

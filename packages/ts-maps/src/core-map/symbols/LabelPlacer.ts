@@ -231,6 +231,8 @@ export class LabelPlacer {
   _decided: Set<FadeState>
   _named: Map<string, Vec[]>
   _lineScreen: Vec[]
+  _reducedMotionQuery: MediaQueryList | null
+  _inflatedBox: LabelBox
 
   constructor(options?: { fadeDuration?: number, fadeOutDuration?: number }) {
     this.fadeDuration = options?.fadeDuration ?? 200
@@ -248,6 +250,8 @@ export class LabelPlacer {
     this._decided = new Set()
     this._named = new Map()
     this._lineScreen = []
+    this._reducedMotionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+    this._inflatedBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 }
   }
 
   /** Forget every fade, as after a style change: nothing carries over. */
@@ -322,7 +326,7 @@ export class LabelPlacer {
     const gap = now - this._lastTime
     const elapsed = this._lastTime && gap >= 0 && gap < 100 ? gap : 16
     this._lastTime = now
-    const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reducedMotion = this._reducedMotionQuery !== null && this._reducedMotionQuery.matches
     const stepIn = reducedMotion || this.fadeDuration <= 0 ? 1 : elapsed / this.fadeDuration
     const stepOut = reducedMotion || this.fadeOutDuration <= 0 ? 1 : elapsed / this.fadeOutDuration
 
@@ -347,7 +351,7 @@ export class LabelPlacer {
     live.sort((a, b) =>
       a.label.rank - b.label.rank
       || a.label.sortKey - b.label.sortKey
-      || Number(b.state.placed) - Number(a.state.placed)
+      || (b.state.placed ? 1 : 0) - (a.state.placed ? 1 : 0)
       || a.label.order - b.label.order,
     )
 
@@ -381,10 +385,22 @@ export class LabelPlacer {
         continue
       if (label.identity) {
         const list = points.get(label.identity)
-        const twinRadius = label.kind === 'line'
-          ? Math.min(label.repeatDistance || LINE_IDENTITY_RADIUS, LINE_IDENTITY_RADIUS)
-          : pointRadius
-        const twin = list?.find(p => (p.x - item.x) ** 2 + (p.y - item.y) ** 2 <= twinRadius * twinRadius)
+        let twin: { x: number, y: number, state: FadeState } | undefined
+        if (list) {
+          const twinRadius = label.kind === 'line'
+            ? Math.min(label.repeatDistance || LINE_IDENTITY_RADIUS, LINE_IDENTITY_RADIUS)
+            : pointRadius
+          const r2 = twinRadius * twinRadius
+          for (let li = 0; li < list.length; li++) {
+            const p = list[li]!
+            const dx = p.x - item.x
+            const dy = p.y - item.y
+            if (dx * dx + dy * dy <= r2) {
+              twin = p
+              break
+            }
+          }
+        }
         if (twin) {
           // The same label again: it shares the fate of the copy drawn.
           this._states.set(label.key, twin.state)
@@ -404,28 +420,36 @@ export class LabelPlacer {
       let tooClose = false
       if (label.kind === 'line' && label.repeatDistance > 0) {
         repeatKey = `${label.layer}\u0000${label.text}`
-        centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }
+        centre = { x: (box.minX + box.maxX) * 0.5, y: (box.minY + box.maxY) * 0.5 }
         const limit = label.repeatDistance * label.repeatDistance
-        for (const other of named.get(repeatKey) ?? []) {
-          const dx = other.x - centre.x
-          const dy = other.y - centre.y
-          if (dx * dx + dy * dy < limit) {
-            tooClose = true
-            break
+        const existing = named.get(repeatKey)
+        if (existing) {
+          for (let ei = 0; ei < existing.length; ei++) {
+            const other = existing[ei]!
+            const dx = other.x - centre.x
+            const dy = other.y - centre.y
+            if (dx * dx + dy * dy < limit) {
+              tooClose = true
+              break
+            }
           }
         }
       }
 
-      // Behind a building: tested at the anchor for a point label and the
-      // middle of the run for a street name. Asked only of a label that would
-      // otherwise have its slot — the test is the costly one.
-      const hidden = (): boolean => !!options.occluded && label.occludable !== false && (label.kind === 'point'
-        ? options.occluded(item.x, item.y, label.key)
-        : options.occluded((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, label.key))
-
       // A newcomer has to clear its neighbours by a margin; a label already
-      // showing only has to not overlap them.
-      const test = item.state.placed ? box : inflate(box, HYSTERESIS)
+      // showing only has to not overlap them. Reuse a scratch box for `hits`
+      // since `CollisionIndex.hits` never retains the box argument.
+      let test: LabelBox
+      if (item.state.placed) {
+        test = box
+      }
+      else {
+        test = this._inflatedBox
+        test.minX = box.minX - HYSTERESIS
+        test.minY = box.minY - HYSTERESIS
+        test.maxX = box.maxX + HYSTERESIS
+        test.maxY = box.maxY + HYSTERESIS
+      }
 
       let placed: boolean
       if (tooClose) {
@@ -434,7 +458,13 @@ export class LabelPlacer {
       else if (!label.allowOverlap && !label.ignorePlacement && collision.hits(test)) {
         placed = false
       }
-      else if (hidden()) {
+      else if (
+        options.occluded
+        && label.occludable !== false
+        && (label.kind === 'point'
+          ? options.occluded(item.x, item.y, label.key)
+          : options.occluded((box.minX + box.maxX) * 0.5, (box.minY + box.maxY) * 0.5, label.key))
+      ) {
         placed = false
       }
       else if (label.allowOverlap) {
@@ -640,10 +670,6 @@ function projectLine(label: LineLabel, project: LabelGroup['project'], width: nu
   return { x: glyphs[0]!.x, y: glyphs[0]!.y, glyphs }
 }
 
-function inflate(box: LabelBox, by: number): LabelBox {
-  return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by }
-}
-
 function screenBox(item: Placed): LabelBox {
   const pad = item.label.padding
   if (item.label.kind === 'point') {
@@ -654,25 +680,39 @@ function screenBox(item: Placed): LabelBox {
   // One box around the whole label: reserving per glyph would let another
   // label thread through the gaps between characters.
   const label = item.label
-  const half = label.height / 2
+  const half = label.height * 0.5
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  for (const g of item.glyphs!) {
+  const glyphs = item.glyphs!
+  let lastAngle = Number.NaN
+  let cos = 1
+  let sin = 0
+  let nx = 0
+  let ny = half
+  for (let i = 0; i < glyphs.length; i++) {
+    const g = glyphs[i]!
     const advance = label.advances[g.index]!
-    const cos = Math.cos(g.angle)
-    const sin = Math.sin(g.angle)
+    if (g.angle !== lastAngle) {
+      lastAngle = g.angle
+      cos = Math.cos(lastAngle)
+      sin = Math.sin(lastAngle)
+      nx = Math.abs(sin) * half
+      ny = Math.abs(cos) * half
+    }
     // The glyph's two ends along the line, each widened by half the height
     // across it.
     const ex = g.x + cos * advance
     const ey = g.y + sin * advance
-    const nx = Math.abs(sin) * half
-    const ny = Math.abs(cos) * half
-    minX = Math.min(minX, g.x - nx, ex - nx)
-    maxX = Math.max(maxX, g.x + nx, ex + nx)
-    minY = Math.min(minY, g.y - ny, ey - ny)
-    maxY = Math.max(maxY, g.y + ny, ey + ny)
+    const loX = (g.x < ex ? g.x : ex) - nx
+    const hiX = (g.x > ex ? g.x : ex) + nx
+    const loY = (g.y < ey ? g.y : ey) - ny
+    const hiY = (g.y > ey ? g.y : ey) + ny
+    if (loX < minX) minX = loX
+    if (hiX > maxX) maxX = hiX
+    if (loY < minY) minY = loY
+    if (hiY > maxY) maxY = hiY
   }
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }
 }

@@ -45,6 +45,12 @@ function compare(a: unknown, b: unknown): number {
   return Number.NaN
 }
 
+function isConstantExpr(e: CompiledExpression): boolean {
+  return !e.dependsOnZoom && !e.dependsOnFeature && !e.dependsOnFeatureState
+}
+
+const CONST_CTX = { zoom: 0 }
+
 export function registerLogicalOps(): void {
   registerOperator('!', (args, compile, path) => {
     if (args.length !== 1)
@@ -62,8 +68,30 @@ export function registerLogicalOps(): void {
       throw new ExpressionError(`"==" expects 2 arguments, got ${args.length}`, ['==', ...args], path)
     const a = compile(args[0], 'value', path.concat(1))
     const b = compile(args[1], 'value', path.concat(2))
+    const aConst = isConstantExpr(a)
+    const bConst = isConstantExpr(b)
+    if (bConst && !aConst) {
+      const bv = b.evaluate(CONST_CTX)
+      return {
+        evaluate: ctx => a.evaluate(ctx) === bv,
+        returnType: 'boolean',
+        dependsOnZoom: a.dependsOnZoom,
+        dependsOnFeature: a.dependsOnFeature,
+        dependsOnFeatureState: a.dependsOnFeatureState,
+      }
+    }
+    if (aConst && !bConst) {
+      const av = a.evaluate(CONST_CTX)
+      return {
+        evaluate: ctx => av === b.evaluate(ctx),
+        returnType: 'boolean',
+        dependsOnZoom: b.dependsOnZoom,
+        dependsOnFeature: b.dependsOnFeature,
+        dependsOnFeatureState: b.dependsOnFeatureState,
+      }
+    }
     return {
-      evaluate: ctx => strictEq(a.evaluate(ctx), b.evaluate(ctx)),
+      evaluate: ctx => a.evaluate(ctx) === b.evaluate(ctx),
       returnType: 'boolean',
       ...mergeDeps([a, b]),
     }
@@ -74,8 +102,30 @@ export function registerLogicalOps(): void {
       throw new ExpressionError(`"!=" expects 2 arguments, got ${args.length}`, ['!=', ...args], path)
     const a = compile(args[0], 'value', path.concat(1))
     const b = compile(args[1], 'value', path.concat(2))
+    const aConst = isConstantExpr(a)
+    const bConst = isConstantExpr(b)
+    if (bConst && !aConst) {
+      const bv = b.evaluate(CONST_CTX)
+      return {
+        evaluate: ctx => a.evaluate(ctx) !== bv,
+        returnType: 'boolean',
+        dependsOnZoom: a.dependsOnZoom,
+        dependsOnFeature: a.dependsOnFeature,
+        dependsOnFeatureState: a.dependsOnFeatureState,
+      }
+    }
+    if (aConst && !bConst) {
+      const av = a.evaluate(CONST_CTX)
+      return {
+        evaluate: ctx => av !== b.evaluate(ctx),
+        returnType: 'boolean',
+        dependsOnZoom: b.dependsOnZoom,
+        dependsOnFeature: b.dependsOnFeature,
+        dependsOnFeatureState: b.dependsOnFeatureState,
+      }
+    }
     return {
-      evaluate: ctx => !strictEq(a.evaluate(ctx), b.evaluate(ctx)),
+      evaluate: ctx => a.evaluate(ctx) !== b.evaluate(ctx),
       returnType: 'boolean',
       ...mergeDeps([a, b]),
     }
@@ -87,20 +137,101 @@ export function registerLogicalOps(): void {
         throw new ExpressionError(`"${name}" expects 2 arguments, got ${args.length}`, [name, ...args], path)
       const a = compile(args[0], 'value', path.concat(1))
       const b = compile(args[1], 'value', path.concat(2))
-      return {
-        evaluate: (ctx) => {
-          const cmp = compare(a.evaluate(ctx), b.evaluate(ctx))
-          if (Number.isNaN(cmp)) return false
-          switch (name) {
-            case '<': return cmp < 0
-            case '<=': return cmp <= 0
-            case '>': return cmp > 0
-            case '>=': return cmp >= 0
+      const deps = mergeDeps([a, b])
+      // Constant numeric RHS fast path (e.g. `['>=', ['get', 'rank'], 3]`).
+      if (isConstantExpr(b)) {
+        const bv = b.evaluate(CONST_CTX)
+        if (typeof bv === 'number' && !Number.isNaN(bv)) {
+          if (name === '<') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'number' && av < bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
           }
-        },
-        returnType: 'boolean',
-        ...mergeDeps([a, b]),
+          if (name === '<=') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'number' && av <= bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
+          }
+          if (name === '>') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'number' && av > bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
+          }
+          return {
+            evaluate: (ctx) => {
+              const av = a.evaluate(ctx)
+              return typeof av === 'number' && av >= bv
+            },
+            returnType: 'boolean',
+            ...deps,
+          }
+        }
+        if (typeof bv === 'string') {
+          if (name === '<') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'string' && av < bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
+          }
+          if (name === '<=') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'string' && av <= bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
+          }
+          if (name === '>') {
+            return {
+              evaluate: (ctx) => {
+                const av = a.evaluate(ctx)
+                return typeof av === 'string' && av > bv
+              },
+              returnType: 'boolean',
+              ...deps,
+            }
+          }
+          return {
+            evaluate: (ctx) => {
+              const av = a.evaluate(ctx)
+              return typeof av === 'string' && av >= bv
+            },
+            returnType: 'boolean',
+            ...deps,
+          }
+        }
       }
+      if (name === '<') {
+        return { evaluate: ctx => compare(a.evaluate(ctx), b.evaluate(ctx)) < 0, returnType: 'boolean', ...deps }
+      }
+      if (name === '<=') {
+        return { evaluate: ctx => compare(a.evaluate(ctx), b.evaluate(ctx)) <= 0, returnType: 'boolean', ...deps }
+      }
+      if (name === '>') {
+        return { evaluate: ctx => compare(a.evaluate(ctx), b.evaluate(ctx)) > 0, returnType: 'boolean', ...deps }
+      }
+      return { evaluate: ctx => compare(a.evaluate(ctx), b.evaluate(ctx)) >= 0, returnType: 'boolean', ...deps }
     })
   }
   comparator('<')
@@ -111,6 +242,26 @@ export function registerLogicalOps(): void {
   // all — short-circuits on first false; empty list is true.
   registerOperator('all', (args, compile, path) => {
     const children = args.map((a, i) => compile(a, 'boolean', path.concat(i + 1)))
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      return {
+        evaluate: ctx => Boolean(c0.evaluate(ctx) && c1.evaluate(ctx)),
+        returnType: 'boolean',
+        ...deps,
+      }
+    }
+    if (children.length === 3) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      const c2 = children[2]!
+      return {
+        evaluate: ctx => Boolean(c0.evaluate(ctx) && c1.evaluate(ctx) && c2.evaluate(ctx)),
+        returnType: 'boolean',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         for (let i = 0; i < children.length; i++)
@@ -118,13 +269,33 @@ export function registerLogicalOps(): void {
         return true
       },
       returnType: 'boolean',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
   // any — short-circuits on first true; empty list is false.
   registerOperator('any', (args, compile, path) => {
     const children = args.map((a, i) => compile(a, 'boolean', path.concat(i + 1)))
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      return {
+        evaluate: ctx => Boolean(c0.evaluate(ctx) || c1.evaluate(ctx)),
+        returnType: 'boolean',
+        ...deps,
+      }
+    }
+    if (children.length === 3) {
+      const c0 = children[0]!
+      const c1 = children[1]!
+      const c2 = children[2]!
+      return {
+        evaluate: ctx => Boolean(c0.evaluate(ctx) || c1.evaluate(ctx) || c2.evaluate(ctx)),
+        returnType: 'boolean',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         for (let i = 0; i < children.length; i++)
@@ -132,7 +303,7 @@ export function registerLogicalOps(): void {
         return false
       },
       returnType: 'boolean',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
@@ -216,6 +387,35 @@ export function registerLogicalOps(): void {
     }
     const fallback = compile(args[args.length - 1], expected, path.concat(args.length))
     all.push(fallback)
+    // Constant-value fast path: when every branch output and the fallback are
+    // constant, map labels directly to their resolved values to skip the
+    // second `.evaluate(ctx)` dispatch on every feature.
+    let allConstOutputs = isConstantExpr(fallback)
+    if (allConstOutputs) {
+      for (const v of table.values()) {
+        if (!isConstantExpr(v)) {
+          allConstOutputs = false
+          break
+        }
+      }
+    }
+    if (allConstOutputs) {
+      const valueTable = new Map<unknown, unknown>()
+      for (const [k, v] of table)
+        valueTable.set(k, v.evaluate(CONST_CTX))
+      const fallbackVal = fallback.evaluate(CONST_CTX)
+      return {
+        evaluate: (ctx) => {
+          const x = input.evaluate(ctx)
+          if (typeof x === 'number' && Number.isNaN(x))
+            return fallbackVal
+          const hit = valueTable.get(x)
+          return hit !== undefined || valueTable.has(x) ? hit : fallbackVal
+        },
+        returnType: expected,
+        ...mergeDeps(all),
+      }
+    }
     return {
       evaluate: (ctx) => {
         const x = input.evaluate(ctx)

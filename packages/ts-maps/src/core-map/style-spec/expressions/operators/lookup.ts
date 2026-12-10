@@ -80,7 +80,8 @@ export function registerLookupOps(): void {
     return {
       evaluate: (ctx) => {
         const props = ctx.feature ? ctx.feature.properties : undefined
-        return props ? Object.prototype.hasOwnProperty.call(props, key) : false
+        if (!props) return false
+        return props[key] !== undefined || Object.prototype.hasOwnProperty.call(props, key)
       },
       returnType: 'boolean',
       dependsOnZoom: false,

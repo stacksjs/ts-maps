@@ -121,14 +121,17 @@ const GEOMETRY_TYPES: Record<string, 1 | 2 | 3> = {
   MultiPolygon: 3,
 }
 
+const DEG_TO_RAD = Math.PI / 180
+const INV_4PI = 0.25 / Math.PI
+
 /** Longitude/latitude to world mercator, both axes in [0, 1]. */
 function project(lng: number, lat: number): { x: number, y: number } {
   const x = lng / 360 + 0.5
-  const sin = Math.sin((lat * Math.PI) / 180)
+  const sin = Math.sin(lat * DEG_TO_RAD)
   // Clamped rather than allowed to run to infinity at the poles: a stray
   // 90-degree latitude in real data would otherwise poison every bbox it
   // touches with NaN.
-  const y = 0.5 - (0.25 * Math.log((1 + sin) / (1 - sin))) / Math.PI
+  const y = 0.5 - Math.log((1 + sin) / (1 - sin)) * INV_4PI
   return { x, y: y < 0 ? 0 : y > 1 ? 1 : y }
 }
 
@@ -156,39 +159,139 @@ function ringsOf(geometry: any): Ring[] {
   }
 }
 
-/** Sutherland–Hodgman against one tile edge, in world space. */
-function clipRingToEdge(ring: Ring, inside: (p: { x: number, y: number }) => boolean, intersect: (a: { x: number, y: number }, b: { x: number, y: number }) => { x: number, y: number }): Ring {
-  const out: Ring = []
-  for (let i = 0; i < ring.length; i++) {
-    const current = ring[i]!
-    const previous = ring[(i + ring.length - 1) % ring.length]!
-    const currentIn = inside(current)
-    const previousIn = inside(previous)
-
-    if (currentIn) {
-      if (!previousIn)
-        out.push(intersect(previous, current))
-      out.push(current)
-    }
-    else if (previousIn) {
-      out.push(intersect(previous, current))
-    }
-  }
-  return out
-}
-
+/** Unrolled Sutherland–Hodgman against all 4 axis-aligned tile edges in world space. */
 function clipPolygonRing(ring: Ring, minX: number, minY: number, maxX: number, maxY: number): Ring {
-  let out = ring
-  const lerp = (a: any, b: any, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+  let len = ring.length
+  if (len === 0)
+    return []
 
-  out = clipRingToEdge(out, p => p.x >= minX, (a, b) => lerp(a, b, (minX - a.x) / (b.x - a.x)))
-  if (!out.length) return out
-  out = clipRingToEdge(out, p => p.x <= maxX, (a, b) => lerp(a, b, (maxX - a.x) / (b.x - a.x)))
-  if (!out.length) return out
-  out = clipRingToEdge(out, p => p.y >= minY, (a, b) => lerp(a, b, (minY - a.y) / (b.y - a.y)))
-  if (!out.length) return out
-  out = clipRingToEdge(out, p => p.y <= maxY, (a, b) => lerp(a, b, (maxY - a.y) / (b.y - a.y)))
-  return out
+  // Fast bounds pass: trivial accept (wholly inside) or trivial reject (wholly outside one edge).
+  let rMinX = Infinity
+  let rMinY = Infinity
+  let rMaxX = -Infinity
+  let rMaxY = -Infinity
+  for (let i = 0; i < len; i++) {
+    const p = ring[i]!
+    if (p.x < rMinX) rMinX = p.x
+    if (p.x > rMaxX) rMaxX = p.x
+    if (p.y < rMinY) rMinY = p.y
+    if (p.y > rMaxY) rMaxY = p.y
+  }
+  if (rMaxX < minX || rMinX > maxX || rMaxY < minY || rMinY > maxY)
+    return []
+  if (rMinX >= minX && rMaxX <= maxX && rMinY >= minY && rMaxY <= maxY)
+    return ring
+
+  let src = ring
+  let dst: Ring
+
+  // Left edge: x >= minX
+  if (rMinX < minX) {
+    dst = []
+    let prev = src[len - 1]!
+    let prevIn = prev.x >= minX
+    for (let i = 0; i < len; i++) {
+      const curr = src[i]!
+      const currIn = curr.x >= minX
+      if (currIn) {
+        if (!prevIn) {
+          const t = (minX - prev.x) / (curr.x - prev.x)
+          dst.push({ x: minX, y: prev.y + (curr.y - prev.y) * t })
+        }
+        dst.push(curr)
+      }
+      else if (prevIn) {
+        const t = (minX - prev.x) / (curr.x - prev.x)
+        dst.push({ x: minX, y: prev.y + (curr.y - prev.y) * t })
+      }
+      prev = curr
+      prevIn = currIn
+    }
+    len = dst.length
+    if (len === 0) return dst
+    src = dst
+  }
+
+  // Right edge: x <= maxX
+  if (rMaxX > maxX) {
+    dst = []
+    let prev = src[len - 1]!
+    let prevIn = prev.x <= maxX
+    for (let i = 0; i < len; i++) {
+      const curr = src[i]!
+      const currIn = curr.x <= maxX
+      if (currIn) {
+        if (!prevIn) {
+          const t = (maxX - prev.x) / (curr.x - prev.x)
+          dst.push({ x: maxX, y: prev.y + (curr.y - prev.y) * t })
+        }
+        dst.push(curr)
+      }
+      else if (prevIn) {
+        const t = (maxX - prev.x) / (curr.x - prev.x)
+        dst.push({ x: maxX, y: prev.y + (curr.y - prev.y) * t })
+      }
+      prev = curr
+      prevIn = currIn
+    }
+    len = dst.length
+    if (len === 0) return dst
+    src = dst
+  }
+
+  // Top edge: y >= minY
+  if (rMinY < minY) {
+    dst = []
+    let prev = src[len - 1]!
+    let prevIn = prev.y >= minY
+    for (let i = 0; i < len; i++) {
+      const curr = src[i]!
+      const currIn = curr.y >= minY
+      if (currIn) {
+        if (!prevIn) {
+          const t = (minY - prev.y) / (curr.y - prev.y)
+          dst.push({ x: prev.x + (curr.x - prev.x) * t, y: minY })
+        }
+        dst.push(curr)
+      }
+      else if (prevIn) {
+        const t = (minY - prev.y) / (curr.y - prev.y)
+        dst.push({ x: prev.x + (curr.x - prev.x) * t, y: minY })
+      }
+      prev = curr
+      prevIn = currIn
+    }
+    len = dst.length
+    if (len === 0) return dst
+    src = dst
+  }
+
+  // Bottom edge: y <= maxY
+  if (rMaxY > maxY) {
+    dst = []
+    let prev = src[len - 1]!
+    let prevIn = prev.y <= maxY
+    for (let i = 0; i < len; i++) {
+      const curr = src[i]!
+      const currIn = curr.y <= maxY
+      if (currIn) {
+        if (!prevIn) {
+          const t = (maxY - prev.y) / (curr.y - prev.y)
+          dst.push({ x: prev.x + (curr.x - prev.x) * t, y: maxY })
+        }
+        dst.push(curr)
+      }
+      else if (prevIn) {
+        const t = (maxY - prev.y) / (curr.y - prev.y)
+        dst.push({ x: prev.x + (curr.x - prev.x) * t, y: maxY })
+      }
+      prev = curr
+      prevIn = currIn
+    }
+    src = dst
+  }
+
+  return src
 }
 
 /**
@@ -385,19 +488,21 @@ export class GeoJSONTileSource {
     const minY = (y - margin) / scale
     const maxY = (y + 1 + margin) / scale
 
-    const toTile = (point: { x: number, y: number }) => ({
-      x: Math.round((point.x * scale - x) * EXTENT),
-      y: Math.round((point.y * scale - y) * EXTENT),
-    })
+    const scaleExt = scale * EXTENT
+    const offX = x * EXTENT
+    const offY = y * EXTENT
 
     const kept: LocalFeature[] = []
-    const candidates = this._tree
-      ? this._tree.search([minX, minY, maxX, maxY]).map(h => h.data)
-      : this._features
+    const hits = this._tree ? this._tree.search([minX, minY, maxX, maxY]) : null
+    const count = hits ? hits.length : this._features.length
 
-    for (let fi = 0; fi < candidates.length; fi++) {
-      const feature = candidates[fi]!
-      const [fMinX, fMinY, fMaxX, fMaxY] = feature.bbox
+    for (let fi = 0; fi < count; fi++) {
+      const feature = hits ? hits[fi]!.data : this._features[fi]!
+      const bbox = feature.bbox
+      const fMinX = bbox[0]
+      const fMinY = bbox[1]
+      const fMaxX = bbox[2]
+      const fMaxY = bbox[3]
       if (fMaxX < minX || fMinX > maxX || fMaxY < minY || fMinY > maxY)
         continue
 
@@ -408,23 +513,58 @@ export class GeoJSONTileSource {
         rings = feature.rings
       }
       else if (feature.type === 1) {
-        rings = feature.rings
-          .map(ring => ring.filter(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
-          .filter(ring => ring.length > 0)
+        rings = []
+        const srcRings = feature.rings
+        for (let r = 0; r < srcRings.length; r++) {
+          const srcRing = srcRings[r]!
+          let outRing: Ring | null = null
+          for (let i = 0; i < srcRing.length; i++) {
+            const p = srcRing[i]!
+            if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+              if (!outRing) outRing = []
+              outRing.push(p)
+            }
+          }
+          if (outRing) rings.push(outRing)
+        }
       }
       else if (feature.type === 2) {
-        rings = feature.rings.flatMap(ring => clipLine(ring, minX, minY, maxX, maxY))
+        rings = []
+        const srcRings = feature.rings
+        for (let r = 0; r < srcRings.length; r++) {
+          const clipped = clipLine(srcRings[r]!, minX, minY, maxX, maxY)
+          for (let c = 0; c < clipped.length; c++)
+            rings.push(clipped[c]!)
+        }
       }
       else {
-        rings = feature.rings
-          .map(ring => clipPolygonRing(ring, minX, minY, maxX, maxY))
-          .filter(ring => ring.length >= 3)
+        rings = []
+        const srcRings = feature.rings
+        for (let r = 0; r < srcRings.length; r++) {
+          const clipped = clipPolygonRing(srcRings[r]!, minX, minY, maxX, maxY)
+          if (clipped.length >= 3)
+            rings.push(clipped)
+        }
       }
 
       if (!rings.length)
         continue
 
-      kept.push(new LocalFeature(feature, rings.map(ring => ring.map(toTile))))
+      const tileRings: Ring[] = new Array(rings.length)
+      for (let r = 0; r < rings.length; r++) {
+        const srcRing = rings[r]!
+        const rLen = srcRing.length
+        const dstRing: Ring = new Array(rLen)
+        for (let i = 0; i < rLen; i++) {
+          const p = srcRing[i]!
+          dstRing[i] = {
+            x: Math.round(p.x * scaleExt - offX),
+            y: Math.round(p.y * scaleExt - offY),
+          }
+        }
+        tileRings[r] = dstRing
+      }
+      kept.push(new LocalFeature(feature, tileRings))
     }
 
     if (!kept.length)
