@@ -11,8 +11,6 @@
 // zoom level and latitude) so the result drops straight into the tile's
 // existing projection matrix.
 
-import { sampleElevationBilinear } from './elevation'
-
 export interface TerrainMeshOptions {
   /** Flat row-major elevation in metres, length `demSize * demSize`. */
   elevation: Float32Array
@@ -65,49 +63,66 @@ export function buildTerrainMesh(opts: TerrainMeshOptions): TerrainMesh {
   // Sample grid over [0, tileSize] inclusive on both axes.
   const step = tileSize / resolution
   const demStep = (demSize - 1) / resolution
+  const maxDem = demSize - 1
+  const zScale = exaggeration * upm
+  const elev = opts.elevation
 
-  // Pass 1: positions.
+  // Pass 1: positions with row-hoisted bilinear sampling (dv is constant per row).
+  let vi = 0
   for (let j = 0; j < verticesPerSide; j++) {
     const y = j * step
     const dv = j * demStep
+    const cv = dv < 0 ? 0 : dv > maxDem ? maxDem : dv
+    const y0 = Math.floor(cv)
+    const y1 = y0 < maxDem ? y0 + 1 : maxDem
+    const fy = cv - y0
+    const fy1 = 1 - fy
+    const row0 = y0 * demSize
+    const row1 = y1 * demSize
     for (let i = 0; i < verticesPerSide; i++) {
-      const x = i * step
       const du = i * demStep
-      const metres = sampleElevationBilinear(opts.elevation, demSize, du, dv)
-      const z = metres * exaggeration * upm
-      const vi = (j * verticesPerSide + i) * 6
-      positions[vi] = x
+      const cu = du < 0 ? 0 : du > maxDem ? maxDem : du
+      const x0 = Math.floor(cu)
+      const x1 = x0 < maxDem ? x0 + 1 : maxDem
+      const fx = cu - x0
+      const fx1 = 1 - fx
+      const a = elev[row0 + x0]! * fx1 + elev[row0 + x1]! * fx
+      const b = elev[row1 + x0]! * fx1 + elev[row1 + x1]! * fx
+      positions[vi] = i * step
       positions[vi + 1] = y
-      positions[vi + 2] = z
-      // Normals filled in pass 2.
-      positions[vi + 3] = 0
-      positions[vi + 4] = 0
-      positions[vi + 5] = 1
+      positions[vi + 2] = (a * fy1 + b * fy) * zScale
+      vi += 6
     }
   }
 
   // Pass 2: central-difference normals. Gradient in tile units; normal is
   // `normalize(-dz/dx, -dz/dy, 1)`.
+  const last = verticesPerSide - 1
+  const invStep = step !== 0 ? 1 / step : 1
+  const inv2Step = step !== 0 ? 0.5 / step : 1
+  const rowStride = verticesPerSide * 6
   for (let j = 0; j < verticesPerSide; j++) {
+    const jm = j > 0 ? j - 1 : 0
+    const jp = j < last ? j + 1 : last
+    const invDy = j > 0 && j < last ? inv2Step : invStep
+    const rowBase = j * rowStride
+    const rowUp = jm * rowStride + 2
+    const rowDown = jp * rowStride + 2
     for (let i = 0; i < verticesPerSide; i++) {
-      const im = Math.max(0, i - 1)
-      const ip = Math.min(verticesPerSide - 1, i + 1)
-      const jm = Math.max(0, j - 1)
-      const jp = Math.min(verticesPerSide - 1, j + 1)
-      const zL = positions[(j * verticesPerSide + im) * 6 + 2]!
-      const zR = positions[(j * verticesPerSide + ip) * 6 + 2]!
-      const zU = positions[(jm * verticesPerSide + i) * 6 + 2]!
-      const zD = positions[(jp * verticesPerSide + i) * 6 + 2]!
-      const dx = (ip - im) * step || 1
-      const dy = (jp - jm) * step || 1
-      const nx = -(zR - zL) / dx
-      const ny = -(zD - zU) / dy
-      const nz = 1
-      const len = Math.hypot(nx, ny, nz) || 1
-      const base = (j * verticesPerSide + i) * 6
-      positions[base + 3] = nx / len
-      positions[base + 4] = ny / len
-      positions[base + 5] = nz / len
+      const im = i > 0 ? i - 1 : 0
+      const ip = i < last ? i + 1 : last
+      const invDx = i > 0 && i < last ? inv2Step : invStep
+      const zL = positions[rowBase + im * 6 + 2]!
+      const zR = positions[rowBase + ip * 6 + 2]!
+      const zU = positions[rowUp + i * 6]!
+      const zD = positions[rowDown + i * 6]!
+      const nx = -(zR - zL) * invDx
+      const ny = -(zD - zU) * invDy
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1)
+      const base = rowBase + i * 6
+      positions[base + 3] = nx * invLen
+      positions[base + 4] = ny * invLen
+      positions[base + 5] = invLen
     }
   }
 

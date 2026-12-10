@@ -323,7 +323,7 @@ export class WebGLTileRenderer {
     const prog = this._fillExtrusion ?? (this._fillExtrusion = this._buildFillExtrusionProgram())
     const gl = this.ctx.gl
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     const proj = projectionMatrix ?? this._projection
     if (prog.u_matrix)
       gl.uniformMatrix4fv(prog.u_matrix, false, proj)
@@ -364,7 +364,7 @@ export class WebGLTileRenderer {
           // Outward horizontal normal: rotate edge vector -90°.
           let nx = c.y - a.y
           let ny = -(c.x - a.x)
-          const len = Math.hypot(nx, ny) || 1
+          const len = Math.sqrt(nx * nx + ny * ny) || 1
           nx /= len
           ny /= len
 
@@ -384,9 +384,7 @@ export class WebGLTileRenderer {
       return 0
 
     const data = new Float32Array(verts)
-    const buf = this.ctx.createBuffer(data)
-    this._buffers.push(buf)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    this._uploadScratchVbo(data)
 
     const stride = 6 * 4
     gl.enableVertexAttribArray(prog.a_position)
@@ -397,7 +395,6 @@ export class WebGLTileRenderer {
     const vertexCount = verts.length / 6
     gl.drawArrays(gl.TRIANGLES, 0, vertexCount)
 
-    this._disposeBuffer(buf)
     return vertexCount
   }
 
@@ -418,7 +415,7 @@ export class WebGLTileRenderer {
     const prog = this._sky ?? (this._sky = this._buildSkyProgram())
     const gl = this.ctx.gl
 
-    gl.useProgram(prog.program)
+    this._useProgram(prog.program)
     if (prog.u_sky_color)
       gl.uniform4f(prog.u_sky_color, skyColor[0], skyColor[1], skyColor[2], skyColor[3])
     if (prog.u_horizon_color)
@@ -631,27 +628,25 @@ function tessellateLine(linestrip: Float32Array): Float32Array {
 
   const out = new Float32Array(n * 10)
   let o = 0
+  let prevUx = 0
+  let prevUy = 0
 
   for (let i = 0; i < n; i++) {
     const x = linestrip[i * 2] as number
     const y = linestrip[i * 2 + 1] as number
 
-    // Tangent = weighted average of incoming + outgoing direction.
-    let tx = 0
-    let ty = 0
-    if (i > 0) {
-      const dx = x - (linestrip[(i - 1) * 2] as number)
-      const dy = y - (linestrip[(i - 1) * 2 + 1] as number)
-      const len = Math.sqrt(dx * dx + dy * dy) || 1
-      tx += dx / len
-      ty += dy / len
-    }
+    // Tangent = weighted average of incoming + outgoing unit direction.
+    // Reuses the previous segment's unit vector so each segment computes sqrt once.
+    let tx = prevUx
+    let ty = prevUy
     if (i < n - 1) {
       const dx = (linestrip[(i + 1) * 2] as number) - x
       const dy = (linestrip[(i + 1) * 2 + 1] as number) - y
       const len = Math.sqrt(dx * dx + dy * dy) || 1
-      tx += dx / len
-      ty += dy / len
+      prevUx = dx / len
+      prevUy = dy / len
+      tx += prevUx
+      ty += prevUy
     }
     const tlen = Math.sqrt(tx * tx + ty * ty) || 1
     tx /= tlen

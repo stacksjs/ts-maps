@@ -20,16 +20,42 @@ export function getElevationDecoder(encoding: DEMEncoding): (r: number, g: numbe
   return encoding === 'terrarium' ? decodeTerrariumRGB : decodeMapboxRGB
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+
 /**
  * Decode an entire RGBA pixel buffer into a flat `Float32Array` of elevation
  * samples in metres. The caller controls the encoding.
  */
 export function decodeElevationGrid(pixels: Uint8Array | Uint8ClampedArray, encoding: DEMEncoding = 'mapbox'): Float32Array {
-  const n = (pixels.length / 4) | 0
+  const n = pixels.length >>> 2
   const elev = new Float32Array(n)
-  const decode = getElevationDecoder(encoding)
-  for (let i = 0, p = 0; i < n; i++, p += 4)
-    elev[i] = decode(pixels[p]!, pixels[p + 1]!, pixels[p + 2]!)
+  if (IS_LITTLE_ENDIAN && (pixels.byteOffset & 3) === 0) {
+    // 1 aligned 32-bit RGBA word load per pixel instead of 3 byte loads.
+    const u32 = new Uint32Array(pixels.buffer, pixels.byteOffset, n)
+    if (encoding === 'terrarium') {
+      const inv256 = 1 / 256
+      for (let i = 0; i < n; i++) {
+        const w = u32[i]!
+        elev[i] = ((w & 0xFF) * 256 + ((w >>> 8) & 0xFF) + ((w >>> 16) & 0xFF) * inv256) - 32768
+      }
+    }
+    else {
+      for (let i = 0; i < n; i++) {
+        const w = u32[i]!
+        elev[i] = -10000 + (((w & 0xFF) << 16) | (w & 0xFF00) | ((w >>> 16) & 0xFF)) * 0.1
+      }
+    }
+    return elev
+  }
+  if (encoding === 'terrarium') {
+    const inv256 = 1 / 256
+    for (let i = 0, p = 0; i < n; i++, p += 4)
+      elev[i] = (pixels[p]! * 256 + pixels[p + 1]! + pixels[p + 2]! * inv256) - 32768
+  }
+  else {
+    for (let i = 0, p = 0; i < n; i++, p += 4)
+      elev[i] = -10000 + (pixels[p]! * 65536 + pixels[p + 1]! * 256 + pixels[p + 2]!) * 0.1
+  }
   return elev
 }
 
