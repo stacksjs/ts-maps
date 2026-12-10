@@ -28,7 +28,9 @@ export class GridLayer extends Layer {
   declare _tiles: Record<string, TileEntry>
   declare _level?: Level
   declare _tileZoom?: number
+  declare _lastTileZoom?: number
   declare _prewarmTileZoom?: number
+  declare _tiltZoomUpdateAt?: number
   declare _fadeFrame?: number
   declare _pruneTimeout?: ReturnType<typeof setTimeout>
   declare _noPrune?: boolean
@@ -205,8 +207,10 @@ export class GridLayer extends Layer {
         continue
 
       const raw = fadeDuration > 0 ? Math.min(1, (now - tile.loaded) / fadeDuration) : 1
-      // Ease-out quadratic dissolve: crisp initial reveal that blends gently.
-      const fade = raw < 1 ? raw * (2 - raw) : 1
+      // Cubic ease-out dissolve: reaches crisp opacity quickly then settles
+      // smoothly without lingering semi-transparent tile seams.
+      const inv = 1 - raw
+      const fade = raw < 1 ? 1 - inv * inv * inv : 1
       tile.el.style.opacity = String(fade)
       if (raw < 1) {
         nextFrame = true
@@ -253,7 +257,9 @@ export class GridLayer extends Layer {
       const zNum = Number(z)
       z = zNum as any
       if (this._levels[zNum].el.children.length || zNum === zoom) {
-        this._levels[zNum].el.style.zIndex = String(maxZoom - Math.abs(zoom - zNum))
+        // Finer levels always sit cleanly above coarser levels at the same
+        // zoom distance so tilted views and zoom-outs never tie in DOM order.
+        this._levels[zNum].el.style.zIndex = String(maxZoom * 2 - Math.abs(zoom - zNum) * 2 + (zNum > zoom ? 1 : 0))
         this._onUpdateLevel(zNum)
       }
       else {
@@ -286,8 +292,9 @@ export class GridLayer extends Layer {
     const maxZoom = this.options!.maxZoom ?? 30
     level = this._levels[z] = {} as Level
     level.el = DomUtil.create('div', 'tsmap-tile-container tsmap-zoom-animated', this._container)
-    // Finer levels over coarser ones, wherever the two meet.
-    level.el.style.zIndex = String(maxZoom - Math.abs((this._tileZoom ?? z) - z))
+    // Finer levels over coarser ones at equal distance from current tileZoom.
+    const refZ = this._tileZoom ?? z
+    level.el.style.zIndex = String(maxZoom * 2 - Math.abs(refZ - z) * 2 + (z > refZ ? 1 : 0))
     level.origin = map.project(map.unproject(map.getPixelOrigin()), z).round()
     level.zoom = z
     this._setZoomTransform(level, map.getCenter(), map.getZoom())
@@ -313,11 +320,22 @@ export class GridLayer extends Layer {
     for (const tile of Object.values(this._tiles))
     tile.retain = tile.current
 
+    const zoomingOut = this._lastTileZoom !== undefined && this._tileZoom !== undefined && this._tileZoom < this._lastTileZoom
     for (const tile of Object.values(this._tiles)) {
       if (tile.current && !tile.active) {
         const coords = tile.coords
-        if (!this._retainParent(coords.x, coords.y, coords.z, coords.z - 5))
-        this._retainChildren(coords.x, coords.y, coords.z, coords.z + 2)
+        if (zoomingOut) {
+          // When zooming out, keep crisp finer children (z + 1..2) covering
+          // the tile first instead of immediately dropping down to a blurry
+          // distant ancestor; fall back to parents only for uncovered parts.
+          if (!this._retainChildren(coords.x, coords.y, coords.z, coords.z + 2))
+            this._retainParent(coords.x, coords.y, coords.z, coords.z - 5)
+        }
+        else if (!this._retainParent(coords.x, coords.y, coords.z, coords.z - 1)) {
+          // Prefer immediate crisp children over blurry 2..5-level ancestors.
+          if (!this._retainChildren(coords.x, coords.y, coords.z, coords.z + 2))
+            this._retainParent(coords.x, coords.y, coords.z, coords.z - 5)
+        }
       }
     }
 
@@ -393,9 +411,10 @@ export class GridLayer extends Layer {
     return false
   }
 
-  _retainChildren(x: number, y: number, z: number, maxZoom: number): void {
+  _retainChildren(x: number, y: number, z: number, maxZoom: number): boolean {
     const defaultKey = this._tileCoordsToKey === GridLayer.prototype._tileCoordsToKey
     const nextZ = z + 1
+    let allCovered = true
     for (let i = 2 * x; i < 2 * x + 2; i++) {
       for (let j = 2 * y; j < 2 * y + 2; j++) {
         let key: string
@@ -415,10 +434,16 @@ export class GridLayer extends Layer {
         else if (tile?.loaded) {
           tile.retain = true
         }
-        if (nextZ < maxZoom)
-          this._retainChildren(i, j, nextZ, maxZoom)
+        if (nextZ < maxZoom) {
+          if (!this._retainChildren(i, j, nextZ, maxZoom))
+            allCovered = false
+        }
+        else {
+          allCovered = false
+        }
       }
     }
+    return allCovered
   }
 
   _resetView(e?: any): void {
@@ -469,6 +494,8 @@ export class GridLayer extends Layer {
     const tileZoomChanged = !holdingPrewarm && !flyStepSkip && this.options!.updateWhenZooming && (tileZoom !== this._tileZoom)
 
     if (!noUpdate || tileZoomChanged) {
+      if (tileZoom !== this._tileZoom)
+        this._lastTileZoom = this._tileZoom
       this._tileZoom = tileZoom
 
       this._updateLevels()
@@ -488,6 +515,26 @@ export class GridLayer extends Layer {
         this._pruneStaleZoomLevels()
 
       this._noPrune = !!noPrune
+      this._tiltZoomUpdateAt = Date.now()
+    }
+    else if (
+      noUpdate
+      && !isFlyTo
+      && !holdingPrewarm
+      && this._tileZoom !== undefined
+      && this._map._pitch > 0
+      && this.options!.updateWhenZooming
+    ) {
+      // On a tilted 3D view, continuous wheel/pinch zooming around the cursor
+      // exposes new foreground/horizon ground even within one integer tileZoom.
+      // Stream those tiles in throttled bursts so edges never sit blank.
+      const t = Date.now()
+      if (!this._tiltZoomUpdateAt || t - this._tiltZoomUpdateAt >= 120) {
+        this._tiltZoomUpdateAt = t
+        this._update(center)
+        if (this._abortLoading)
+          this._abortLoading()
+      }
     }
 
     this._setZoomTransforms(center, zoom)
@@ -736,6 +783,8 @@ export class GridLayer extends Layer {
     if (targetTileZoom === undefined || (!e.force && targetTileZoom === this._tileZoom))
       return
 
+    if (targetTileZoom !== this._tileZoom)
+      this._lastTileZoom = this._tileZoom
     this._tileZoom = targetTileZoom
     this._prewarmTileZoom = targetTileZoom
     this._updateLevels()

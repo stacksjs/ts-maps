@@ -200,6 +200,8 @@ export class ScrollWheelZoomHandler extends Handler {
     const anchor = this._anchor
     const anchorLatLng = this._anchorLatLng
     const data = settling ? { round: false } : { round: false, wheelZoom: true }
+    if (zoom < map.getZoom())
+      map._relaxPitchForGlobeZoom?.(zoom)
 
     if (!anchor || !anchorLatLng) {
       map._move(map.getCenter(), zoom, data)

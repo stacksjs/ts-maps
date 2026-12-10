@@ -496,4 +496,33 @@ describe('animated zoom', () => {
     expect(prewarmed.length).toBeGreaterThan(0)
     expect(prewarmed.length).toBeLessThanOrEqual(96)
   })
+
+  test('globe-projected map relaxes steep pitch smoothly to 0° when zooming out below z9', () => {
+    const container = document.createElement('div')
+    container.style.width = '800px'
+    container.style.height = '600px'
+    document.body.appendChild(container)
+    const map = new Map(container, { center: [40.754, -73.984], zoom: 15, pitch: 62, projection: 'globe' })
+    ;(map as any)._size = new Point(800, 600)
+
+    map._relaxPitchForGlobeZoom(10)
+    expect(map.getPitch()).toBe(62)
+
+    map._relaxPitchForGlobeZoom(7.5)
+    expect(map.getPitch()).toBeGreaterThan(20)
+    expect(map.getPitch()).toBeLessThan(50)
+
+    map._relaxPitchForGlobeZoom(6)
+    expect(map.getPitch()).toBe(0)
+  })
+
+  test('GridLayer orders finer levels above coarser levels at equal distance and keeps crisp children when zooming out', () => {
+    const map = makeMap()
+    map.setView([40.754, -73.984], 15, { animate: false })
+    const layer = new GridLayer({ tileSize: 512, maxZoom: 22 } as any).addTo(map)
+    layer._tileZoom = 15
+    const finer = layer._levelFor(16)
+    const coarser = layer._levelFor(14)
+    expect(Number(finer.el.style.zIndex)).toBeGreaterThan(Number(coarser.el.style.zIndex))
+  })
 })

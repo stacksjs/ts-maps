@@ -2916,6 +2916,8 @@ export class Map extends Evented {
       easing: options?.easing ?? easeSmooth,
       onFrame: ({ t }) => {
         const z = startZoom + (zoom - startZoom) * t
+        if (z < startZoom)
+          this._relaxPitchForGlobeZoom(z)
         this._move(frameCenter(z, t), z, { round: false, zoomAnim: true })
       },
       onEnd: (completed) => {
@@ -2923,11 +2925,31 @@ export class Map extends Evented {
           return
         this._zoomAnimTarget = undefined
         this._zoomAnimActive = false
-        if (completed)
+        if (completed) {
+          if (zoom < startZoom)
+            this._relaxPitchForGlobeZoom(zoom)
           this._move(center, zoom)
+        }
         this._moveEnd(true)
       },
     })
+  }
+
+  /**
+   * When zooming out on a globe-projected map from a tilted 3D city toward the
+   * globe hand-over (zoom 9 -> 6), smoothly level the camera to 0° so the flat
+   * map meets the sphere upright instead of cross-fading a skewed 60° trapezoid.
+   */
+  _relaxPitchForGlobeZoom(zoom: number): void {
+    if (!this._pitch || !this._isGlobeProjection() || zoom >= 9)
+      return
+    const t = Math.max(0, Math.min(1, (zoom - 6) / 3))
+    const maxPitch = (this.options.maxPitch ?? 85) * (t * t * (3 - 2 * t))
+    if (this._pitch > maxPitch) {
+      this._pitch = maxPitch < 0.05 ? 0 : maxPitch
+      this._applyCameraTransform()
+      this.fire('pitch', { pitch: this._pitch })
+    }
   }
 
   _animateZoom(center: LatLng, zoom: number, startAnim?: boolean, noUpdate?: boolean): void {

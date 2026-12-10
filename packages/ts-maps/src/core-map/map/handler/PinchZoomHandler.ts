@@ -41,8 +41,11 @@ export class PinchZoomHandler extends Handler {
 
   private _boundApplyFrame = (): void => {
     this._animRequest = undefined
-    if (this._center && this._zoom !== undefined)
+    if (this._center && this._zoom !== undefined) {
+      if (this._zoom < this._map.getZoom())
+        this._map._relaxPitchForGlobeZoom?.(this._zoom)
       this._map._move(this._center, this._zoom, { pinch: true, round: false })
+    }
   }
 
   addHooks(): void {
