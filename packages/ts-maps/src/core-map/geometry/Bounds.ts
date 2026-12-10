@@ -57,18 +57,20 @@ export class Bounds {
     }
 
     if (!this.min && !this.max) {
-      this.min = new Point(minX, minY)
-      this.max = new Point(maxX, maxY)
+      const minP = new Point(0, 0)
+      minP.x = minX
+      minP.y = minY
+      const maxP = new Point(0, 0)
+      maxP.x = maxX
+      maxP.y = maxY
+      this.min = minP
+      this.max = maxP
     }
     else {
-      if (minX < this.min.x)
-        this.min.x = minX
-      if (maxX > this.max.x)
-        this.max.x = maxX
-      if (minY < this.min.y)
-        this.min.y = minY
-      if (maxY > this.max.y)
-        this.max.y = maxY
+      this.min.x = Math.min(minX, this.min.x)
+      this.max.x = Math.max(maxX, this.max.x)
+      this.min.y = Math.min(minY, this.min.y)
+      this.max.y = Math.max(maxY, this.max.y)
     }
     return this
   }

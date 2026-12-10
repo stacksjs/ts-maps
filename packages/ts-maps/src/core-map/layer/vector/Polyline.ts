@@ -112,10 +112,13 @@ export class Polyline extends Path {
     if (!raw)
       return
     const w = this._clickTolerance()
-    this._pxBounds = new Bounds(
-      new Point(raw.min.x - w, raw.min.y - w),
-      new Point(raw.max.x + w, raw.max.y + w),
-    )
+    const min = new Point(0, 0)
+    min.x = raw.min.x - w
+    min.y = raw.min.y - w
+    const max = new Point(0, 0)
+    max.x = raw.max.x + w
+    max.y = raw.max.y + w
+    this._pxBounds = new Bounds(min, max)
   }
 
   _projectLatlngs(latlngs: any[], result: Point[][], projectedBounds: Bounds): void {

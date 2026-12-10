@@ -37,10 +37,13 @@ export class Polygon extends Polyline {
   _clipPoints(): void {
     const rawBounds = this._renderer._bounds
     const w = this.options!.weight
-    const bounds = new Bounds(
-      new Point(rawBounds.min.x - w, rawBounds.min.y - w),
-      new Point(rawBounds.max.x + w, rawBounds.max.y + w),
-    )
+    const min = new Point(0, 0)
+    min.x = rawBounds.min.x - w
+    min.y = rawBounds.min.y - w
+    const max = new Point(0, 0)
+    max.x = rawBounds.max.x + w
+    max.y = rawBounds.max.y + w
+    const bounds = new Bounds(min, max)
 
     this._parts = []
     if (!this._pxBounds || !this._pxBounds.intersects(bounds))
