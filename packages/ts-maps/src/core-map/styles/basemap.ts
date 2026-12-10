@@ -78,6 +78,7 @@ export interface BasemapFonts {
 
 export type SourceLayerKey
   = | 'water'
+    | 'waterway'
     | 'landcover'
     | 'landuse'
     | 'building'
@@ -90,6 +91,7 @@ export type SourceLayerKey
 
 const OPENMAPTILES: Record<SourceLayerKey, string> = {
   water: 'water',
+  waterway: 'waterway',
   landcover: 'landcover',
   landuse: 'landuse',
   building: 'building',
@@ -197,7 +199,15 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         type: 'fill',
         source: SOURCE_ID,
         'source-layer': layer.landuse,
-        paint: { 'fill-color': palette.land },
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'class'],
+            ['park', 'pitch', 'cemetery', 'recreation_ground', 'garden'],
+            palette.green,
+            palette.land,
+          ],
+        },
       },
       {
         id: 'water',
@@ -206,14 +216,54 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         'source-layer': layer.water,
         paint: { 'fill-color': palette.water },
       },
-      // Casing under fill, both drawn for every road class: this is what makes
-      // a junction read as two roads crossing rather than one blob.
+      {
+        id: 'waterway',
+        type: 'line',
+        source: SOURCE_ID,
+        'source-layer': layer.waterway,
+        minzoom: 9,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': palette.water,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 2, 18, 5],
+        },
+      },
+      {
+        id: 'road-path',
+        type: 'line',
+        source: SOURCE_ID,
+        'source-layer': layer.transportation,
+        minzoom: 14,
+        filter: ['in', ['get', 'class'], ['literal', ['path', 'track']]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': palette.path ?? palette.roadCasing,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.8],
+          'line-dasharray': [2, 2],
+        },
+      },
+      {
+        id: 'road-rail',
+        type: 'line',
+        source: SOURCE_ID,
+        'source-layer': layer.transportation,
+        minzoom: 12,
+        filter: ['==', ['get', 'class'], 'rail'],
+        paint: {
+          'line-color': palette.rail ?? palette.roadCasing,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.6],
+          'line-dasharray': [4, 3],
+        },
+      },
+      // Casing under fill, drawn for drivable road classes (excluding paths,
+      // rails, and ferries so parks and rail yards stay clean).
       {
         id: 'road-casing',
         type: 'line',
         source: SOURCE_ID,
         'source-layer': layer.transportation,
         minzoom: 6,
+        filter: ['!', ['in', ['get', 'class'], ['literal', ['path', 'track', 'rail', 'transit', 'ferry']]]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.roadCasing,
@@ -238,7 +288,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         source: SOURCE_ID,
         'source-layer': layer.transportation,
         minzoom: 11,
-        filter: ['!', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]]],
+        filter: ['!', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'path', 'track', 'rail', 'transit', 'ferry']]]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.roadMinor,
@@ -256,6 +306,19 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         paint: {
           'line-color': palette.roadMajor,
           'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1, 12, 3, 16, 10, 20, 32],
+        },
+      },
+      {
+        id: 'road-motorway',
+        type: 'line',
+        source: SOURCE_ID,
+        'source-layer': layer.transportation,
+        minzoom: 6,
+        filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': palette.motorway ?? palette.roadMajor,
+          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1.2, 12, 3.5, 16, 11, 20, 34],
         },
       },
       {

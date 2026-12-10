@@ -22,10 +22,16 @@ export interface Palette {
   water: string
   /** Motorways and trunk roads — the widest, brightest class. */
   roadMajor: string
+  /** Optional motorway/trunk accent colour (Apple Maps amber in light mode). */
+  motorway?: string
   /** Everything else drivable. */
   roadMinor: string
   /** Outline drawn under a road so it separates from its surroundings. */
   roadCasing: string
+  /** Pedestrian paths and hiking trails. */
+  path?: string
+  /** Rail tracks. */
+  rail?: string
   buildings: string
   /** Optional architectural footprint outline (used by 2D delivery/clean maps). */
   buildingOutline?: string
@@ -60,8 +66,11 @@ export const DARK: Palette = {
   sand: '#26241d',
   water: '#0e1926',
   roadMajor: '#3a3f4b',
+  motorway: '#474f61',
   roadMinor: '#282c35',
   roadCasing: '#0f1116',
+  path: '#2e3440',
+  rail: '#343b49',
   buildings: '#1d212a',
   boundary: '#2f3540',
   label: '#c8ccd4',
@@ -86,8 +95,11 @@ export const LIGHT: Palette = {
   sand: '#f0e7d0',
   water: '#a9d3f5',
   roadMajor: '#ffffff',
+  motorway: '#f7d88b',
   roadMinor: '#ffffff',
   roadCasing: '#dedad1',
+  path: '#d2cdc2',
+  rail: '#c2bdb2',
   buildings: '#e9e5dc',
   boundary: '#c9c3b8',
   label: '#1d1d1f',
@@ -112,8 +124,11 @@ export const DELIVERY_LIGHT: Palette = {
   sand: '#ece8dc',
   water: '#cfe2f3',
   roadMajor: '#ffffff',
+  motorway: '#ffffff',
   roadMinor: '#ffffff',
   roadCasing: '#d9dce3',
+  path: '#d4d8e0',
+  rail: '#c5cad4',
   buildings: '#e2e5ec',
   buildingOutline: '#d0d5df',
   boundary: '#cfd3dc',
@@ -138,8 +153,11 @@ export const DELIVERY_DARK: Palette = {
   sand: '#25231e',
   water: '#0f1b2b',
   roadMajor: '#343b49',
+  motorway: '#3c4556',
   roadMinor: '#262b36',
   roadCasing: '#0c0e13',
+  path: '#2b313e',
+  rail: '#333b4a',
   buildings: '#1f242f',
   buildingOutline: '#2b3241',
   boundary: '#2e3542',
