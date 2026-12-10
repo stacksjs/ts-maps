@@ -121,4 +121,31 @@ describe('MapTypeControl', () => {
     map.getContainer().dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(picker.isOpen).toBe(false)
   })
+
+  test('arrow keys move focus between map-type choices and AttributionControl deduplicates padded text', () => {
+    const map = makeMap()
+    const picker = control.mapType({ types }).addTo(map)
+    picker.open()
+    const card = map.getContainer().querySelector<HTMLElement>('.tsmap-maptype-card')!
+    const items = Array.from(card.querySelectorAll<HTMLElement>('[data-type]'))
+    expect(items.length).toBeGreaterThan(1)
+
+    const focused: string[] = []
+    for (const item of items) {
+      item.focus = () => {
+        focused.push(item.dataset.type ?? '')
+      }
+    }
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    expect(focused[0]).toBe(items[1]!.dataset.type!)
+
+    const attr = (map as any).attributionControl
+    attr.addAttribution('  © Test Data  ')
+    attr.addAttribution('© Test Data')
+    expect((attr._container.innerHTML.match(/© Test Data/g) ?? []).length).toBe(1)
+    attr.removeAttribution('© Test Data ')
+    expect(attr._container.innerHTML).toContain('© Test Data')
+    attr.removeAttribution('© Test Data')
+    expect(attr._container.innerHTML).not.toContain('© Test Data')
+  })
 })

@@ -384,4 +384,15 @@ describe('for the framework bindings', () => {
     map.getContainer().dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(search._view).toBe('idle')
   })
+
+  test('pressing "/" on the map opens search and focuses the input', () => {
+    const map = makeMap()
+    const search: any = control.search({ provider: null, offline: null, recents: false, saved: null }).addTo(map)
+    expect(search._view).toBe('idle')
+
+    const e = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    map.getContainer().dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(true)
+    expect(search._view).toBe('home')
+  })
 })

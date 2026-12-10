@@ -113,20 +113,22 @@ export class AttributionControl extends Control {
   }
 
   addAttribution(text: string): this {
-    if (!text)
-    return this
-    if (!this._attributions[text])
-    this._attributions[text] = 0
-    this._attributions[text]++
+    const normalized = text?.trim()
+    if (!normalized)
+      return this
+    if (!this._attributions[normalized])
+      this._attributions[normalized] = 0
+    this._attributions[normalized]++
     this._update()
     return this
   }
 
   removeAttribution(text: string): this {
-    if (!text)
-    return this
-    if (this._attributions[text]) {
-      this._attributions[text]--
+    const normalized = text?.trim()
+    if (!normalized)
+      return this
+    if (this._attributions[normalized]) {
+      this._attributions[normalized]--
       this._update()
     }
     return this

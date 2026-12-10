@@ -218,6 +218,7 @@ export class SearchControl extends Control {
   declare _listeners?: Set<(type: SearchEvent, event: any) => void>
   declare _synced?: string
   declare _onOutsidePointer?: (e: Event) => void
+  declare _onMapKeyDown?: (e: KeyboardEvent) => void
 
   initialize(options: SearchControlOptions = {}): void {
     const given = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined))
@@ -290,6 +291,20 @@ export class SearchControl extends Control {
       }
     }
     map.getContainer?.()?.addEventListener('pointerdown', this._onOutsidePointer)
+    this._onMapKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey)
+        return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable)
+        return
+      e.preventDefault()
+      e.stopPropagation()
+      this._input?.focus()
+      if (this._view === 'idle')
+        this._show(this._input?.value ? 'suggest' : 'home')
+    }
+    map.getContainer?.()?.addEventListener('keydown', this._onMapKeyDown)
     this._container = container
     // Laid out once it is in the page.
     setTimeout(() => this._fit(), 0)
@@ -300,6 +315,10 @@ export class SearchControl extends Control {
     if (this._onOutsidePointer) {
       map.getContainer?.()?.removeEventListener('pointerdown', this._onOutsidePointer)
       this._onOutsidePointer = undefined
+    }
+    if (this._onMapKeyDown) {
+      map.getContainer?.()?.removeEventListener('keydown', this._onMapKeyDown)
+      this._onMapKeyDown = undefined
     }
     dropProviderCredit(map, this._credit)
     this._credit = undefined

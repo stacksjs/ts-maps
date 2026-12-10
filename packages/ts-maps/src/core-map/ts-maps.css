@@ -21,6 +21,7 @@
   /* Prevent focus/scroll-into-view from ever scrolling an overflow-hidden map frame. */
   overflow: clip;
   contain: layout style;
+  transition: background-color 220ms ease;
 }
 
 .tsmap-tile,
@@ -248,6 +249,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tsmap-container,
   .tsmap-fade-anim .tsmap-popup,
   .tsmap-fade-anim .tsmap-popup .tsmap-popup-content-wrapper,
   .tsmap-zoom-anim .tsmap-zoom-animated,
@@ -457,7 +459,6 @@ path.tsmap-interactive:focus:not(:focus-visible) {
     text-decoration: none;
     background-position: 50% 50%;
     background-repeat: no-repeat;
-    display: block;
     color: var(--tsmap-fg);
     transition: background-color 120ms ease, color 120ms ease;
 
@@ -704,18 +705,20 @@ path.tsmap-interactive:focus:not(:focus-visible) {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgb(0 0 0 / 50%);
+  background: rgb(0 0 0 / 48%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   color: #fff;
   font: 600 17px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
   text-align: center;
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.3s ease;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 
   &.tsmap-visible {
     opacity: 1;
-    transition-duration: 0.15s;
+    transition-duration: 140ms;
   }
 }
 

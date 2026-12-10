@@ -191,6 +191,24 @@ export class MapTypeControl extends Control {
       if (e.key === 'Escape') {
         this.close()
         this._button?.focus()
+        return
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = Array.from(card.querySelectorAll<HTMLElement>('[data-type]'))
+        if (items.length === 0)
+          return
+        const idx = items.indexOf(document.activeElement as HTMLElement)
+        let next = 0
+        if (e.key === 'Home')
+          next = 0
+        else if (e.key === 'End')
+          next = items.length - 1
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowDown')
+          next = idx < 0 ? 0 : (idx + 1) % items.length
+        else
+          next = idx < 0 ? items.length - 1 : (idx - 1 + items.length) % items.length
+        e.preventDefault()
+        items[next]?.focus?.()
       }
     })
     this._card = card
