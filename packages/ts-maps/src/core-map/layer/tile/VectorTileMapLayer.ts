@@ -2703,6 +2703,7 @@ export class VectorTileMapLayer extends GridLayer {
       // so we batch constant-paint opaque lines and avoid re-parsing CSS colors
       // and re-evaluating zoom-only expressions on every single polygon feature.
       let lineBatching = false
+      let lineHoisted = false
       let fillHoisted = false
       let hoistedFillOutline: string | undefined
       let hoistedLineColor: string | undefined
@@ -2728,18 +2729,25 @@ export class VectorTileMapLayer extends GridLayer {
             hoistedLineColor = (resolvePaintExpression(paint?.['line-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
             hoistedLineWidth = (resolvePaintExpression(paint?.['line-width'], mapZoom, undefined, undefined) as number | undefined) ?? 1
             hoistedLineOpacity = resolvePaintExpression(paint?.['line-opacity'], mapZoom, undefined, undefined) as number | undefined
+            if (hoistedLineWidth <= 0 || (hoistedLineOpacity !== undefined && hoistedLineOpacity <= 0)) {
+              ctx.restore()
+              continue
+            }
             hoistedLineCap = (resolveLayoutExpression(layout?.['line-cap'], mapZoom, undefined, undefined) as CanvasLineCap | undefined) ?? paint?.['line-cap']
             hoistedLineJoin = (resolveLayoutExpression(layout?.['line-join'], mapZoom, undefined, undefined) as CanvasLineJoin | undefined) ?? paint?.['line-join']
+            ctx.strokeStyle = hoistedLineColor
+            ctx.lineWidth = hoistedLineWidth
+            ctx.globalAlpha = hoistedLineOpacity ?? 1
+            if (hoistedLineCap)
+              ctx.lineCap = hoistedLineCap
+            if (hoistedLineJoin)
+              ctx.lineJoin = hoistedLineJoin
             if (hoistedLineOpacity === undefined || hoistedLineOpacity === 1) {
               lineBatching = true
-              ctx.strokeStyle = hoistedLineColor
-              ctx.lineWidth = hoistedLineWidth
-              ctx.globalAlpha = 1
-              if (hoistedLineCap)
-                ctx.lineCap = hoistedLineCap
-              if (hoistedLineJoin)
-                ctx.lineJoin = hoistedLineJoin
               ctx.beginPath()
+            }
+            else {
+              lineHoisted = true
             }
           }
         }
@@ -2750,8 +2758,12 @@ export class VectorTileMapLayer extends GridLayer {
             && isFeatureIndependent(fillPaint?.['fill-opacity'])
             && isFeatureIndependent(fillPaint?.['fill-outline-color'])
           ) {
-            const fillColor = (resolvePaintExpression(fillPaint?.['fill-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
             const fillOpacity = resolvePaintExpression(fillPaint?.['fill-opacity'], mapZoom, undefined, undefined) as number | undefined
+            if (fillOpacity !== undefined && fillOpacity <= 0) {
+              ctx.restore()
+              continue
+            }
+            const fillColor = (resolvePaintExpression(fillPaint?.['fill-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
             hoistedFillOutline = resolvePaintExpression(fillPaint?.['fill-outline-color'], mapZoom, undefined, undefined) as string | undefined
             ctx.fillStyle = fillColor
             ctx.globalAlpha = fillOpacity ?? 1
@@ -2786,6 +2798,21 @@ export class VectorTileMapLayer extends GridLayer {
               ctx.lineTo(ring[k].x * scale, ring[k].y * scale)
             batchedLineCount++
           }
+          continue
+        }
+
+        if (lineHoisted && ctx) {
+          if (rings.length === 0)
+            continue
+          ctx.beginPath()
+          for (const ring of rings) {
+            if (ring.length === 0)
+              continue
+            ctx.moveTo(ring[0].x * scale, ring[0].y * scale)
+            for (let k = 1; k < ring.length; k++)
+              ctx.lineTo(ring[k].x * scale, ring[k].y * scale)
+          }
+          ctx.stroke()
           continue
         }
 
@@ -3036,8 +3063,10 @@ function drawFill(
   if (rings.length === 0)
     return
 
-  const fillColor = (resolvePaintExpression(paint?.['fill-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const fillOpacity = resolvePaintExpression(paint?.['fill-opacity'], zoom, feature, featureState) as number | undefined
+  if (fillOpacity !== undefined && fillOpacity <= 0)
+    return
+  const fillColor = (resolvePaintExpression(paint?.['fill-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const outline = resolvePaintExpression(paint?.['fill-outline-color'], zoom, feature, featureState) as string | undefined
 
   ctx.beginPath()
@@ -3119,9 +3148,11 @@ function drawLine(
   if (rings.length === 0)
     return
 
-  const color = (resolvePaintExpression(paint?.['line-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const width = (resolvePaintExpression(paint?.['line-width'], zoom, feature, featureState) as number | undefined) ?? 1
   const opacity = resolvePaintExpression(paint?.['line-opacity'], zoom, feature, featureState) as number | undefined
+  if (width <= 0 || (opacity !== undefined && opacity <= 0))
+    return
+  const color = (resolvePaintExpression(paint?.['line-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const cap = (resolveLayoutExpression(layout?.['line-cap'], zoom, feature, featureState) as CanvasLineCap | undefined) ?? paint?.['line-cap']
   const join = (resolveLayoutExpression(layout?.['line-join'], zoom, feature, featureState) as CanvasLineJoin | undefined) ?? paint?.['line-join']
 
@@ -3162,9 +3193,11 @@ function drawCircle(
   if (rings.length === 0)
     return
 
-  const color = (resolvePaintExpression(paint?.['circle-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const radius = (resolvePaintExpression(paint?.['circle-radius'], zoom, feature, featureState) as number | undefined) ?? 4
   const opacity = resolvePaintExpression(paint?.['circle-opacity'], zoom, feature, featureState) as number | undefined
+  if (radius <= 0 || (opacity !== undefined && opacity <= 0))
+    return
+  const color = (resolvePaintExpression(paint?.['circle-color'], zoom, feature, featureState) as string | undefined) ?? '#000'
   const strokeColor = resolvePaintExpression(paint?.['circle-stroke-color'], zoom, feature, featureState) as string | undefined
   const strokeWidth = resolvePaintExpression(paint?.['circle-stroke-width'], zoom, feature, featureState) as number | undefined
 

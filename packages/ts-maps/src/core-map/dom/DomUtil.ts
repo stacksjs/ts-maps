@@ -39,7 +39,9 @@ export function setTransform(el: HTMLElement, offset?: Point | null, scale?: num
   const rotationPart = rotation ? ` rotate(${rotation}deg)` : ''
   const pitchPart = pitch ? ` rotateX(${pitch}deg)` : ''
   const scalePart = scale ? ` scale(${scale})` : ''
-  el.style.transform = `translate3d(${pos.x}px,${pos.y}px,0)${pitchPart}${rotationPart}${scalePart}`
+  const next = `translate3d(${pos.x}px,${pos.y}px,0)${pitchPart}${rotationPart}${scalePart}`
+  if (el.style.transform !== next)
+    el.style.transform = next
 }
 
 const positions = new WeakMap < Element, Point > ()
@@ -68,7 +70,9 @@ export function setPosition(el: HTMLElement, point: Point, rotation?: number, pi
   positions.set(el, point)
   const camera = cameras.get(el)
   if (camera !== undefined) {
-    el.style.transform = `translate3d(${point.x}px,${point.y}px,0)${camera ? ` ${camera}` : ''}`
+    const next = `translate3d(${point.x}px,${point.y}px,0)${camera ? ` ${camera}` : ''}`
+    if (el.style.transform !== next)
+      el.style.transform = next
     return
   }
   if (rotation !== undefined)
@@ -153,9 +157,11 @@ export interface ScaleInfo {
 
 export function getScale(element: HTMLElement): ScaleInfo {
   const rect = element.getBoundingClientRect()
+  const ow = element.offsetWidth
+  const oh = element.offsetHeight
   return {
-    x: rect.width / element.offsetWidth || 1,
-    y: rect.height / element.offsetHeight || 1,
+    x: ow > 0 ? (rect.width / ow || 1) : 1,
+    y: oh > 0 ? (rect.height / oh || 1) : 1,
     boundingClientRect: rect,
   }
 }
