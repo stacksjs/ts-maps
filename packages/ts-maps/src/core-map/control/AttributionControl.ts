@@ -35,6 +35,26 @@ function escapeHtml(text: string): string {
  * so remote TileJSON or geocoder attribution strings cannot inject scripts or
  * event handlers.
  */
+/** The visible text of an attribution: tags dropped, the common entities read. */
+function attributionText(raw: string): string {
+  return raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&copy;|&#169;|&#xa9;/gi, '©')
+    .replace(/&amp;/gi, '&')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Whether one of `attribs` already names what `prefix` says, as a whole word. */
+function creditedBy(prefix: string, attribs: string[]): boolean {
+  const name = attributionText(prefix)
+  if (!name)
+    return false
+  const word = new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u')
+  return attribs.some(attrib => word.test(attributionText(attrib)))
+}
+
 function sanitizeAttribution(raw: string): string {
   if (!raw.includes('<'))
     return escapeHtml(raw)
@@ -139,8 +159,11 @@ export class AttributionControl extends Control {
     return
     const attribs = Object.keys(this._attributions).filter(i => this._attributions[i])
     const prefixAndAttribs: string[] = []
-    if (this.options!.prefix)
-    prefixAndAttribs.push(this.options!.prefix)
+    const prefix = this.options!.prefix
+    // The prefix credits the library; when a source already credits the same
+    // name (the MapsHQ basemap's "© MapsHQ"), it would only say it twice.
+    if (prefix && !creditedBy(prefix, attribs))
+    prefixAndAttribs.push(prefix)
     if (attribs.length)
       prefixAndAttribs.push(attribs.map(sanitizeAttribution).join(', '))
     this._container!.innerHTML = prefixAndAttribs.join(' <span aria-hidden="true">|</span> ')

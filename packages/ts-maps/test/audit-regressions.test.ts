@@ -58,6 +58,22 @@ describe('audit regressions — security & sanitization', () => {
     expect(el.innerHTML).not.toContain('javascript:')
   })
 
+  test('AttributionControl leaves out its prefix when a source already credits the same name', () => {
+    const ctrl = new AttributionControl()
+    const fakeMap = { _layers: {}, on() {}, off() {} }
+    ;(ctrl as any)._map = fakeMap
+    const el = ctrl.onAdd(fakeMap)
+    ctrl.addAttribution('&copy; OpenStreetMap contributors')
+    expect(el.textContent).toBe('MapsHQ | © OpenStreetMap contributors')
+    ctrl.addAttribution('© MapsHQ © OpenMapTiles')
+    expect(el.textContent).not.toContain('MapsHQ |')
+    expect(el.textContent!.match(/MapsHQ/g)).toHaveLength(1)
+    // A name inside a longer word is not a credit.
+    ctrl.removeAttribution('© MapsHQ © OpenMapTiles')
+    ctrl.addAttribution('© MapsHQLabs')
+    expect(el.textContent!.startsWith('MapsHQ |')).toBe(true)
+  })
+
   test('tile-worker rejects %2e%2e traversal and never caches keyed TileJSON', async () => {
     const worker = createTileWorker({
       tileStore: { origin: 'https://tiles.example.com', prefix: '_tiles/' },
