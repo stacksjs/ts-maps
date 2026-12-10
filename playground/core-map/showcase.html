@@ -13,6 +13,15 @@
         --glass: rgba(255, 255, 255, 0.78);
         --glass-border: rgba(15, 23, 42, 0.08);
         --code-bg: rgba(15, 23, 42, 0.06);
+        --code-border: rgba(15, 23, 42, 0.08);
+        --tok-keyword: #7c3aed;
+        --tok-type: #b45309;
+        --tok-fn: #2563eb;
+        --tok-prop: #0369a1;
+        --tok-string: #059669;
+        --tok-number: #c2410c;
+        --tok-punct: #64748b;
+        --tok-comment: #64748b;
         --accent: #3b82f6;
         --accent-2: #8b5cf6;
         --shadow: 0 10px 40px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -25,7 +34,16 @@
         --ink-soft: #94a3b8;
         --glass: rgba(15, 20, 36, 0.72);
         --glass-border: rgba(148, 163, 184, 0.16);
-        --code-bg: rgba(148, 163, 184, 0.12);
+        --code-bg: rgba(15, 23, 42, 0.55);
+        --code-border: rgba(148, 163, 184, 0.14);
+        --tok-keyword: #c084fc;
+        --tok-type: #fbbf24;
+        --tok-fn: #60a5fa;
+        --tok-prop: #7dd3fc;
+        --tok-string: #34d399;
+        --tok-number: #fb923c;
+        --tok-punct: #64748b;
+        --tok-comment: #64748b;
         --shadow: 0 10px 40px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
       }
 
@@ -96,15 +114,50 @@
       }
 
       #scene-card pre {
+        position: relative;
         margin: 0;
-        padding: 9px 11px;
-        border-radius: 9px;
+        padding: 10px 36px 10px 12px;
+        border-radius: 10px;
         background: var(--code-bg);
-        font: 12px/1.5 var(--mono);
+        border: 1px solid var(--code-border);
+        font: 12px/1.55 var(--mono);
         white-space: pre-wrap;
         word-break: break-word;
         color: var(--ink);
+        pointer-events: auto;
+        user-select: text;
       }
+
+      #scene-card pre .tok-keyword { color: var(--tok-keyword); font-weight: 500; }
+      #scene-card pre .tok-type { color: var(--tok-type); }
+      #scene-card pre .tok-fn { color: var(--tok-fn); }
+      #scene-card pre .tok-prop { color: var(--tok-prop); }
+      #scene-card pre .tok-string { color: var(--tok-string); }
+      #scene-card pre .tok-number { color: var(--tok-number); }
+      #scene-card pre .tok-punct { color: var(--tok-punct); }
+      #scene-card pre .tok-comment { color: var(--tok-comment); font-style: italic; }
+
+      #scene-card .copy-code {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ink-soft);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        opacity: 0.7;
+        transition: opacity 0.15s, background 0.15s, color 0.15s;
+      }
+
+      #scene-card .copy-code:hover { opacity: 1; background: var(--glass-border); color: var(--ink); }
+      #scene-card .copy-code.copied { opacity: 1; color: var(--tok-string); }
+      #scene-card .copy-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
       /* The scene switcher, bottom centre. */
       #tour-bar {

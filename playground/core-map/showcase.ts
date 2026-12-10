@@ -219,6 +219,119 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+const JS_KEYWORDS = new Set([
+  'new', 'const', 'let', 'var', 'import', 'from', 'export', 'return',
+  'await', 'async', 'function', 'if', 'else', 'true', 'false', 'null', 'undefined',
+])
+
+/**
+ * Lightweight zero-dependency O(n) TypeScript/JavaScript syntax highlighter for
+ * the showcase code snippets. Escapes every token before wrapping in spans.
+ */
+function highlightCode(source: string): string {
+  const len = source.length
+  let i = 0
+  let out = ''
+  const wrap = (cls: string, text: string): string => `<span class="${cls}">${escapeHtml(text)}</span>`
+  const isDigit = (c: number): boolean => c >= 48 && c <= 57
+  const isIdentStart = (c: number): boolean =>
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36
+  const isIdent = (c: number): boolean => isIdentStart(c) || isDigit(c)
+
+  while (i < len) {
+    const ch = source[i]!
+    const code = source.charCodeAt(i)
+
+    // Line comment
+    if (ch === '/' && source[i + 1] === '/') {
+      const start = i
+      while (i < len && source[i] !== '\n') i++
+      out += wrap('tok-comment', source.slice(start, i))
+      continue
+    }
+
+    // Block comment
+    if (ch === '/' && source[i + 1] === '*') {
+      const start = i
+      i += 2
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i++
+      i = Math.min(len, i + 2)
+      out += wrap('tok-comment', source.slice(start, i))
+      continue
+    }
+
+    // Single, double, or template string
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      const quote = ch
+      const start = i++
+      while (i < len) {
+        if (source[i] === '\\') {
+          i += 2
+          continue
+        }
+        if (source[i] === quote) {
+          i++
+          break
+        }
+        i++
+      }
+      out += wrap('tok-string', source.slice(start, i))
+      continue
+    }
+
+    // Number (including negative numbers)
+    if (isDigit(code) || (ch === '-' && i + 1 < len && isDigit(source.charCodeAt(i + 1)))) {
+      const start = i++
+      while (i < len && isDigit(source.charCodeAt(i))) i++
+      if (source[i] === '.' && i + 1 < len && isDigit(source.charCodeAt(i + 1))) {
+        i++
+        while (i < len && isDigit(source.charCodeAt(i))) i++
+      }
+      out += wrap('tok-number', source.slice(start, i))
+      continue
+    }
+
+    // Identifier, keyword, property key, constructor, or function/method call
+    if (isIdentStart(code)) {
+      const start = i++
+      while (i < len && isIdent(source.charCodeAt(i))) i++
+      const tok = source.slice(start, i)
+      let cls = ''
+      if (JS_KEYWORDS.has(tok)) {
+        cls = 'tok-keyword'
+      }
+      else {
+        let j = i
+        while (j < len && (source[j] === ' ' || source[j] === '\t')) j++
+        const next = source[j]
+        if (next === '(')
+          cls = code >= 65 && code <= 90 ? 'tok-type' : 'tok-fn'
+        else if (next === ':')
+          cls = 'tok-prop'
+        else if (code >= 65 && code <= 90)
+          cls = 'tok-type'
+      }
+      out += cls ? wrap(cls, tok) : escapeHtml(tok)
+      continue
+    }
+
+    // Punctuation
+    if ('{}()[].:,;'.includes(ch)) {
+      out += wrap('tok-punct', ch)
+      i++
+      continue
+    }
+
+    out += escapeHtml(ch)
+    i++
+  }
+
+  return out
+}
+
+const COPY_ICON = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg>`
+const CHECK_ICON = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`
+
 function renderCard(scene: Scene): void {
   card.classList.remove('show')
   // Restart the fade-in on every scene.
@@ -227,7 +340,19 @@ function renderCard(scene: Scene): void {
     <div class="eyebrow">${escapeHtml(scene.label)}</div>
     <h2>${escapeHtml(scene.title)}</h2>
     <p>${escapeHtml(scene.body)}</p>
-    <pre><code>${escapeHtml(scene.code)}</code></pre>`
+    <pre><code>${highlightCode(scene.code)}</code><button class="copy-code" type="button" aria-label="Copy code" title="Copy code">${COPY_ICON}</button></pre>`
+  const copyBtn = card.querySelector<HTMLButtonElement>('.copy-code')
+  copyBtn?.addEventListener('click', () => {
+    navigator.clipboard?.writeText(scene.code).catch(() => {})
+    copyBtn.classList.add('copied')
+    copyBtn.innerHTML = CHECK_ICON
+    copyBtn.title = 'Copied'
+    setTimeout(() => {
+      copyBtn.classList.remove('copied')
+      copyBtn.innerHTML = COPY_ICON
+      copyBtn.title = 'Copy code'
+    }, 1400)
+  })
   card.classList.add('show')
   for (const button of tabs.querySelectorAll<HTMLButtonElement>('button'))
     button.classList.toggle('active', Number(button.dataset.index) === index)
