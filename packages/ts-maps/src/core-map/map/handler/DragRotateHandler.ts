@@ -90,8 +90,10 @@ export class DragRotateHandler extends Handler {
     this._moved = false
     this._swallowContextMenuUntil = 0
 
-    // A marker (or anything else draggable) under the pointer has the drag.
-    if (!this.claims(e) || Draggable._dragging || PointerEvents.getPointers().length > 1)
+    // A marker (or anything else draggable) or a map control under the pointer owns the event.
+    if (e.defaultPrevented || !this.claims(e) || Draggable._dragging || PointerEvents.getPointers().length > 1)
+      return
+    if ((e.target as HTMLElement | null)?.closest?.('.tsmap-control'))
       return
 
     const map = this._map
@@ -122,6 +124,22 @@ export class DragRotateHandler extends Handler {
 
     DomEvent.on(map._container, 'pointermove', this._onPointerMove, this)
     DomEvent.on(map._container, 'pointerup pointercancel', this._onPointerUp, this)
+    if (typeof document !== 'undefined')
+      DomEvent.on(document as any, 'keydown', this._onKeyDown, this)
+  }
+
+  _onKeyDown(e: KeyboardEvent): void {
+    if (!this._active || e.key !== 'Escape')
+      return
+    e.preventDefault()
+    const map = this._map
+    const moved = this._moved
+    this._finish(false)
+    if (moved) {
+      map.setBearing(this._startBearing)
+      if (map.options.pitchWithRotate !== false)
+        map.setPitch(this._startPitch)
+    }
   }
 
   _onPointerMove(e: PointerEvent): void {
@@ -190,6 +208,8 @@ export class DragRotateHandler extends Handler {
     const map = this._map
     DomEvent.off(map._container, 'pointermove', this._onPointerMove, this)
     DomEvent.off(map._container, 'pointerup pointercancel', this._onPointerUp, this)
+    if (typeof document !== 'undefined')
+      DomEvent.off(document as any, 'keydown', this._onKeyDown, this)
     map._container.classList.remove('tsmap-rotating')
     this._active = false
     const samples = this._bearingSamples.slice()

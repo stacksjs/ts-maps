@@ -56,7 +56,9 @@ export class DoubleClickZoomHandler extends Handler {
     // Count from where an in-flight zoom is heading so rapid double-clicks compound cleanly.
     const oldZoom = map._zoomAnimTarget ?? map.getZoom()
     const delta = map.options.zoomDelta
-    const zoom = e.originalEvent.shiftKey ? oldZoom - delta : oldZoom + delta
+    const zoom = map._limitZoom(e.originalEvent.shiftKey ? oldZoom - delta : oldZoom + delta)
+    if (Math.abs(zoom - oldZoom) < 1e-6)
+      return
     if (map.options.doubleClickZoom === 'center')
       map.setZoom(zoom)
     else
@@ -159,6 +161,8 @@ export class DoubleClickZoomHandler extends Handler {
       e.preventDefault()
 
     const zoom = map._limitZoom((this._dragStartZoom ?? map.getZoom()) + dy / TAP_DRAG_PX_PER_ZOOM)
+    if (Math.abs(zoom - map.getZoom()) < 1e-6)
+      return
     if (map.options.doubleClickZoom === 'center' || !this._dragAnchor || !this._dragAnchorLatLng) {
       map._move(map.getCenter(), zoom, { pinch: true, round: false })
     }

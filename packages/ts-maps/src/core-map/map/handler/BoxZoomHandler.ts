@@ -135,9 +135,12 @@ export class BoxZoomHandler extends Handler {
   }
 
   _onPointerCancel(): void {
+    const wasMoved = this._moved
     this._finish()
     this._clearDeferredResetState()
     this._resetState()
+    if (wasMoved)
+      this._map.fire('boxzoomcancel')
   }
 
   _onPointerUp(e: PointerEvent): void {
@@ -150,23 +153,33 @@ export class BoxZoomHandler extends Handler {
     this._clearDeferredResetState()
     this._resetStateTimeout = setTimeout(this._resetState.bind(this), 0)
 
-    const size = new Bounds(this._point, this._startPoint).getSize()
+    const pxBounds = new Bounds(this._point, this._startPoint)
+    const size = pxBounds.getSize()
     if (size.x < MIN_BOX_SIZE && size.y < MIN_BOX_SIZE)
       return
 
+    // Project all four marquee corners so rotated or tilted maps fit the full
+    // screen rectangle rather than only two opposite corners.
     const bounds = new LatLngBounds(
-      this._map.containerPointToLatLng(this._startPoint),
-      this._map.containerPointToLatLng(this._point),
+      this._map.containerPointToLatLng(pxBounds.min),
+      this._map.containerPointToLatLng(pxBounds.max),
     )
+    if (this._map.getBearing?.() || this._map.getPitch?.()) {
+      bounds.extend(this._map.containerPointToLatLng([pxBounds.max.x, pxBounds.min.y]))
+      bounds.extend(this._map.containerPointToLatLng([pxBounds.min.x, pxBounds.max.y]))
+    }
 
     this._map.fitBounds(bounds).fire('boxzoomend', { boxZoomBounds: bounds })
   }
 
   _onKeyDown(e: KeyboardEvent): void {
     if (e.code === 'Escape') {
+      const wasMoved = this._moved
       this._finish()
       this._clearDeferredResetState()
       this._resetState()
+      if (wasMoved)
+        this._map.fire('boxzoomcancel')
     }
   }
 }
