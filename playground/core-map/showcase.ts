@@ -322,6 +322,29 @@ window.addEventListener('keydown', (event) => {
     theme = theme === 'dark' ? 'light' : 'dark'
     void applyTheme()
   }
+  else if (event.key === 'r' || event.key === 'R') {
+    event.preventDefault()
+    go(index)
+  }
+})
+
+// Pause the tour timer and globe spin while the tab is hidden so background
+// tabs burn zero CPU or tile bandwidth, and resume cleanly when visible again.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearTimeout(stepTimer)
+    stepTimer = undefined
+    if (spinFrame) {
+      cancelAnimationFrame(spinFrame)
+      spinFrame = 0
+    }
+  }
+  else {
+    if (touring)
+      scheduleNext()
+    if (spinning && SCENES[index]!.spin)
+      startSpin()
+  }
 })
 
 // The reader taking the map stops the tour: they are exploring now.
