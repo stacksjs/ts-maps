@@ -6,6 +6,7 @@ import { runMvtSuite } from '../bench/suites/mvt.bench'
 import { runPbfSuite } from '../bench/suites/pbf.bench'
 import { runPipelineSuite } from '../bench/suites/pipeline.bench'
 import { runRenderingSuite } from '../bench/suites/rendering.bench'
+import { runRuntimeSuite } from '../bench/suites/runtime.bench'
 import { runSearchSuite } from '../bench/suites/search.bench'
 import { runSpatialSuite } from '../bench/suites/spatial.bench'
 import { runSymbolsSuite } from '../bench/suites/symbols.bench'
@@ -76,6 +77,13 @@ const P50_BUDGETS_US: Record<string, number> = {
   'style.validateStyle-basemap': 450,
   'expressions.string-concat-format-100': 60,
   'themes.fromSnazzyMaps-20': 450,
+  'glyphs.decodeGlyphPbf-256': 160,
+  'tiles.composeTileUrl-2000': 1_600,
+  'expressions.legacyFilter-200': 80,
+  'expressions.assertions-200features': 50,
+  'vector.polyline-containsPoint-500': 15,
+  'vector.clipSegment-1000': 200,
+  'extrusion.patchPrism-300': 150,
 }
 
 describe('ts-maps hot-path performance budgets', () => {
@@ -92,6 +100,7 @@ describe('ts-maps hot-path performance budgets', () => {
       ...runRenderingSuite(),
       ...runComputeSuite(),
       ...runPipelineSuite(),
+      ...runRuntimeSuite(),
     ]
 
     const byName = new Map(results.map(r => [r.name, r]))
