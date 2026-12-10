@@ -112,33 +112,167 @@ export function buildBuildingMesh(buildings: BuildingFootprint[], tileSize: numb
   // downtown tile is a couple of hundred thousand vertices, and going through
   // an array of numbers first more than doubled the time to build it.
   let points = 0
-  for (const building of buildings) {
-    for (const ring of building.rings)
-      points += ring.length
+  for (let bi = 0; bi < buildings.length; bi++) {
+    const rings = buildings[bi]!.rings
+    for (let ri = 0; ri < rings.length; ri++)
+      points += rings[ri]!.length
   }
-  const out = new MeshWriter(Math.max(64, points * 9))
-
-  const outside = (a: { x: number, y: number }, b: { x: number, y: number }): boolean =>
-    (a.x <= 0 && b.x <= 0) || (a.y <= 0 && b.y <= 0) || (a.x >= tileSize && b.x >= tileSize) || (a.y >= tileSize && b.y >= tileSize)
+  const out = new MeshWriter(Math.max(64, points * 7))
 
   const ranges = new Uint32Array(buildings.length * 2)
   const pitched = new Uint8Array(buildings.length)
-  let nth = -1
-  const close = (first: number): void => {
-    ranges[nth * 2] = first
-    ranges[nth * 2 + 1] = out.count - first
+  // Reused scratch buffers for earcut on complex/holed polygons (>4 vertices).
+  const flat: number[] = []
+  const holes: number[] = []
+
+  const emitFlatRoofAndWalls = (
+    polygon: Array<Array<{ x: number, y: number }>>,
+    top: number,
+    bottom: number,
+    flip: number,
+  ): void => {
+    // --- Roof ---
+    if (polygon.length === 1) {
+      const ring = polygon[0]!
+      let vLen = ring.length
+      if (vLen > 1 && ring[vLen - 1]!.x === ring[0]!.x && ring[vLen - 1]!.y === ring[0]!.y)
+        vLen--
+      if (vLen === 3) {
+        const p0 = ring[0]!
+        const p1 = ring[1]!
+        const p2 = ring[2]!
+        out.roofTri(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, top)
+      }
+      else if (vLen === 4) {
+        const p0 = ring[0]!
+        const p1 = ring[1]!
+        const p2 = ring[2]!
+        const p3 = ring[3]!
+        const c0 = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x)
+        const c1 = (p2.x - p1.x) * (p3.y - p2.y) - (p2.y - p1.y) * (p3.x - p2.x)
+        const c2 = (p3.x - p2.x) * (p0.y - p3.y) - (p3.y - p2.y) * (p0.x - p3.x)
+        const c3 = (p0.x - p3.x) * (p1.y - p0.y) - (p0.y - p3.y) * (p1.x - p0.x)
+        if ((c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0 && c3 <= 0)) {
+          out.roofQuad(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y, top)
+        }
+        else {
+          flat.length = 0
+          flat.push(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+          const indices = earcut(flat, undefined, 2)
+          out.ensure(indices.length)
+          for (let ii = 0; ii < indices.length; ii++) {
+            const idx = indices[ii]! * 2
+            out.vertexUnchecked(flat[idx]!, flat[idx + 1]!, top, 0, 0, 255)
+          }
+        }
+      }
+      else {
+        flat.length = 0
+        for (let pi = 0; pi < vLen; pi++) {
+          const pt = ring[pi]!
+          flat.push(pt.x, pt.y)
+        }
+        const indices = earcut(flat, undefined, 2)
+        out.ensure(indices.length)
+        for (let ii = 0; ii < indices.length; ii++) {
+          const idx = indices[ii]! * 2
+          out.vertexUnchecked(flat[idx]!, flat[idx + 1]!, top, 0, 0, 255)
+        }
+      }
+    }
+    else {
+      flat.length = 0
+      holes.length = 0
+      for (let i = 0; i < polygon.length; i++) {
+        if (i > 0)
+          holes.push(flat.length >> 1)
+        const r = polygon[i]!
+        for (let pi = 0; pi < r.length; pi++) {
+          const pt = r[pi]!
+          flat.push(pt.x, pt.y)
+        }
+      }
+      const indices = earcut(flat, holes, 2)
+      out.ensure(indices.length)
+      for (let ii = 0; ii < indices.length; ii++) {
+        const idx = indices[ii]! * 2
+        out.vertexUnchecked(flat[idx]!, flat[idx + 1]!, top, 0, 0, 255)
+      }
+    }
+
+    // --- Walls ---
+    for (let ri = 0; ri < polygon.length; ri++) {
+      const ring = polygon[ri]!
+      const rLen = ring.length
+      for (let i = 0; i < rLen; i++) {
+        const p = ring[i]!
+        const q = ring[i + 1 < rLen ? i + 1 : 0]!
+        const px = p.x
+        const py = p.y
+        const qx = q.x
+        const qy = q.y
+        if ((px <= 0 && qx <= 0) || (py <= 0 && qy <= 0) || (px >= tileSize && qx >= tileSize) || (py >= tileSize && qy >= tileSize))
+          continue
+        const dx = qx - px
+        const dy = qy - py
+        const lenSq = dx * dx + dy * dy
+        if (lenSq === 0)
+          continue
+        const invLen = flip / Math.sqrt(lenSq)
+        const nx = Math.round(dy * invLen)
+        const ny = Math.round(-dx * invLen)
+        out.wallQuad(px, py, qx, qy, bottom, top, nx, ny)
+      }
+    }
   }
 
-  for (const building of buildings) {
-    nth++
+  // Reusable single-ring polygon container for the 95%+ common case (no holes, 1 ring).
+  const singlePoly: [Array<{ x: number, y: number }>] = [[]]
+
+  for (let nth = 0; nth < buildings.length; nth++) {
+    const building = buildings[nth]!
     if (!(building.height > building.base))
+      continue
+    const rings = building.rings
+    if (rings.length === 0)
       continue
     const first = out.count
     out.color(building.color)
     const top = building.height
     const bottom = building.base
 
-    const { polygons, outerSign } = groupPolygons(building.rings)
+    // Fast path for single-ring buildings (skips groupPolygons array allocations).
+    if (rings.length === 1) {
+      const ring = rings[0]!
+      if (ring.length < 3)
+        continue
+      const area = ringArea(ring)
+      if (area === 0)
+        continue
+      if (building.roof) {
+        let insideTile = true
+        for (let i = 0; i < ring.length; i++) {
+          const pt = ring[i]!
+          if (pt.x <= 0 || pt.y <= 0 || pt.x >= tileSize || pt.y >= tileSize) {
+            insideTile = false
+            break
+          }
+        }
+        if (insideTile && writePitchedBuilding(out, ring, building.roof, top, bottom, metresPerPixel)) {
+          pitched[nth] = 1
+          ranges[nth * 2] = first
+          ranges[nth * 2 + 1] = out.count - first
+          continue
+        }
+      }
+      singlePoly[0] = ring
+      emitFlatRoofAndWalls(singlePoly, top, bottom, area < 0 ? -127 : 127)
+      ranges[nth * 2] = first
+      ranges[nth * 2 + 1] = out.count - first
+      continue
+    }
+
+    const { polygons, outerSign } = groupPolygons(rings)
 
     // A pitched roof is set out on the whole footprint: one ring, no
     // courtyard, not cut by the tile edge (each half would get its own ridge).
@@ -146,49 +280,16 @@ export function buildBuildingMesh(buildings: BuildingFootprint[], tileSize: numb
     if (building.roof && only && only.every(p => p.x > 0 && p.y > 0 && p.x < tileSize && p.y < tileSize)
       && writePitchedBuilding(out, only, building.roof, top, bottom, metresPerPixel)) {
       pitched[nth] = 1
-      close(first)
+      ranges[nth * 2] = first
+      ranges[nth * 2 + 1] = out.count - first
       continue
     }
 
-    for (const polygon of polygons) {
-      // --- Roof ---
-      const flat: number[] = []
-      const holes: number[] = []
-      for (let i = 0; i < polygon.length; i++) {
-        if (i > 0)
-          holes.push(flat.length / 2)
-        for (const p of polygon[i]!)
-          flat.push(p.x, p.y)
-      }
-      const indices = earcut(flat, holes, 2)
-      for (const index of indices)
-        out.vertex(flat[index * 2]!, flat[index * 2 + 1]!, top, 0, 0, 255)
-
-      // --- Walls ---
-      // Winding decides which side is outside; data wound the other way round
-      // from the spec is flipped whole, so it still lights the right way.
-      const flip = outerSign < 0 ? -127 : 127
-      for (const ring of polygon) {
-        for (let i = 0; i < ring.length; i++) {
-          const p = ring[i]!
-          const q = ring[(i + 1) % ring.length]!
-          const dx = q.x - p.x
-          const dy = q.y - p.y
-          const length = Math.sqrt(dx * dx + dy * dy)
-          if (length === 0 || outside(p, q))
-            continue
-          const nx = Math.round((dy / length) * flip)
-          const ny = Math.round((-dx / length) * flip)
-          out.vertex(p.x, p.y, bottom, nx, ny, 0)
-          out.vertex(q.x, q.y, bottom, nx, ny, 0)
-          out.vertex(q.x, q.y, top, nx, ny, 255)
-          out.vertex(p.x, p.y, bottom, nx, ny, 0)
-          out.vertex(q.x, q.y, top, nx, ny, 255)
-          out.vertex(p.x, p.y, top, nx, ny, 255)
-        }
-      }
-    }
-    close(first)
+    const flip = outerSign < 0 ? -127 : 127
+    for (let pi = 0; pi < polygons.length; pi++)
+      emitFlatRoofAndWalls(polygons[pi]!, top, bottom, flip)
+    ranges[nth * 2] = first
+    ranges[nth * 2 + 1] = out.count - first
   }
   return { ...out.finish(), ranges, pitched }
 }
@@ -225,34 +326,55 @@ export function groupPolygons<P extends { x: number, y: number }>(rings: P[][]):
 
 /** Appends vertices in `BUILDING_STRIDE` layout, doubling its buffer when full. */
 export class MeshWriter {
-  count = 0
+  count: number = 0
+  capacity: number
   buffer: ArrayBuffer
   f32: Float32Array
   i8: Int8Array
   u8: Uint8Array
+  u32: Uint32Array
   rgba: [number, number, number, number] = [0, 0, 0, 255]
+  rgbaU32: number = 0xFF000000
 
   constructor(capacity: number) {
-    this.buffer = new ArrayBuffer(capacity * BUILDING_STRIDE)
+    this.capacity = Math.max(16, capacity)
+    this.buffer = new ArrayBuffer(this.capacity * BUILDING_STRIDE)
     this.f32 = new Float32Array(this.buffer)
     this.i8 = new Int8Array(this.buffer)
     this.u8 = new Uint8Array(this.buffer)
+    this.u32 = new Uint32Array(this.buffer)
   }
 
   color(c: [number, number, number, number]): void {
-    const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)))
-    this.rgba = [byte(c[0]), byte(c[1]), byte(c[2]), byte(c[3])]
+    const r = Math.max(0, Math.min(255, Math.round(c[0] * 255)))
+    const g = Math.max(0, Math.min(255, Math.round(c[1] * 255)))
+    const b = Math.max(0, Math.min(255, Math.round(c[2] * 255)))
+    const a = Math.max(0, Math.min(255, Math.round(c[3] * 255)))
+    this.rgba[0] = r
+    this.rgba[1] = g
+    this.rgba[2] = b
+    this.rgba[3] = a
+    this.rgbaU32 = (r | (g << 8) | (b << 16) | (a << 24)) >>> 0
   }
 
-  vertex(x: number, y: number, h: number, nx: number, ny: number, t: number): void {
-    if ((this.count + 1) * BUILDING_STRIDE > this.buffer.byteLength) {
-      const grown = new ArrayBuffer(this.buffer.byteLength * 2)
-      new Uint8Array(grown).set(this.u8)
-      this.buffer = grown
-      this.f32 = new Float32Array(grown)
-      this.i8 = new Int8Array(grown)
-      this.u8 = new Uint8Array(grown)
-    }
+  ensure(extra: number): void {
+    const needed = this.count + extra
+    if (needed <= this.capacity)
+      return
+    let nextCap = this.capacity * 2
+    while (nextCap < needed)
+      nextCap *= 2
+    const grown = new ArrayBuffer(nextCap * BUILDING_STRIDE)
+    new Uint8Array(grown).set(this.u8.subarray(0, this.count * BUILDING_STRIDE))
+    this.capacity = nextCap
+    this.buffer = grown
+    this.f32 = new Float32Array(grown)
+    this.i8 = new Int8Array(grown)
+    this.u8 = new Uint8Array(grown)
+    this.u32 = new Uint32Array(grown)
+  }
+
+  vertexUnchecked(x: number, y: number, h: number, nx: number, ny: number, t: number): void {
     const o = this.count * BUILDING_STRIDE
     const f = o >> 2
     this.f32[f] = x
@@ -261,11 +383,133 @@ export class MeshWriter {
     this.i8[o + 12] = nx
     this.i8[o + 13] = ny
     this.u8[o + 14] = t
-    this.u8[o + 16] = this.rgba[0]
-    this.u8[o + 17] = this.rgba[1]
-    this.u8[o + 18] = this.rgba[2]
-    this.u8[o + 19] = this.rgba[3]
+    this.u32[f + 4] = this.rgbaU32
     this.count++
+  }
+
+  vertex(x: number, y: number, h: number, nx: number, ny: number, t: number): void {
+    if (this.count >= this.capacity)
+      this.ensure(1)
+    this.vertexUnchecked(x, y, h, nx, ny, t)
+  }
+
+  roofTri(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, top: number): void {
+    this.ensure(3)
+    const f32 = this.f32
+    const u32 = this.u32
+    const rgba = this.rgbaU32
+    const roofMeta = 255 << 16 // nx=0, ny=0, t=255, pad=0
+    let f = this.count * 5
+    f32[f] = x0
+    f32[f + 1] = y0
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x1
+    f32[f + 1] = y1
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x2
+    f32[f + 1] = y2
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    this.count += 3
+  }
+
+  roofQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, top: number): void {
+    this.ensure(6)
+    const f32 = this.f32
+    const u32 = this.u32
+    const rgba = this.rgbaU32
+    const roofMeta = 255 << 16 // nx=0, ny=0, t=255, pad=0
+    let f = this.count * 5
+    f32[f] = x0
+    f32[f + 1] = y0
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x1
+    f32[f + 1] = y1
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x2
+    f32[f + 1] = y2
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x0
+    f32[f + 1] = y0
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x2
+    f32[f + 1] = y2
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = x3
+    f32[f + 1] = y3
+    f32[f + 2] = top
+    u32[f + 3] = roofMeta
+    u32[f + 4] = rgba
+    this.count += 6
+  }
+
+  wallQuad(px: number, py: number, qx: number, qy: number, bottom: number, top: number, nx: number, ny: number): void {
+    this.ensure(6)
+    const f32 = this.f32
+    const u32 = this.u32
+    const rgba = this.rgbaU32
+    const normLow = (nx & 0xFF) | ((ny & 0xFF) << 8)
+    const metaBot = normLow >>> 0
+    const metaTop = (normLow | (255 << 16)) >>> 0
+    let f = this.count * 5
+    f32[f] = px
+    f32[f + 1] = py
+    f32[f + 2] = bottom
+    u32[f + 3] = metaBot
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = qx
+    f32[f + 1] = qy
+    f32[f + 2] = bottom
+    u32[f + 3] = metaBot
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = qx
+    f32[f + 1] = qy
+    f32[f + 2] = top
+    u32[f + 3] = metaTop
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = px
+    f32[f + 1] = py
+    f32[f + 2] = bottom
+    u32[f + 3] = metaBot
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = qx
+    f32[f + 1] = qy
+    f32[f + 2] = top
+    u32[f + 3] = metaTop
+    u32[f + 4] = rgba
+    f += 5
+    f32[f] = px
+    f32[f + 1] = py
+    f32[f + 2] = top
+    u32[f + 3] = metaTop
+    u32[f + 4] = rgba
+    this.count += 6
   }
 
   /**

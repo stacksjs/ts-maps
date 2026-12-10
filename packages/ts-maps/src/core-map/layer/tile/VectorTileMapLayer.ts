@@ -17,6 +17,7 @@ import { Point } from '../../geometry/Point'
 import type { LayerSpecification, Style as StyleSpec } from '../../style-spec/types'
 import type { CompiledExpression, EvaluationContext } from '../../style-spec/expressions'
 import { compile as compileExpression, isExpression } from '../../style-spec/expressions'
+import { parseColorReadonly } from '../../style-spec/expressions/Color'
 import { Pbf } from '../../proto/Pbf'
 import type { DecodedFeature, DecodedTile } from '../../mvt/DecodedTile'
 import { FlatTile } from '../../mvt/FlatTile'
@@ -1652,13 +1653,41 @@ export class VectorTileMapLayer extends GridLayer {
         // This layer's prisms, to be pointed at its mesh once that is built.
         const placed: Array<{ key: string, ref: Omit<PrismRef, 'item'> }> = []
 
+        // Pre-compile paint expressions once per style layer instead of
+        // re-checking `isExpression` + WeakMap + allocating 3 context objects per building.
+        const paint = styleLayer.paint
+        const rawHeight = paint?.['fill-extrusion-height']
+        const rawBase = paint?.['fill-extrusion-base']
+        const rawColor = paint?.['fill-extrusion-color']
+        const heightExpr = isExpression(rawHeight) ? compiledPaint(rawHeight as object) : null
+        const baseExpr = isExpression(rawBase) ? compiledPaint(rawBase as object) : null
+        const colorExpr = isExpression(rawColor) ? compiledPaint(rawColor as object) : null
+        const constHeight = !heightExpr ? Number(rawHeight ?? 0) : (!heightExpr.dependsOnFeature && !heightExpr.dependsOnFeatureState ? Number(heightExpr.evaluate({ zoom: source.z }) ?? 0) : Number.NaN)
+        const constBase = !baseExpr ? Number(rawBase ?? 0) : (!baseExpr.dependsOnFeature && !baseExpr.dependsOnFeatureState ? Number(baseExpr.evaluate({ zoom: source.z }) ?? 0) : Number.NaN)
+        const constColor = !colorExpr
+          ? parseCssColor((rawColor as string | undefined) ?? '#000', 1)
+          : (!colorExpr.dependsOnFeature && !colorExpr.dependsOnFeatureState ? parseCssColor((colorExpr.evaluate({ zoom: source.z }) as string | undefined) ?? '#000', 1) : null)
+        const needsState = (heightExpr?.dependsOnFeatureState ?? false) || (baseExpr?.dependsOnFeatureState ?? false) || (colorExpr?.dependsOnFeatureState ?? false)
+        const lookup = needsState ? this._featureStateLookup : undefined
+        const sourceId = this._sourceId ?? ''
+        const sourceLayerName = styleLayer.sourceLayer
+        const hasFilter = styleLayer.filter !== undefined
+        const evalFeature: { type: 1 | 2 | 3, id: number | string | undefined, properties: Record<string, unknown> } = { type: 3, id: undefined, properties: {} }
+        const evalCtx: EvaluationContext = { zoom: source.z, feature: evalFeature, featureState: undefined }
+
         for (let i = 0; i < mvtLayer.length; i++) {
           const feature = mvtLayer.feature(i)
-          if (feature.type !== 3 || !filterPasses(styleLayer, feature, source.z, source))
+          if (feature.type !== 3 || (hasFilter && !filterPasses(styleLayer, feature, source.z, source)))
             continue
-          const key = feature.id === undefined ? undefined : prismKey(feature.id as number | string)
+          const fid = feature.id as number | string | undefined
+          const key = fid === undefined ? undefined : prismKey(fid)
 
-          const { height, base, color } = this._prismPaint(styleLayer, feature, source.z)
+          evalFeature.id = fid
+          evalFeature.properties = feature.properties as Record<string, unknown>
+          evalCtx.featureState = lookup && fid !== undefined ? lookup(sourceId, sourceLayerName, fid) : undefined
+
+          const height = Number.isNaN(constHeight) ? Number(heightExpr!.evaluate(evalCtx) ?? 0) : constHeight
+          const base = Number.isNaN(constBase) ? Number(baseExpr!.evaluate(evalCtx) ?? 0) : constBase
           if (!(height > base)) {
             // No prism now; a feature-state change may raise one.
             if (key !== undefined) {
@@ -1671,47 +1700,108 @@ export class VectorTileMapLayer extends GridLayer {
             }
             continue
           }
-          const rings = feature.loadGeometry().map(ring => ring.map(pt => ({ x: pt.x * scale, y: pt.y * scale })))
+          const color: [number, number, number, number] = constColor !== null
+            ? constColor
+            : parseCssColor((colorExpr!.evaluate(evalCtx) as string | undefined) ?? '#000', 1)
+
+          // Scale geometry into tile pixels without mutating cached GeoJSONTileSource points.
+          const rawRings = feature.loadGeometry()
+          const rings: Array<Array<{ x: number, y: number }>> = new Array(rawRings.length)
+          for (let ri = 0; ri < rawRings.length; ri++) {
+            const rawRing = rawRings[ri]!
+            const rLen = rawRing.length
+            const scaled: Array<{ x: number, y: number }> = new Array(rLen)
+            for (let pi = 0; pi < rLen; pi++) {
+              const pt = rawRing[pi]!
+              scaled[pi] = { x: pt.x * scale, y: pt.y * scale }
+            }
+            rings[ri] = scaled
+          }
           if (replaced.length && rings[0] && replaced.some(([x, y]) => insideRing(rings[0]!, x, y)))
             continue
           if (cleared.length && rings[0] && clearedBy(rings[0], cleared))
             continue
-          const roof = roofOf(feature.properties as Record<string, unknown>)
+          const roof = roofOf(evalFeature.properties)
           footprints.push({ rings, height, base, color, ...(roof ? { roof } : {}) })
-          const ref = { styleLayer, footprint: footprints.length - 1, feature: i, occluders: [] as number[] }
+          const occluderIds: number[] = []
+          const ref = { styleLayer, footprint: footprints.length - 1, feature: i, occluders: occluderIds }
           if (key !== undefined)
             placed.push({ key, ref })
 
           // What labels are hidden behind, and what a pointer picks: each of
-          // the feature's polygons, as the mesh has them. The outer ring alone
-          // hides a label — a courtyard is too small to see a street name
-          // through — but a pointer over one is on whatever stands behind it.
-          for (const polygon of groupPolygons(rings).polygons) {
-            const outer = polygon[0]!
-            let minX = Infinity
-            let minY = Infinity
-            let maxX = -Infinity
-            let maxY = -Infinity
-            for (const p of outer) {
-              minX = Math.min(minX, p.x)
-              minY = Math.min(minY, p.y)
-              maxX = Math.max(maxX, p.x)
-              maxY = Math.max(maxY, p.y)
+          // the feature's polygons, as the mesh has them.
+          if (rings.length === 1) {
+            const outer = rings[0]!
+            if (outer.length >= 3) {
+              const n = outer.length
+              const coords = new Float32Array(n * 2)
+              let minX = Infinity
+              let minY = Infinity
+              let maxX = -Infinity
+              let maxY = -Infinity
+              for (let pi = 0; pi < n; pi++) {
+                const p = outer[pi]!
+                const px = p.x
+                const py = p.y
+                coords[pi * 2] = px
+                coords[pi * 2 + 1] = py
+                if (px < minX) minX = px
+                if (py < minY) minY = py
+                if (px > maxX) maxX = px
+                if (py > maxY) maxY = py
+              }
+              if (maxX > minX && maxY > minY) {
+                occluderIds.push(occluders.length)
+                occluders.push({
+                  ring: coords,
+                  minX,
+                  minY,
+                  maxX,
+                  maxY,
+                  top: height,
+                  base,
+                  layer: styleLayer.id,
+                  feature: i,
+                  ...(fid !== undefined ? { id: fid } : {}),
+                })
+              }
             }
-            ref.occluders.push(occluders.length)
-            occluders.push({
-              ring: flatRing(outer),
-              minX,
-              minY,
-              maxX,
-              maxY,
-              top: height,
-              base,
-              ...(polygon.length > 1 ? { holes: polygon.slice(1).map(flatRing) } : {}),
-              layer: styleLayer.id,
-              feature: i,
-              ...(feature.id !== undefined ? { id: feature.id as number | string } : {}),
-            })
+          }
+          else {
+            for (const polygon of groupPolygons(rings).polygons) {
+              const outer = polygon[0]!
+              const n = outer.length
+              const coords = new Float32Array(n * 2)
+              let minX = Infinity
+              let minY = Infinity
+              let maxX = -Infinity
+              let maxY = -Infinity
+              for (let pi = 0; pi < n; pi++) {
+                const p = outer[pi]!
+                const px = p.x
+                const py = p.y
+                coords[pi * 2] = px
+                coords[pi * 2 + 1] = py
+                if (px < minX) minX = px
+                if (py < minY) minY = py
+                if (px > maxX) maxX = px
+                if (py > maxY) maxY = py
+              }
+              occluderIds.push(occluders.length)
+              occluders.push({
+                ring: coords,
+                minX,
+                minY,
+                maxX,
+                maxY,
+                top: height,
+                base,
+                ...(polygon.length > 1 ? { holes: polygon.slice(1).map(flatRing) } : {}),
+                layer: styleLayer.id,
+                feature: i,
+                ...(fid !== undefined ? { id: fid } : {}),
+              })
+            }
           }
         }
 
@@ -4511,45 +4601,66 @@ function drawCircleGL(
 // `rgb(...)` / `rgba(...)`. Returns normalized RGBA in [0, 1]. Unknown input
 // resolves to opaque black; callers may still multiply in a separate opacity.
 function parseCssColor(input: string, opacity: number): [number, number, number, number] {
-  const trimmed = input.trim()
-  if (trimmed.charAt(0) === '#') {
-    const hex = trimmed.slice(1)
-    if (hex.length === 3) {
-      const r = Number.parseInt(hex[0] + hex[0], 16) / 255
-      const g = Number.parseInt(hex[1] + hex[1], 16) / 255
-      const b = Number.parseInt(hex[2] + hex[2], 16) / 255
-      return [r, g, b, opacity]
+  // Ultra-fast path for canonical `rgba(r,g,b,a)` strings emitted by `interpolate`
+  // (avoids regex, split, trim, and cache churn on continuous color ramps).
+  if (input.length >= 13 && input.charCodeAt(0) === 114 && input.charCodeAt(1) === 103 && input.charCodeAt(2) === 98 && input.charCodeAt(3) === 97 && input.charCodeAt(4) === 40 && input.charCodeAt(input.length - 1) === 41) {
+    let i = 5
+    const end = input.length - 1
+    let r = 0
+    while (i < end) {
+      const c = input.charCodeAt(i)
+      if (c === 44) {
+        i++
+        break
+      }
+      if (c < 48 || c > 57) {
+        r = -1
+        break
+      }
+      r = r * 10 + (c - 48)
+      i++
     }
-    if (hex.length === 4) {
-      const r = Number.parseInt(hex[0] + hex[0], 16) / 255
-      const g = Number.parseInt(hex[1] + hex[1], 16) / 255
-      const b = Number.parseInt(hex[2] + hex[2], 16) / 255
-      const a = Number.parseInt(hex[3] + hex[3], 16) / 255
-      return [r, g, b, a * opacity]
+    let g = 0
+    if (r >= 0) {
+      while (i < end) {
+        const c = input.charCodeAt(i)
+        if (c === 44) {
+          i++
+          break
+        }
+        if (c < 48 || c > 57) {
+          g = -1
+          break
+        }
+        g = g * 10 + (c - 48)
+        i++
+      }
     }
-    if (hex.length === 6) {
-      const r = Number.parseInt(hex.slice(0, 2), 16) / 255
-      const g = Number.parseInt(hex.slice(2, 4), 16) / 255
-      const b = Number.parseInt(hex.slice(4, 6), 16) / 255
-      return [r, g, b, opacity]
+    let b = 0
+    if (r >= 0 && g >= 0) {
+      while (i < end) {
+        const c = input.charCodeAt(i)
+        if (c === 44) {
+          i++
+          break
+        }
+        if (c < 48 || c > 57) {
+          b = -1
+          break
+        }
+        b = b * 10 + (c - 48)
+        i++
+      }
     }
-    if (hex.length === 8) {
-      const r = Number.parseInt(hex.slice(0, 2), 16) / 255
-      const g = Number.parseInt(hex.slice(2, 4), 16) / 255
-      const b = Number.parseInt(hex.slice(4, 6), 16) / 255
-      const a = Number.parseInt(hex.slice(6, 8), 16) / 255
-      return [r, g, b, a * opacity]
+    if (r >= 0 && g >= 0 && b >= 0 && i < end) {
+      const a = i === end - 1 && input.charCodeAt(i) === 49 ? 1 : Number(input.slice(i, end))
+      if (!Number.isNaN(a))
+        return [r / 255, g / 255, b / 255, a * opacity]
     }
   }
-  const rgbMatch = /^rgba?\(([^)]+)\)/i.exec(trimmed)
-  if (rgbMatch) {
-    const parts = rgbMatch[1].split(',').map(s => s.trim())
-    const r = Number.parseFloat(parts[0] ?? '0') / 255
-    const g = Number.parseFloat(parts[1] ?? '0') / 255
-    const b = Number.parseFloat(parts[2] ?? '0') / 255
-    const a = parts.length > 3 ? Number.parseFloat(parts[3] ?? '1') : 1
-    return [r, g, b, a * opacity]
-  }
+  const parsed = parseColorReadonly(input)
+  if (parsed)
+    return [parsed[0], parsed[1], parsed[2], parsed[3] * opacity]
   return [0, 0, 0, opacity]
 }
 

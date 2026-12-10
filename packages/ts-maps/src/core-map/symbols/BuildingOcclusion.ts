@@ -100,23 +100,48 @@ export class OccluderIndex {
     const ey = ay + (by - ay) * reach
     const lo = -MARGIN * CELL
     const hi = this.size + MARGIN * CELL
-    if (Math.max(ax, ex) < lo || Math.min(ax, ex) > hi || Math.max(ay, ey) < lo || Math.min(ay, ey) > hi)
+    const minX = ax < ex ? ax : ex
+    const maxX = ax > ex ? ax : ex
+    const minY = ay < ey ? ay : ey
+    const maxY = ay > ey ? ay : ey
+    if (maxX < lo || minX > hi || maxY < lo || minY > hi)
       return false
 
     const length = Math.hypot(ex - ax, ey - ay)
     const steps = Math.max(1, Math.ceil(length / (CELL / 2)))
+    const invSteps = 1 / steps
+    const stepDx = (ex - ax) * invSteps
+    const stepDy = (ey - ay) * invSteps
     const stamp = ++this.query
+    const stamps = this.stamps
+    const buildings = this.buildings
+    const cells = this.cells
+    const cols = this.cols
+    const maxCol = cols - 1
+    let lastCellIdx = -1
     for (let s = 0; s <= steps; s++) {
-      const x = ax + ((ex - ax) * s) / steps
-      const y = ay + ((ey - ay) * s) / steps
+      const x = ax + stepDx * s
+      const y = ay + stepDy * s
       if (x < lo || x > hi || y < lo || y > hi)
         continue
-      for (const i of this.cells[this._cell(y) * this.cols + this._cell(x)]!) {
-        if (this.stamps[i] === stamp)
+      let cx = Math.floor(x / CELL) + MARGIN
+      if (cx < 0) cx = 0
+      else if (cx > maxCol) cx = maxCol
+      let cy = Math.floor(y / CELL) + MARGIN
+      if (cy < 0) cy = 0
+      else if (cy > maxCol) cy = maxCol
+      const cellIdx = cy * cols + cx
+      if (cellIdx === lastCellIdx)
+        continue
+      lastCellIdx = cellIdx
+      const bucket = cells[cellIdx]!
+      for (let bi = 0; bi < bucket.length; bi++) {
+        const i = bucket[bi]!
+        if (stamps[i] === stamp)
           continue
-        this.stamps[i] = stamp
-        const b = this.buildings[i]!
-        if (Math.max(ax, ex) < b.minX || Math.min(ax, ex) > b.maxX || Math.max(ay, ey) < b.minY || Math.min(ay, ey) > b.maxY)
+        stamps[i] = stamp
+        const b = buildings[i]!
+        if (maxX < b.minX || minX > b.maxX || maxY < b.minY || minY > b.maxY)
           continue
         const entry = segmentEntry(b.ring, ax, ay, bx, by)
         // A label on the building itself — its name, say — is not hidden by
@@ -163,25 +188,38 @@ export class OccluderIndex {
     // cell — harmless for a label, which is tested again next frame, but a
     // pick is asked once.
     const stamp = ++this.query
+    const stamps = this.stamps
+    const buildings = this.buildings
+    const cells = this.cells
+    const cols = this.cols
+    const invRise = pxPerMetre / rise
     const x0 = this._cell(minX)
     const x1 = this._cell(maxX)
     const y0 = this._cell(minY)
     const y1 = this._cell(maxY)
-    const last = this.cols - 1
+    const last = cols - 1
     for (let cy = y0; cy <= y1; cy++) {
+      const rowOff = cy * cols
+      const cyLo = (cy - MARGIN) * CELL
+      const cyHi = cyLo + CELL
+      const edgeY = cy === 0 || cy === last
       for (let cx = x0; cx <= x1; cx++) {
         // An edge cell stands for everything beyond it too.
-        const edge = cx === 0 || cy === 0 || cx === last || cy === last
-        if (!edge && !segmentTouchesBox(ax, ay, ex, ey, (cx - MARGIN) * CELL, (cy - MARGIN) * CELL, (cx - MARGIN + 1) * CELL, (cy - MARGIN + 1) * CELL))
-          continue
-        for (const i of this.cells[cy * this.cols + cx]!) {
-          if (this.stamps[i] === stamp)
+        if (!edgeY && cx !== 0 && cx !== last) {
+          const cxLo = (cx - MARGIN) * CELL
+          if (!segmentTouchesBox(ax, ay, ex, ey, cxLo, cyLo, cxLo + CELL, cyHi))
             continue
-          this.stamps[i] = stamp
-          const b = this.buildings[i]!
+        }
+        const bucket = cells[rowOff + cx]!
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const i = bucket[bi]!
+          if (stamps[i] === stamp)
+            continue
+          stamps[i] = stamp
+          const b = buildings[i]!
           if (maxX < b.minX || minX > b.maxX || maxY < b.minY || minY > b.maxY)
             continue
-          const t = prismExit(b, ax, ay, bx, by, (b.base * pxPerMetre) / rise, (b.top * pxPerMetre) / rise)
+          const t = prismExit(b, ax, ay, bx, by, b.base * invRise, b.top * invRise)
           if (t !== null)
             hits.push({ index: i, t })
         }
@@ -258,56 +296,94 @@ function segmentTouchesBox(ax: number, ay: number, bx: number, by: number, x0: n
  * overlap, the line is in the prism; the top of the overlap is where it
  * comes out, through a wall or through the roof.
  */
-function prismExit(b: Occluder, ax: number, ay: number, bx: number, by: number, low: number, high: number): number | null {
-  const crossings: number[] = []
-  let inside = false
-  const dx = bx - ax
-  const dy = by - ay
-  const each = (ring: RingCoords): void => {
-    const n = ring.length / 2
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const px = ring[j * 2]!
-      const py = ring[j * 2 + 1]!
-      const qx = ring[i * 2]!
-      const qy = ring[i * 2 + 1]!
-      // Even–odd over every ring: inside the outline and in no courtyard.
-      if ((qy > ay) !== (py > ay) && ax < ((px - qx) * (ay - qy)) / (py - qy) + qx)
-        inside = !inside
-      const ex = qx - px
-      const ey = qy - py
-      const denom = dx * ey - dy * ex
-      if (denom === 0)
-        continue
-      const t = ((px - ax) * ey - (py - ay) * ex) / denom
-      const u = ((px - ax) * dy - (py - ay) * dx) / denom
+// Reusable scratch array for ray-ring crossings inside `prismExit`.
+const PRISM_CROSSINGS: number[] = []
+
+function scanRingCrossings(ring: RingCoords, ax: number, ay: number, dx: number, dy: number, inside: boolean): boolean {
+  const n = ring.length >> 1
+  let j = n - 1
+  for (let i = 0; i < n; j = i++) {
+    const px = ring[j * 2]!
+    const py = ring[j * 2 + 1]!
+    const qx = ring[i * 2]!
+    const qy = ring[i * 2 + 1]!
+    // Even–odd over every ring: inside the outline and in no courtyard.
+    if ((qy > ay) !== (py > ay) && ax < ((px - qx) * (ay - qy)) / (py - qy) + qx)
+      inside = !inside
+    const ex = qx - px
+    const ey = qy - py
+    const denom = dx * ey - dy * ex
+    if (denom === 0)
+      continue
+    const invDenom = 1 / denom
+    const apx = px - ax
+    const apy = py - ay
+    const t = (apx * ey - apy * ex) * invDenom
+    if (t > 0 && t <= 1) {
+      const u = (apx * dy - apy * dx) * invDenom
       // Half-open along the edge, so a crossing at a shared corner counts once.
-      if (t > 0 && t <= 1 && u >= 0 && u < 1)
-        crossings.push(t)
+      if (u >= 0 && u < 1)
+        PRISM_CROSSINGS.push(t)
     }
   }
-  each(b.ring)
-  for (const hole of b.holes ?? [])
-    each(hole)
-  crossings.sort((m, n) => m - n)
+  return inside
+}
+
+function prismExit(b: Occluder, ax: number, ay: number, bx: number, by: number, low: number, high: number): number | null {
+  PRISM_CROSSINGS.length = 0
+  const dx = bx - ax
+  const dy = by - ay
+  let inside = scanRingCrossings(b.ring, ax, ay, dx, dy, false)
+  const holes = b.holes
+  if (holes) {
+    for (let hi = 0; hi < holes.length; hi++)
+      inside = scanRingCrossings(holes[hi]!, ax, ay, dx, dy, inside)
+  }
+
+  const cLen = PRISM_CROSSINGS.length
+  if (cLen === 0 && !inside)
+    return null
+  if (cLen === 2) {
+    if (PRISM_CROSSINGS[0]! > PRISM_CROSSINGS[1]!) {
+      const tmp = PRISM_CROSSINGS[0]!
+      PRISM_CROSSINGS[0] = PRISM_CROSSINGS[1]!
+      PRISM_CROSSINGS[1] = tmp
+    }
+  }
+  else if (cLen > 2) {
+    // Insertion sort is faster than Array.prototype.sort for tiny crossing counts.
+    for (let i = 1; i < cLen; i++) {
+      const key = PRISM_CROSSINGS[i]!
+      let j = i - 1
+      while (j >= 0 && PRISM_CROSSINGS[j]! > key) {
+        PRISM_CROSSINGS[j + 1] = PRISM_CROSSINGS[j]!
+        j--
+      }
+      PRISM_CROSSINGS[j + 1] = key
+    }
+  }
 
   let exit: number | null = null
-  const stretch = (from: number, to: number): void => {
-    const top = Math.min(to, high)
-    if (Math.max(from, low) <= top && (exit === null || top > exit))
-      exit = top
-  }
   let entered: number | null = inside ? 0 : null
-  for (const t of crossings) {
+  for (let i = 0; i < cLen; i++) {
+    const t = PRISM_CROSSINGS[i]!
     if (entered === null) {
       entered = t
     }
     else {
-      stretch(entered, t)
+      const top = t < high ? t : high
+      const bot = entered > low ? entered : low
+      if (bot <= top && (exit === null || top > exit))
+        exit = top
       entered = null
     }
   }
-  if (entered !== null)
-    stretch(entered, 1)
+  if (entered !== null) {
+    const top = high < 1 ? high : 1
+    const bot = entered > low ? entered : low
+    if (bot <= top && (exit === null || top > exit))
+      exit = top
+  }
   return exit
 }
 
