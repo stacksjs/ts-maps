@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.2...v0.7.3)
+
+## 🐛 Bug Fixes
+
+- **zoom,3d**: inject structural core CSS fallback, retain world-anchor backdrop, and pre-warm tilted destination tiles/meshes during flyTo ([4b53b60](https://github.com/stacksjs/ts-maps/commit/4b53b60)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.1...v0.7.2)
 
 ## 🐛 Bug Fixes
