@@ -3,6 +3,7 @@ import { runExpressionsSuite } from '../bench/suites/expressions.bench'
 import { runExtrusionSuite } from '../bench/suites/extrusion.bench'
 import { runMvtSuite } from '../bench/suites/mvt.bench'
 import { runPbfSuite } from '../bench/suites/pbf.bench'
+import { runRenderingSuite } from '../bench/suites/rendering.bench'
 import { runSearchSuite } from '../bench/suites/search.bench'
 import { runSpatialSuite } from '../bench/suites/spatial.bench'
 import { runSymbolsSuite } from '../bench/suites/symbols.bench'
@@ -38,6 +39,18 @@ const P50_BUDGETS_US: Record<string, number> = {
   'search.normalizePlaceText-ascii-mixed': 8,
   'search.normalizePlaceText-unicode': 25,
   'search.offline-matchScore-200': 350,
+  'render.sdf-alpha-64x64': 60,
+  'render.sdf-pixels-64x64': 65,
+  'terrain.decodeElevation-256': 500,
+  'terrain.buildTerrainMesh-32': 180,
+  'pmtiles.decodeDirectory-2000': 150,
+  'pmtiles.tileId-roundtrip-500': 400,
+  'geo.polygonClip-union-24gon': 280,
+  'geo.polygonClip-disjoint': 25,
+  'geojson.tileSource-300polys': 100,
+  'cluster.load-2000-points': 10_000,
+  'symbols.placeGlyphsAlongLine-50': 150,
+  'expressions.filters-100features': 20,
 }
 
 describe('ts-maps hot-path performance budgets', () => {
@@ -51,6 +64,7 @@ describe('ts-maps hot-path performance budgets', () => {
       ...runSpatialSuite(),
       ...runMvtSuite(),
       ...runSearchSuite(),
+      ...runRenderingSuite(),
     ]
 
     const byName = new Map(results.map(r => [r.name, r]))
