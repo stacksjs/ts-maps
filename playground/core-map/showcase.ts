@@ -97,9 +97,28 @@ const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{
 const TOUR_STEP_MS = 11000
 const SPIN_DEG_PER_SEC = 4
 
+const THEME_KEY = 'ts-maps-showcase-theme'
 const params = new URLSearchParams(location.search)
 const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-let theme: Theme = params.get('theme') === 'light' ? 'light' : 'dark'
+function readSavedTheme(): Theme | null {
+  try {
+    const v = sessionStorage.getItem(THEME_KEY)
+    return v === 'light' || v === 'dark' ? v : null
+  }
+  catch {
+    return null
+  }
+}
+function saveTheme(next: Theme): void {
+  try {
+    sessionStorage.setItem(THEME_KEY, next)
+  }
+  catch {
+    // Ignore storage errors in restricted/private contexts.
+  }
+}
+const paramTheme = params.get('theme')
+let theme: Theme = paramTheme === 'light' || paramTheme === 'dark' ? paramTheme : (readSavedTheme() ?? 'dark')
 let index = Math.max(0, SCENES.findIndex(s => s.id === params.get('scene')))
 let touring = params.get('autoplay') !== '0' && !reduceMotion
 
@@ -168,6 +187,7 @@ map.on('style.load', syncTerrain)
 
 async function applyTheme(): Promise<void> {
   document.documentElement.dataset.theme = theme
+  saveTheme(theme)
   map.setTheme(theme)
   atmosphere()
   await loadBasemap(map, theme)
@@ -185,6 +205,7 @@ for (const [i, scene] of SCENES.entries()) {
   const button = document.createElement('button')
   button.type = 'button'
   button.textContent = scene.label
+  button.title = `${scene.label} (${i + 1})`
   button.dataset.index = String(i)
   button.addEventListener('click', () => {
     setTouring(false)
@@ -192,6 +213,7 @@ for (const [i, scene] of SCENES.entries()) {
   })
   tabs.appendChild(button)
 }
+themeButton.title = 'Switch light and dark (T)'
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -255,7 +277,7 @@ function setTouring(on: boolean): void {
   touring = on
   playButton.classList.toggle('playing', on)
   playButton.setAttribute('aria-label', on ? 'Pause the tour' : 'Play the tour')
-  playButton.title = on ? 'Pause the tour' : 'Play the tour'
+  playButton.title = on ? 'Pause the tour (Space)' : 'Play the tour (Space)'
   if (on)
     go((index + 1) % SCENES.length)
   else
@@ -365,7 +387,7 @@ void applyTheme()
 renderCard(first)
 playButton.classList.toggle('playing', touring)
 playButton.setAttribute('aria-label', touring ? 'Pause the tour' : 'Play the tour')
-playButton.title = touring ? 'Pause the tour' : 'Play the tour'
+playButton.title = touring ? 'Pause the tour (Space)' : 'Play the tour (Space)'
 scheduleNext()
 startSpin()
 

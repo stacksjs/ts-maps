@@ -325,6 +325,20 @@ export class GridLayer extends Layer {
       if (!tile.retain)
       this._removeTile(key)
     }
+    this._pruneEmptyLevels()
+  }
+
+  /** Remove empty non-current zoom container wrappers so idle GPU layers don't linger. */
+  _pruneEmptyLevels(): void {
+    const currentZ = this._tileZoom
+    for (const zKey of Object.keys(this._levels)) {
+      const zNum = Number(zKey)
+      if (zNum !== currentZ && this._levels[zNum] && !this._levels[zNum].el.children.length) {
+        this._levels[zNum].el.remove()
+        this._onRemoveLevel(zNum)
+        delete this._levels[zNum]
+      }
+    }
   }
 
   _removeTilesAtZoom(zoom: number): void {
@@ -502,14 +516,7 @@ export class GridLayer extends Layer {
       if (!tile.loaded || dist > 4 || (hasCloserLoaded && dist > 3))
         this._removeTile(key)
     }
-    for (const zKey of Object.keys(this._levels)) {
-      const zNum = Number(zKey)
-      if (zNum !== currentZ && this._levels[zNum] && !this._levels[zNum].el.children.length) {
-        this._levels[zNum].el.remove()
-        this._onRemoveLevel(zNum)
-        delete this._levels[zNum]
-      }
-    }
+    this._pruneEmptyLevels()
   }
 
   _setZoomTransforms(center: any, zoom: number): void {
