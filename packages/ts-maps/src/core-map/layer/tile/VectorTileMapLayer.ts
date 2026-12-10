@@ -2672,7 +2672,7 @@ export class VectorTileMapLayer extends GridLayer {
         continue
 
       const mvtLayer = tile.layers[styleLayer.sourceLayer]
-      if (!mvtLayer)
+      if (!mvtLayer || mvtLayer.length === 0)
         continue
 
       // Per-zoom resolution of dasharray (interpolate expression → number[]).
@@ -2691,9 +2691,12 @@ export class VectorTileMapLayer extends GridLayer {
         ? { 'fill-color': paint?.['fill-extrusion-color'], 'fill-opacity': paint?.['fill-extrusion-opacity'] } as VectorTilePaintProperties
         : undefined
 
-      // Hoist feature-independent Canvas2D line properties once per layer so we
-      // can batch constant-paint opaque lines and avoid per-feature save/restore.
+      // Hoist feature-independent Canvas2D line & fill properties once per layer
+      // so we batch constant-paint opaque lines and avoid re-parsing CSS colors
+      // and re-evaluating zoom-only expressions on every single polygon feature.
       let lineBatching = false
+      let fillHoisted = false
+      let hoistedFillOutline: string | undefined
       let hoistedLineColor: string | undefined
       let hoistedLineWidth: number | undefined
       let hoistedLineOpacity: number | undefined
@@ -2732,6 +2735,26 @@ export class VectorTileMapLayer extends GridLayer {
             }
           }
         }
+        else if (styleLayer.type === 'fill' || styleLayer.type === 'fill-extrusion') {
+          const fillPaint = styleLayer.type === 'fill-extrusion' ? extrusionFlat : paint
+          if (
+            isFeatureIndependent(fillPaint?.['fill-color'])
+            && isFeatureIndependent(fillPaint?.['fill-opacity'])
+            && isFeatureIndependent(fillPaint?.['fill-outline-color'])
+          ) {
+            const fillColor = (resolvePaintExpression(fillPaint?.['fill-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
+            const fillOpacity = resolvePaintExpression(fillPaint?.['fill-opacity'], mapZoom, undefined, undefined) as number | undefined
+            hoistedFillOutline = resolvePaintExpression(fillPaint?.['fill-outline-color'], mapZoom, undefined, undefined) as string | undefined
+            ctx.fillStyle = fillColor
+            ctx.globalAlpha = fillOpacity ?? 1
+            if (hoistedFillOutline) {
+              ctx.strokeStyle = hoistedFillOutline
+              ctx.lineWidth = 0.85
+              ctx.lineJoin = 'round'
+            }
+            fillHoisted = true
+          }
+        }
       }
 
       let batchedLineCount = 0
@@ -2755,6 +2778,23 @@ export class VectorTileMapLayer extends GridLayer {
               ctx.lineTo(ring[k].x * scale, ring[k].y * scale)
             batchedLineCount++
           }
+          continue
+        }
+
+        if (fillHoisted && ctx) {
+          if (rings.length === 0)
+            continue
+          ctx.beginPath()
+          for (const ring of rings) {
+            if (ring.length === 0)
+              continue
+            ctx.moveTo(ring[0].x * scale, ring[0].y * scale)
+            for (let k = 1; k < ring.length; k++)
+              ctx.lineTo(ring[k].x * scale, ring[k].y * scale)
+          }
+          ctx.fill('evenodd')
+          if (hoistedFillOutline)
+            ctx.stroke()
           continue
         }
 

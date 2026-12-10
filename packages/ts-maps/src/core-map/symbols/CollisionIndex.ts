@@ -52,10 +52,10 @@ export class CollisionIndex {
    */
   hits(box: CollisionBox): boolean {
     const cs = this._cellSize
-    const x0 = Math.floor(box.minX / cs)
-    const y0 = Math.floor(box.minY / cs)
-    const x1 = Math.floor(box.maxX / cs)
-    const y1 = Math.floor(box.maxY / cs)
+    const x0 = clampCell(box.minX, cs)
+    const y0 = clampCell(box.minY, cs)
+    const x1 = clampCell(box.maxX, cs)
+    const y1 = clampCell(box.maxY, cs)
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const bucket = this._cells.get(cellKey(cx, cy))
