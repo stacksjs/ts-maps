@@ -31,8 +31,8 @@ export class LiveRouteLayer extends LayerGroup {
     const options = Array.isArray(input) ? {} : input
     super.initialize([], options)
     const weight = options.weight ?? 4.5
-    this._casing = new Polyline([], { color: options.casingColor ?? '#ffffff', weight: weight + 3.5, opacity: 0.9, interactive: false })
-    this._route = new Polyline([], { color: options.color ?? '#2563eb', weight, interactive: false })
+    this._casing = new Polyline([], { color: options.casingColor ?? '#ffffff', weight: weight + 3.5, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false })
+    this._route = new Polyline([], { color: options.color ?? '#2563eb', weight, lineCap: 'round', lineJoin: 'round', interactive: false })
     this._head = null
     this._headPosition = null
     this.addLayer(this._casing)
@@ -60,11 +60,14 @@ export class LiveRouteLayer extends LayerGroup {
       if (this._head) this.removeLayer(this._head)
       this._head = null
     }
-    else if (this._head) this._head.setLatLng(this._headPosition)
+    else if (this._head) {
+      this._head.setLatLng(this._headPosition)
+    }
     else {
       const options = this.options as LiveRouteLayerOptions
       this._head = new CircleMarker(this._headPosition, { radius: 8, color: options.casingColor ?? '#ffffff', weight: 3, fillColor: options.headColor ?? options.color ?? '#2563eb', fillOpacity: 1, interactive: false })
       this.addLayer(this._head)
+      this._head.bringToFront()
     }
     return this
   }

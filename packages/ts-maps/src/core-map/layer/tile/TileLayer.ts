@@ -68,6 +68,7 @@ export class TileLayer extends GridLayer {
 
   createTile(coords: Point & { z: number }, done: (err: any, tile: HTMLElement) => void): HTMLElement {
     const tile = document.createElement('img')
+    tile.decoding = 'async'
 
     DomEvent.on(tile, 'load', this._tileOnLoad.bind(this, done, tile))
     DomEvent.on(tile, 'error', this._tileOnError.bind(this, done, tile))
@@ -210,7 +211,10 @@ export class TileLayer extends GridLayer {
   }
 
   _onTileRemove(e: any): void {
-    e.tile.onload = null
+    const tile = e.tile as HTMLImageElement
+    tile.onload = null
+    tile.onerror = null
+    this._revokeBlobUrl(tile)
   }
 
   _getZoomForUrl(z?: number): number {
@@ -241,8 +245,9 @@ export class TileLayer extends GridLayer {
 
   _abortLoading(): void {
     for (const i of Object.keys(this._tiles)) {
-      if (this._tiles[i].coords.z !== this._tileZoom) {
-        const tile = this._tiles[i].el as HTMLImageElement
+      const entry = this._tiles[i]
+      if (entry.coords.z !== this._tileZoom && !entry.current) {
+        const tile = entry.el as HTMLImageElement
 
         tile.onload = Util.falseFn as any
         tile.onerror = Util.falseFn as any
@@ -251,7 +256,7 @@ export class TileLayer extends GridLayer {
           ;(this._removedTiles ??= new WeakSet()).add(tile)
           this._revokeBlobUrl(tile)
           tile.setAttribute('src', '')
-          const coords = this._tiles[i].coords
+          const coords = entry.coords
           tile.remove()
           delete this._tiles[i]
           this.fire('tileabort', { tile, coords })

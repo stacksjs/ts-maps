@@ -57,10 +57,15 @@ export class ScaleControl extends Control {
 
   _update(): void {
     const map = this._map
-    const y = map.getSize().y / 2
+    const size = map.getSize()
+    if (!size || size.x <= 0 || size.y <= 0)
+      return
+    const y = size.y / 2
+    const half = Math.min(this.options!.maxWidth, size.x) / 2
+    const cx = size.x / 2
     const maxMeters = map.distance(
-    map.containerPointToLatLng([0, y]),
-    map.containerPointToLatLng([this.options!.maxWidth, y]),
+      map.containerPointToLatLng([cx - half, y]),
+      map.containerPointToLatLng([cx + half, y]),
     )
     this._updateScales(maxMeters)
   }

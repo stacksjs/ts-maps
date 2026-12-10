@@ -4,6 +4,11 @@ import * as DomUtil from '../dom/DomUtil'
 import { ImageOverlay } from './ImageOverlay'
 
 export class VideoOverlay extends ImageOverlay {
+  onRemove(): void {
+    ;(this._image as HTMLVideoElement | undefined)?.pause?.()
+    super.onRemove()
+  }
+
   _initImage(): void {
     const wasElementSupplied = this._url.tagName === 'VIDEO'
     const vid = this._image = wasElementSupplied ? this._url : DomUtil.create('video')

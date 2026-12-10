@@ -173,12 +173,17 @@ export class ImageOverlay extends Layer {
   }
 
   _updateOpacity(): void {
-    this._image.style.opacity = this.options!.opacity
+    const next = String(this.options!.opacity)
+    if (this._image && this._image.style.opacity !== next)
+      this._image.style.opacity = next
   }
 
   _updateZIndex(): void {
-    if (this._image && this.options!.zIndex !== undefined && this.options!.zIndex !== null)
-    this._image.style.zIndex = this.options!.zIndex
+    if (this._image && this.options!.zIndex !== undefined && this.options!.zIndex !== null) {
+      const next = String(this.options!.zIndex)
+      if (this._image.style.zIndex !== next)
+        this._image.style.zIndex = next
+    }
   }
 
   _overlayOnError(): void {
@@ -203,5 +208,5 @@ ImageOverlay.setDefaultOptions( {
   errorOverlayUrl: '',
   zIndex: 1,
   className: '',
-  decoding: 'auto',
+  decoding: 'async',
 })
