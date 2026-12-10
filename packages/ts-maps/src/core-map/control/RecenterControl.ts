@@ -40,6 +40,7 @@ export class RecenterControl extends Control {
     DomEvent.disableClickPropagation(link)
     DomEvent.on(link, 'click', DomEvent.stop)
     DomEvent.on(link, 'click', this._onClick, this)
+    DomEvent.on(link, 'click', this._refocusOnMap, this)
 
     this._button = link
     return container

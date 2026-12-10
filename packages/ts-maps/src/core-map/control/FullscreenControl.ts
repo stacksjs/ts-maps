@@ -33,6 +33,7 @@ const PSEUDO = 'tsmap-pseudo-fullscreen'
 export class FullscreenControl extends Control {
   declare _button?: HTMLAnchorElement
   declare _pseudo?: boolean
+  declare _active?: boolean
   declare _onDocumentChange?: () => void
   declare _onPseudoKeyDown?: (e: KeyboardEvent) => void
 
@@ -48,8 +49,10 @@ export class FullscreenControl extends Control {
     DomEvent.disableClickPropagation(link)
     DomEvent.on(link, 'click', DomEvent.stop)
     DomEvent.on(link, 'click', this.toggle, this)
+    DomEvent.on(link, 'click', this._refocusOnMap, this)
 
     this._button = link
+    this._active = false
     this._updateButton(false)
 
     this._onDocumentChange = () => this._syncFromDocument()
@@ -123,8 +126,10 @@ export class FullscreenControl extends Control {
     this._pseudo = true
     this._target()?.classList.add(PSEUDO)
     this._onPseudoKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape')
+      if (e.key === 'Escape') {
+        e.preventDefault()
         this._exitPseudo()
+      }
     }
     document.addEventListener('keydown', this._onPseudoKeyDown)
     this._onChanged(true)
@@ -149,6 +154,9 @@ export class FullscreenControl extends Control {
   }
 
   _onChanged(active: boolean): void {
+    if (this._active === active)
+      return
+    this._active = active
     this._updateButton(active)
     this._map?.invalidateSize?.()
     this._map?.fire?.(active ? 'fullscreenstart' : 'fullscreenend', { fullscreen: active })

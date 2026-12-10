@@ -136,26 +136,40 @@ export class LayersControl extends Control {
     const link = this._layersLink = DomUtil.create('a', `${className}-toggle`, container) as HTMLAnchorElement
     link.href = '#'
     link.title = 'Layers'
-    link.setAttribute('aria-label', 'Layers')
     link.setAttribute('role', 'button')
     link.setAttribute('aria-label', 'Layers')
     link.setAttribute('aria-expanded', String(!collapsed))
 
     DomEvent.on(container, 'keydown', (e: KeyboardEvent) => {
       if (e.key === 'Escape' && collapsed) {
-        this.collapse()
+        clearTimeout(this._collapseDelayTimeout as any)
+        this._container?.classList.remove('tsmap-control-layers-expanded')
+        link.setAttribute('aria-expanded', 'false')
         link.focus()
       }
     }, this)
 
+    const toggle = (): void => {
+      if (collapsed && this._container?.classList.contains('tsmap-control-layers-expanded')) {
+        clearTimeout(this._collapseDelayTimeout as any)
+        this._container.classList.remove('tsmap-control-layers-expanded')
+        link.setAttribute('aria-expanded', 'false')
+      }
+      else {
+        this._expandSafely()
+      }
+    }
+
     DomEvent.on(link, {
       keydown(this: LayersControl, e: any) {
-        if (e.code === 'Enter')
-        this._expandSafely()
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault()
+          toggle()
+        }
       },
       click(this: LayersControl, e: any) {
         e.preventDefault()
-        this._expandSafely()
+        toggle()
       },
     }, this)
 

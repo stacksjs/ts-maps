@@ -90,6 +90,7 @@ export class GeocoderControl extends Control {
   declare _marker?: Marker
   declare _expanded?: boolean
   declare _onOutsidePointer?: (e: Event) => void
+  declare _onMapKeyDown?: (e: KeyboardEvent) => void
 
   onAdd(_map: any): HTMLElement {
     const options = this.options as GeocoderControlOptions
@@ -145,8 +146,25 @@ export class GeocoderControl extends Control {
         this._input?.removeAttribute('aria-activedescendant')
         this._list?.replaceChildren()
       }
+      if (options.collapsed && this._expanded && !this._input?.value?.trim())
+        this._setExpanded(false)
     }
     _map?.getContainer?.()?.addEventListener('pointerdown', this._onOutsidePointer)
+
+    this._onMapKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey)
+        return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable)
+        return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!this._expanded)
+        this._setExpanded(true)
+      this._input?.focus()
+    }
+    _map?.getContainer?.()?.addEventListener('keydown', this._onMapKeyDown)
 
     this._setExpanded(!options.collapsed)
     return container
@@ -156,6 +174,10 @@ export class GeocoderControl extends Control {
     if (this._onOutsidePointer) {
       map.getContainer?.()?.removeEventListener('pointerdown', this._onOutsidePointer)
       this._onOutsidePointer = undefined
+    }
+    if (this._onMapKeyDown) {
+      map.getContainer?.()?.removeEventListener('keydown', this._onMapKeyDown)
+      this._onMapKeyDown = undefined
     }
     dropProviderCredit(map, this._credit)
     this._credit = undefined

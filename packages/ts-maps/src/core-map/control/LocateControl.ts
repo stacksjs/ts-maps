@@ -73,6 +73,7 @@ export class LocateControl extends Control {
     DomEvent.disableClickPropagation(link)
     DomEvent.on(link, 'click', DomEvent.stop)
     DomEvent.on(link, 'click', this._onClick, this)
+    DomEvent.on(link, 'click', this._refocusOnMap, this)
 
     this._button = link
     this._setState('idle')
@@ -277,6 +278,7 @@ export class LocateControl extends Control {
     button.title = title
     button.setAttribute('aria-label', title)
     button.setAttribute('aria-pressed', String(state === 'active'))
+    button.setAttribute('aria-busy', String(state === 'locating'))
     button.setAttribute('data-state', state)
   }
 }
