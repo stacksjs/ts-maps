@@ -374,4 +374,14 @@ describe('for the framework bindings', () => {
     expect(SearchControl.plainEvent('clear', {})).toEqual({})
     expect(Object.keys(SEARCH_EVENTS)).toEqual(['results', 'select', 'details', 'directions', 'save', 'unsave', 'clear'])
   })
+
+  test('clicking outside on the map collapses the open home/suggest drawer back to idle', () => {
+    const map = makeMap()
+    const search: any = control.search({ provider: null, offline: null, recents: false, saved: null }).addTo(map)
+    search._input.dispatchEvent(new Event('focus'))
+    expect(search._view).toBe('home')
+
+    map.getContainer().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(search._view).toBe('idle')
+  })
 })

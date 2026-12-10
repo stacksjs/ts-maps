@@ -268,6 +268,40 @@ themeButton.addEventListener('click', () => {
   void applyTheme()
 })
 
+// Keyboard shortcuts when not typing in search: 1–5 pick a scene, [ / ] step
+// scenes, Space toggles the tour, and T swaps light/dark theme.
+window.addEventListener('keydown', (event) => {
+  const target = event.target as HTMLElement | null
+  if (event.metaKey || event.ctrlKey || event.altKey)
+    return
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
+    return
+  if (event.key >= '1' && event.key <= String(SCENES.length)) {
+    event.preventDefault()
+    setTouring(false)
+    go(Number(event.key) - 1)
+  }
+  else if (event.key === '[') {
+    event.preventDefault()
+    setTouring(false)
+    go((index - 1 + SCENES.length) % SCENES.length)
+  }
+  else if (event.key === ']') {
+    event.preventDefault()
+    setTouring(false)
+    go((index + 1) % SCENES.length)
+  }
+  else if (event.key === ' ' && !target?.closest('button')) {
+    event.preventDefault()
+    setTouring(!touring)
+  }
+  else if (event.key === 't' || event.key === 'T') {
+    event.preventDefault()
+    theme = theme === 'dark' ? 'light' : 'dark'
+    void applyTheme()
+  }
+})
+
 // The reader taking the map stops the tour: they are exploring now.
 const container = map.getContainer()
 for (const type of ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const) {

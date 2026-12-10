@@ -136,10 +136,12 @@
         padding: 9px 14px;
         border-radius: 999px;
         cursor: pointer;
-        transition: background 0.2s, color 0.2s;
+        transition: background 0.2s, color 0.2s, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s;
       }
 
       #tour-bar button:hover { color: var(--ink); background: var(--code-bg); }
+      #tour-bar button:active { transform: scale(0.95); }
+      #tour-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
       #scene-tabs button.active {
         color: #fff;

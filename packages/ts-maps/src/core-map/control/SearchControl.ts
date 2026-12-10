@@ -217,6 +217,7 @@ export class SearchControl extends Control {
   declare _abort?: AbortController
   declare _listeners?: Set<(type: SearchEvent, event: any) => void>
   declare _synced?: string
+  declare _onOutsidePointer?: (e: Event) => void
 
   initialize(options: SearchControlOptions = {}): void {
     const given = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined))
@@ -279,6 +280,16 @@ export class SearchControl extends Control {
     map.on('moveend', this._onMoveEnd, this)
     map.on('zoomend', this._layoutPins, this)
     map.on('resize', this._fit, this)
+    this._onOutsidePointer = (e: Event) => {
+      const target = e.target as Node | null
+      if (target && container.contains(target))
+        return
+      if (this._view === 'home' || this._view === 'suggest') {
+        this._show('idle')
+        this._input?.blur()
+      }
+    }
+    map.getContainer?.()?.addEventListener('pointerdown', this._onOutsidePointer)
     this._container = container
     // Laid out once it is in the page.
     setTimeout(() => this._fit(), 0)
@@ -286,6 +297,10 @@ export class SearchControl extends Control {
   }
 
   onRemove(map: any): void {
+    if (this._onOutsidePointer) {
+      map.getContainer?.()?.removeEventListener('pointerdown', this._onOutsidePointer)
+      this._onOutsidePointer = undefined
+    }
     dropProviderCredit(map, this._credit)
     this._credit = undefined
     // A control moved with setPosition is added again with a fresh field.
@@ -349,11 +364,11 @@ export class SearchControl extends Control {
     const map = this._map
     if (place.bbox && place.kind !== 'street') {
       const [w, s, e, n] = place.bbox
-      map.flyToBounds?.([[s, w], [n, e]], { padding: [60, 60], maxZoom: 16 }) ?? map.fitBounds([[s, w], [n, e]])
+      map.flyToBounds?.([[s, w], [n, e]], { padding: [60, 60], maxZoom: 16, maxDuration: 1500 }) ?? map.fitBounds([[s, w], [n, e]])
     }
     else {
       const zoom = Math.max(map.getZoom(), place.source === 'online' && place.rank < 6 ? 12 : 16)
-      map.flyTo ? map.flyTo([place.center.lat, place.center.lng], zoom) : map.setView([place.center.lat, place.center.lng], zoom)
+      map.flyTo ? map.flyTo([place.center.lat, place.center.lng], zoom, { maxDuration: 1500 }) : map.setView([place.center.lat, place.center.lng], zoom)
     }
     this._show('place')
     this._announce([place.name, kindLabel(place.kind, this._locale()), place.address].filter(Boolean).join(', '))
