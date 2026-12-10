@@ -165,24 +165,43 @@ export function resolveSelfIntersections(ring: Ring): MultiPolygon {
 
 /** Where two segments cross, if they cross in both their interiors. */
 function crossingPoint(a1: Position, a2: Position, b1: Position, b2: Position): Position | null {
-  const ax = a2[0] - a1[0]
-  const ay = a2[1] - a1[1]
-  const bx = b2[0] - b1[0]
-  const by = b2[1] - b1[1]
+  const a1x = a1[0]!
+  const a1y = a1[1]!
+  const a2x = a2[0]!
+  const a2y = a2[1]!
+  const b1x = b1[0]!
+  const b1y = b1[1]!
+  const b2x = b2[0]!
+  const b2y = b2[1]!
+  if (
+    (a1x > a2x ? a1x : a2x) < (b1x < b2x ? b1x : b2x)
+    || (b1x > b2x ? b1x : b2x) < (a1x < a2x ? a1x : a2x)
+    || (a1y > a2y ? a1y : a2y) < (b1y < b2y ? b1y : b2y)
+    || (b1y > b2y ? b1y : b2y) < (a1y < a2y ? a1y : a2y)
+  ) {
+    return null
+  }
+
+  const ax = a2x - a1x
+  const ay = a2y - a1y
+  const bx = b2x - b1x
+  const by = b2y - b1y
 
   const denominator = ax * by - ay * bx
   if (denominator === 0)
     return null
 
-  const dx = b1[0] - a1[0]
-  const dy = b1[1] - a1[1]
-  const t = (dx * by - dy * bx) / denominator
-  const u = (dx * ay - dy * ax) / denominator
-
-  if (t <= 0 || t >= 1 || u <= 0 || u >= 1)
+  const dx = b1x - a1x
+  const dy = b1y - a1y
+  const invDenom = 1 / denominator
+  const t = (dx * by - dy * bx) * invDenom
+  if (t <= 0 || t >= 1)
+    return null
+  const u = (dx * ay - dy * ax) * invDenom
+  if (u <= 0 || u >= 1)
     return null
 
-  return [a1[0] + ax * t, a1[1] + ay * t]
+  return [a1x + ax * t, a1y + ay * t]
 }
 
 /** Does any pair of non-adjacent segments in this ring cross? */
@@ -192,32 +211,122 @@ export function selfIntersects(ring: Ring): boolean {
   if (count < 4)
     return false
 
+  // For small rings, direct loop avoids allocation overhead.
+  if (count <= 16) {
+    for (let i = 0; i < count; i++) {
+      const a1 = points[i]!
+      const a2 = points[i + 1]!
+      const a1x = a1[0]!
+      const a1y = a1[1]!
+      const a2x = a2[0]!
+      const a2y = a2[1]!
+      const aMinX = a1x < a2x ? a1x : a2x
+      const aMaxX = a1x > a2x ? a1x : a2x
+      const aMinY = a1y < a2y ? a1y : a2y
+      const aMaxY = a1y > a2y ? a1y : a2y
+      const adx = a2x - a1x
+      const ady = a2y - a1y
+      const jEnd = i === 0 ? count - 1 : count
+
+      for (let j = i + 2; j < jEnd; j++) {
+        const b1 = points[j]!
+        const b2 = points[j + 1]!
+        const b1x = b1[0]!
+        const b1y = b1[1]!
+        const b2x = b2[0]!
+        const b2y = b2[1]!
+        if (
+          aMaxX < (b1x < b2x ? b1x : b2x)
+          || (b1x > b2x ? b1x : b2x) < aMinX
+          || aMaxY < (b1y < b2y ? b1y : b2y)
+          || (b1y > b2y ? b1y : b2y) < aMinY
+        ) {
+          continue
+        }
+        const d1 = adx * (b1y - a1y) - ady * (b1x - a1x)
+        const d2 = adx * (b2y - a1y) - ady * (b2x - a1x)
+        if (!((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)))
+          continue
+        const bdx = b2x - b1x
+        const bdy = b2y - b1y
+        const d3 = bdx * (a1y - b1y) - bdy * (a1x - b1x)
+        const d4 = bdx * (a2y - b1y) - bdy * (a2x - b1x)
+        if ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+          return true
+      }
+    }
+    return false
+  }
+
+  // Sweep-and-prune along X: pack segment endpoints + bounds into flat
+  // Float64Arrays, sort indices by minX, and break the inner loop as soon as
+  // `bMinX > aMaxX`. Reduces O(N^2) to O(N log N + overlapping pairs).
+  const segMinX = new Float64Array(count)
+  const segMaxX = new Float64Array(count)
+  const segMinY = new Float64Array(count)
+  const segMaxY = new Float64Array(count)
+  const xs = new Float64Array(count + 1)
+  const ys = new Float64Array(count + 1)
+  const order = new Int32Array(count)
+
+  for (let i = 0; i <= count; i++) {
+    const p = points[i]!
+    xs[i] = p[0]!
+    ys[i] = p[1]!
+  }
   for (let i = 0; i < count; i++) {
-    for (let j = i + 2; j < count; j++) {
-      // The first and last segments share an endpoint by construction.
-      if (i === 0 && j === count - 1)
+    const x1 = xs[i]!
+    const y1 = ys[i]!
+    const x2 = xs[i + 1]!
+    const y2 = ys[i + 1]!
+    segMinX[i] = x1 < x2 ? x1 : x2
+    segMaxX[i] = x1 > x2 ? x1 : x2
+    segMinY[i] = y1 < y2 ? y1 : y2
+    segMaxY[i] = y1 > y2 ? y1 : y2
+    order[i] = i
+  }
+  order.sort((a, b) => segMinX[a]! - segMinX[b]!)
+
+  const lastSeg = count - 1
+  for (let ka = 0; ka < count; ka++) {
+    const i = order[ka]!
+    const aMaxX = segMaxX[i]!
+    const aMinY = segMinY[i]!
+    const aMaxY = segMaxY[i]!
+    const a1x = xs[i]!
+    const a1y = ys[i]!
+    const a2x = xs[i + 1]!
+    const a2y = ys[i + 1]!
+    const adx = a2x - a1x
+    const ady = a2y - a1y
+
+    for (let kb = ka + 1; kb < count; kb++) {
+      const j = order[kb]!
+      if (segMinX[j]! > aMaxX)
+        break
+      // Skip adjacent ring segments (including wrap-around 0 <-> count - 1).
+      const diff = i > j ? i - j : j - i
+      if (diff <= 1 || diff === lastSeg)
         continue
-      if (segmentsCross(points[i], points[i + 1], points[j], points[j + 1]))
+      if (segMaxY[j]! < aMinY || segMinY[j]! > aMaxY)
+        continue
+      const b1x = xs[j]!
+      const b1y = ys[j]!
+      const b2x = xs[j + 1]!
+      const b2y = ys[j + 1]!
+      const d1 = adx * (b1y - a1y) - ady * (b1x - a1x)
+      const d2 = adx * (b2y - a1y) - ady * (b2x - a1x)
+      if (!((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)))
+        continue
+      const bdx = b2x - b1x
+      const bdy = b2y - b1y
+      const d3 = bdx * (a1y - b1y) - bdy * (a1x - b1x)
+      const d4 = bdx * (a2y - b1y) - bdy * (a2x - b1x)
+      if ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
         return true
     }
   }
   return false
-}
-
-function segmentsCross(a1: Position, a2: Position, b1: Position, b2: Position): boolean {
-  const d1 = cross(a1, a2, b1)
-  const d2 = cross(a1, a2, b2)
-  const d3 = cross(b1, b2, a1)
-  const d4 = cross(b1, b2, a2)
-
-  // Strictly opposite sides on both tests: a genuine crossing rather than a
-  // touch, which a ring is entitled to do at a shared vertex.
-  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0))
-    && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
-}
-
-function cross(o: Position, a: Position, b: Position): number {
-  return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 }
 
 function closeRing(ring: Ring): Ring {

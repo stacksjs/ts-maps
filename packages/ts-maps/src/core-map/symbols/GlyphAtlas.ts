@@ -118,8 +118,25 @@ function getGraphemeSegmenter(): Intl.Segmenter | null {
  * diacritics, Hebrew/Arabic marks, and emoji sequences intact.
  */
 export function segmentGraphemes(text: string): string[] {
-  if (!text)
+  const len = text.length
+  if (len === 0)
     return []
+  // Fast path for plain printable ASCII (no surrogates, combining marks, or CRLF):
+  // avoids Intl.Segmenter iterator overhead for ~90%+ of street/place labels.
+  let ascii = true
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i)
+    if (c >= 0x80 || c === 13) {
+      ascii = false
+      break
+    }
+  }
+  if (ascii) {
+    const out: string[] = new Array(len)
+    for (let i = 0; i < len; i++)
+      out[i] = text[i]!
+    return out
+  }
   const segmenter = getGraphemeSegmenter()
   if (segmenter) {
     const out: string[] = []
@@ -160,24 +177,39 @@ function graphemeDirection(grapheme: string): 'rtl' | 'ltr' | 'neutral' {
  * (Arabic/Hebrew Unicode ranges) are present, keeping embedded LTR runs intact.
  */
 export function orderVisualGraphemes(graphemes: string[]): string[] {
-  if (graphemes.length <= 1)
+  const len = graphemes.length
+  if (len <= 1)
     return graphemes
 
-  const dirs: Array<'rtl' | 'ltr' | 'neutral'> = new Array(graphemes.length)
+  // Fast scan: if no grapheme touches an RTL code point (>= 0x0590), return
+  // the input unchanged with zero intermediate allocations.
   let hasRtl = false
+  for (let i = 0; i < len; i++) {
+    const g = graphemes[i]!
+    if (g.length === 1) {
+      const cp = g.charCodeAt(0)
+      if (cp >= 0x0590 && isRtlCodePoint(cp)) {
+        hasRtl = true
+        break
+      }
+    }
+    else if (graphemeDirection(g) === 'rtl') {
+      hasRtl = true
+      break
+    }
+  }
+  if (!hasRtl)
+    return graphemes
+
+  const dirs: Array<'rtl' | 'ltr' | 'neutral'> = new Array(len)
   let baseDir: 'rtl' | 'ltr' | null = null
 
-  for (let i = 0; i < graphemes.length; i++) {
+  for (let i = 0; i < len; i++) {
     const dir = graphemeDirection(graphemes[i]!)
     dirs[i] = dir
-    if (dir === 'rtl')
-      hasRtl = true
     if (baseDir === null && dir !== 'neutral')
       baseDir = dir
   }
-
-  if (!hasRtl)
-    return graphemes
 
   const resolvedBase: 'rtl' | 'ltr' = baseDir ?? 'rtl'
   const resolved: Array<'rtl' | 'ltr'> = new Array(graphemes.length)
@@ -530,19 +562,21 @@ export class GlyphAtlas {
   _buildSDF(imageData: ImageData): ImageData {
     const w = imageData.width
     const h = imageData.height
+    const n = w * h
     const radius = this._padding
     const INF = 1 << 20
-    // A chamfer transform spreads outward from its zero-valued seeds, so each
-    // array measures the distance to the thing it was seeded ON, not the
-    // region it is named for: seeding the non-ink pixels with zero yields, at
-    // every pixel, the distance to the nearest non-ink pixel — i.e. how deep
-    // inside the glyph that pixel is.
-    const depthInside = new Int32Array(w * h)
-    const distanceToInk = new Int32Array(w * h)
+    // Reuse scratch Int32Arrays across glyph rasterisations to avoid per-glyph
+    // typed-array allocations during atlas warm-up.
+    if (sdfScratchInside.length < n) {
+      sdfScratchInside = new Int32Array(n)
+      sdfScratchOutside = new Int32Array(n)
+    }
+    const depthInside = sdfScratchInside
+    const distanceToInk = sdfScratchOutside
+    const src = imageData.data
 
-    for (let i = 0; i < w * h; i++) {
-      const a = imageData.data[i * 4 + 3]
-      if (a >= 128) {
+    for (let i = 0, p = 3; i < n; i++, p += 4) {
+      if (src[p]! >= 128) {
         depthInside[i] = INF
         distanceToInk[i] = 0
       }
@@ -556,23 +590,31 @@ export class GlyphAtlas {
     chamfer34(distanceToInk, w, h)
 
     const out = createImageData(w, h)
-    for (let i = 0; i < w * h; i++) {
-      // Signed distance: positive outside, negative inside. Scale by radius*3
-      // (chamfer unit = 3 per pixel) and map to 0..255 with the edge at 128.
-      //
-      // Subtracting these the other way round inverts the field, which renders
-      // as an opaque block with the letters punched out of it — the glyph's
-      // background, drawn instead of the glyph.
-      const d = (distanceToInk[i] - depthInside[i]) / 3
-      let v = 128 - (d / radius) * 128
-      if (v < 0)
-        v = 0
-      else if (v > 255)
-        v = 255
-      out.data[i * 4 + 0] = 255
-      out.data[i * 4 + 1] = 255
-      out.data[i * 4 + 2] = 255
-      out.data[i * 4 + 3] = v | 0
+    const dst = out.data
+    const scale = 128 / (3 * radius)
+    if (SDF_LITTLE_ENDIAN && (dst.byteOffset & 3) === 0) {
+      const dst32 = new Uint32Array(dst.buffer, dst.byteOffset, n)
+      for (let i = 0; i < n; i++) {
+        let v = 128 - (distanceToInk[i]! - depthInside[i]!) * scale
+        if (v < 0)
+          v = 0
+        else if (v > 255)
+          v = 255
+        dst32[i] = 0x00FFFFFF | ((v | 0) << 24)
+      }
+    }
+    else {
+      for (let i = 0, p = 0; i < n; i++, p += 4) {
+        let v = 128 - (distanceToInk[i]! - depthInside[i]!) * scale
+        if (v < 0)
+          v = 0
+        else if (v > 255)
+          v = 255
+        dst[p] = 255
+        dst[p + 1] = 255
+        dst[p + 2] = 255
+        dst[p + 3] = v | 0
+      }
     }
     return out
   }
@@ -743,63 +785,111 @@ function createImageData(width: number, height: number): ImageData {
   return { data, width, height, colorSpace: 'srgb' } as unknown as ImageData
 }
 
+const SDF_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+let sdfScratchInside = new Int32Array(0)
+let sdfScratchOutside = new Int32Array(0)
+
 // Chamfer 3-4 two-pass distance transform on a flat w*h int32 buffer where
 // seed cells are 0 and everything else is a large sentinel.
+// Interior pixels run branchlessly without per-pixel border checks.
 function chamfer34(buf: Int32Array, w: number, h: number): void {
-  // Forward pass.
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x
-      let v = buf[i]
-      if (y > 0) {
-        if (x > 0) {
-          const c = buf[i - w - 1] + 4
-          if (c < v)
-            v = c
-        }
-        const c2 = buf[i - w] + 3
-        if (c2 < v)
-          v = c2
-        if (x < w - 1) {
-          const c3 = buf[i - w + 1] + 4
-          if (c3 < v)
-            v = c3
-        }
-      }
-      if (x > 0) {
-        const c4 = buf[i - 1] + 3
-        if (c4 < v)
-          v = c4
-      }
-      buf[i] = v
+  if (w <= 0 || h <= 0)
+    return
+  const lastX = w - 1
+  const lastY = h - 1
+
+  // Forward pass — row 0 (no top neighbours).
+  for (let x = 1; x < w; x++) {
+    const c = buf[x - 1]! + 3
+    if (c < buf[x]!)
+      buf[x] = c
+  }
+  // Forward pass — rows 1..h-1.
+  for (let y = 1; y < h; y++) {
+    const row = y * w
+    // x = 0
+    let v = buf[row]!
+    let c = buf[row - w]! + 3
+    if (c < v) v = c
+    if (w > 1) {
+      c = buf[row - w + 1]! + 4
+      if (c < v) v = c
+    }
+    buf[row] = v
+    // Interior x = 1..w-2 (branchless).
+    for (let i = row + 1, end = row + lastX; i < end; i++) {
+      let vi = buf[i]!
+      if (vi === 0)
+        continue
+      c = buf[i - w - 1]! + 4
+      if (c < vi) vi = c
+      c = buf[i - w]! + 3
+      if (c < vi) vi = c
+      c = buf[i - w + 1]! + 4
+      if (c < vi) vi = c
+      c = buf[i - 1]! + 3
+      if (c < vi) vi = c
+      buf[i] = vi
+    }
+    // x = w - 1
+    if (lastX > 0) {
+      const i = row + lastX
+      let vr = buf[i]!
+      c = buf[i - w - 1]! + 4
+      if (c < vr) vr = c
+      c = buf[i - w]! + 3
+      if (c < vr) vr = c
+      c = buf[i - 1]! + 3
+      if (c < vr) vr = c
+      buf[i] = vr
     }
   }
-  // Backward pass.
-  for (let y = h - 1; y >= 0; y--) {
-    for (let x = w - 1; x >= 0; x--) {
-      const i = y * w + x
-      let v = buf[i]
-      if (y < h - 1) {
-        if (x < w - 1) {
-          const c = buf[i + w + 1] + 4
-          if (c < v)
-            v = c
-        }
-        const c2 = buf[i + w] + 3
-        if (c2 < v)
-          v = c2
-        if (x > 0) {
-          const c3 = buf[i + w - 1] + 4
-          if (c3 < v)
-            v = c3
-        }
-      }
-      if (x < w - 1) {
-        const c4 = buf[i + 1] + 3
-        if (c4 < v)
-          v = c4
-      }
-      buf[i] = v
+
+  // Backward pass — bottom row (no bottom neighbours).
+  const bottomRow = lastY * w
+  for (let x = lastX - 1; x >= 0; x--) {
+    const i = bottomRow + x
+    const c = buf[i + 1]! + 3
+    if (c < buf[i]!)
+      buf[i] = c
+  }
+  // Backward pass — rows h-2..0.
+  for (let y = lastY - 1; y >= 0; y--) {
+    const row = y * w
+    // x = w - 1
+    let v = buf[row + lastX]!
+    let c = buf[row + lastX + w]! + 3
+    if (c < v) v = c
+    if (lastX > 0) {
+      c = buf[row + lastX + w - 1]! + 4
+      if (c < v) v = c
+    }
+    buf[row + lastX] = v
+    // Interior x = w-2..1 (branchless).
+    for (let i = row + lastX - 1; i > row; i--) {
+      let vi = buf[i]!
+      if (vi === 0)
+        continue
+      c = buf[i + w + 1]! + 4
+      if (c < vi) vi = c
+      c = buf[i + w]! + 3
+      if (c < vi) vi = c
+      c = buf[i + w - 1]! + 4
+      if (c < vi) vi = c
+      c = buf[i + 1]! + 3
+      if (c < vi) vi = c
+      buf[i] = vi
+    }
+    // x = 0
+    if (lastX > 0) {
+      let vl = buf[row]!
+      c = buf[row + w + 1]! + 4
+      if (c < vl) vl = c
+      c = buf[row + w]! + 3
+      if (c < vl) vl = c
+      c = buf[row + 1]! + 3
+      if (c < vl) vl = c
+      buf[row] = vl
     }
   }
 }

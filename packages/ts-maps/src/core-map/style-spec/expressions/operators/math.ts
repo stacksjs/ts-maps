@@ -28,11 +28,51 @@ function mergeDeps(children: CompiledExpression[]): {
   return { dependsOnZoom: z, dependsOnFeature: f, dependsOnFeatureState: s }
 }
 
+function isRawNumericLiteral(raw: unknown): raw is number {
+  return typeof raw === 'number' && !Number.isNaN(raw)
+}
+
 export function registerMathOps(): void {
   // `+` / `*` — n-ary reductions. Empty lists are identity (0 / 1).
   registerOperator('+', (args, compile, path) => {
     const children = args.map((a, i) => compile(a, 'number', path.concat(i + 1)))
     const expr = ['+', ...args]
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const a = children[0]!
+      const b = children[1]!
+      if (isRawNumericLiteral(args[1])) {
+        const bv = args[1]
+        return {
+          evaluate: (ctx) => {
+            const av = a.evaluate(ctx)
+            if (typeof av !== 'number' || Number.isNaN(av))
+              throw new ExpressionError(`"+": expected number, got ${String(av)}`, expr)
+            return av + bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      if (isRawNumericLiteral(args[0])) {
+        const av = args[0]
+        return {
+          evaluate: (ctx) => {
+            const bv = b.evaluate(ctx)
+            if (typeof bv !== 'number' || Number.isNaN(bv))
+              throw new ExpressionError(`"+": expected number, got ${String(bv)}`, expr)
+            return av + bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      return {
+        evaluate: ctx => expectNumber(a.evaluate(ctx), '+', expr) + expectNumber(b.evaluate(ctx), '+', expr),
+        returnType: 'number',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         let acc = 0
@@ -41,13 +81,49 @@ export function registerMathOps(): void {
         return acc
       },
       returnType: 'number',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
   registerOperator('*', (args, compile, path) => {
     const children = args.map((a, i) => compile(a, 'number', path.concat(i + 1)))
     const expr = ['*', ...args]
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const a = children[0]!
+      const b = children[1]!
+      if (isRawNumericLiteral(args[1])) {
+        const bv = args[1]
+        return {
+          evaluate: (ctx) => {
+            const av = a.evaluate(ctx)
+            if (typeof av !== 'number' || Number.isNaN(av))
+              throw new ExpressionError(`"*": expected number, got ${String(av)}`, expr)
+            return av * bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      if (isRawNumericLiteral(args[0])) {
+        const av = args[0]
+        return {
+          evaluate: (ctx) => {
+            const bv = b.evaluate(ctx)
+            if (typeof bv !== 'number' || Number.isNaN(bv))
+              throw new ExpressionError(`"*": expected number, got ${String(bv)}`, expr)
+            return av * bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      return {
+        evaluate: ctx => expectNumber(a.evaluate(ctx), '*', expr) * expectNumber(b.evaluate(ctx), '*', expr),
+        returnType: 'number',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         let acc = 1
@@ -56,7 +132,7 @@ export function registerMathOps(): void {
         return acc
       },
       returnType: 'number',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
@@ -139,6 +215,46 @@ export function registerMathOps(): void {
       throw new ExpressionError('"min" expects at least 1 argument', ['min'], path)
     const children = args.map((a, i) => compile(a, 'number', path.concat(i + 1)))
     const expr = ['min', ...args]
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const a = children[0]!
+      const b = children[1]!
+      if (isRawNumericLiteral(args[0])) {
+        const av = args[0]
+        return {
+          evaluate: (ctx) => {
+            const bv = b.evaluate(ctx)
+            if (typeof bv !== 'number' || Number.isNaN(bv))
+              throw new ExpressionError(`"min": expected number, got ${String(bv)}`, expr)
+            return av < bv ? av : bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      if (isRawNumericLiteral(args[1])) {
+        const bv = args[1]
+        return {
+          evaluate: (ctx) => {
+            const av = a.evaluate(ctx)
+            if (typeof av !== 'number' || Number.isNaN(av))
+              throw new ExpressionError(`"min": expected number, got ${String(av)}`, expr)
+            return av < bv ? av : bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      return {
+        evaluate: (ctx) => {
+          const av = expectNumber(a.evaluate(ctx), 'min', expr)
+          const bv = expectNumber(b.evaluate(ctx), 'min', expr)
+          return av < bv ? av : bv
+        },
+        returnType: 'number',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         let m = Infinity
@@ -149,7 +265,7 @@ export function registerMathOps(): void {
         return m
       },
       returnType: 'number',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
@@ -158,6 +274,46 @@ export function registerMathOps(): void {
       throw new ExpressionError('"max" expects at least 1 argument', ['max'], path)
     const children = args.map((a, i) => compile(a, 'number', path.concat(i + 1)))
     const expr = ['max', ...args]
+    const deps = mergeDeps(children)
+    if (children.length === 2) {
+      const a = children[0]!
+      const b = children[1]!
+      if (isRawNumericLiteral(args[0])) {
+        const av = args[0]
+        return {
+          evaluate: (ctx) => {
+            const bv = b.evaluate(ctx)
+            if (typeof bv !== 'number' || Number.isNaN(bv))
+              throw new ExpressionError(`"max": expected number, got ${String(bv)}`, expr)
+            return av > bv ? av : bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      if (isRawNumericLiteral(args[1])) {
+        const bv = args[1]
+        return {
+          evaluate: (ctx) => {
+            const av = a.evaluate(ctx)
+            if (typeof av !== 'number' || Number.isNaN(av))
+              throw new ExpressionError(`"max": expected number, got ${String(av)}`, expr)
+            return av > bv ? av : bv
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
+      return {
+        evaluate: (ctx) => {
+          const av = expectNumber(a.evaluate(ctx), 'max', expr)
+          const bv = expectNumber(b.evaluate(ctx), 'max', expr)
+          return av > bv ? av : bv
+        },
+        returnType: 'number',
+        ...deps,
+      }
+    }
     return {
       evaluate: (ctx) => {
         let m = -Infinity
@@ -168,7 +324,7 @@ export function registerMathOps(): void {
         return m
       },
       returnType: 'number',
-      ...mergeDeps(children),
+      ...deps,
     }
   })
 
@@ -179,14 +335,22 @@ export function registerMathOps(): void {
         throw new ExpressionError(`"${name}" expects 1 argument, got ${args.length}`, [name, ...args], path)
       const inner = compile(args[0], 'number', path.concat(1))
       const expr = [name, ...args]
+      const deps = mergeDeps([inner])
+      if (validate) {
+        return {
+          evaluate: (ctx) => {
+            const v = expectNumber(inner.evaluate(ctx), name, expr)
+            validate(v, expr)
+            return fn(v)
+          },
+          returnType: 'number',
+          ...deps,
+        }
+      }
       return {
-        evaluate: (ctx) => {
-          const v = expectNumber(inner.evaluate(ctx), name, expr)
-          if (validate) validate(v, expr)
-          return fn(v)
-        },
+        evaluate: ctx => fn(expectNumber(inner.evaluate(ctx), name, expr)),
         returnType: 'number',
-        ...mergeDeps([inner]),
+        ...deps,
       }
     })
   }

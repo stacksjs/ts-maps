@@ -35,14 +35,30 @@ export interface GlobeProjection extends ProjectionLike {
 }
 
 const earthRadius = SphericalMercator.R
+const DEG_TO_RAD = Math.PI / 180
+const RAD_TO_DEG = 180 / Math.PI
 
 // Standard: longitude around Y axis, latitude tilts around the X axis.
 // Coordinates are on a unit sphere so the renderer can scale to whatever
 // world size it uses. +Z points toward lat=0, lng=0; +Y is north.
 function latLngToUnitSphere(latlng: any): GlobeVec3 {
-  const ll = new LatLng(latlng)
-  const phi = ll.lat * Math.PI / 180
-  const lambda = ll.lng * Math.PI / 180
+  let lat: number
+  let lng: number
+  if (Array.isArray(latlng)) {
+    lat = +latlng[0]
+    lng = +latlng[1]
+  }
+  else if (latlng && typeof latlng === 'object' && 'lat' in latlng) {
+    lat = +latlng.lat
+    lng = +('lng' in latlng ? latlng.lng : latlng.lon)
+  }
+  else {
+    const ll = new LatLng(latlng)
+    lat = ll.lat
+    lng = ll.lng
+  }
+  const phi = lat * DEG_TO_RAD
+  const lambda = lng * DEG_TO_RAD
   const cosPhi = Math.cos(phi)
   return {
     x: cosPhi * Math.sin(lambda),
@@ -52,10 +68,15 @@ function latLngToUnitSphere(latlng: any): GlobeVec3 {
 }
 
 function unitSphereToLatLng(v: GlobeVec3): LatLng {
-  const r = Math.hypot(v.x, v.y, v.z) || 1
-  const phi = Math.asin(Math.max(-1, Math.min(1, v.y / r)))
-  const lambda = Math.atan2(v.x, v.z)
-  return new LatLng(phi * 180 / Math.PI, lambda * 180 / Math.PI)
+  const vx = v.x
+  const vy = v.y
+  const vz = v.z
+  const r = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1
+  const ny = vy / r
+  const clamped = ny < -1 ? -1 : ny > 1 ? 1 : ny
+  const phi = Math.asin(clamped)
+  const lambda = Math.atan2(vx, vz)
+  return new LatLng(phi * RAD_TO_DEG, lambda * RAD_TO_DEG)
 }
 
 // Smoothly transition between globe view (low zoom) and Mercator (high zoom).

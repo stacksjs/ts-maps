@@ -45,8 +45,12 @@ function compare(a: unknown, b: unknown): number {
   return Number.NaN
 }
 
-function isConstantExpr(e: CompiledExpression): boolean {
-  return !e.dependsOnZoom && !e.dependsOnFeature && !e.dependsOnFeatureState
+function isRawLiteral(raw: unknown): boolean {
+  return raw === null
+    || typeof raw === 'number'
+    || typeof raw === 'string'
+    || typeof raw === 'boolean'
+    || (Array.isArray(raw) && raw.length === 2 && raw[0] === 'literal')
 }
 
 const CONST_CTX = { zoom: 0 }
@@ -68,8 +72,8 @@ export function registerLogicalOps(): void {
       throw new ExpressionError(`"==" expects 2 arguments, got ${args.length}`, ['==', ...args], path)
     const a = compile(args[0], 'value', path.concat(1))
     const b = compile(args[1], 'value', path.concat(2))
-    const aConst = isConstantExpr(a)
-    const bConst = isConstantExpr(b)
+    const aConst = isRawLiteral(args[0])
+    const bConst = isRawLiteral(args[1])
     if (bConst && !aConst) {
       const bv = b.evaluate(CONST_CTX)
       return {
@@ -102,8 +106,8 @@ export function registerLogicalOps(): void {
       throw new ExpressionError(`"!=" expects 2 arguments, got ${args.length}`, ['!=', ...args], path)
     const a = compile(args[0], 'value', path.concat(1))
     const b = compile(args[1], 'value', path.concat(2))
-    const aConst = isConstantExpr(a)
-    const bConst = isConstantExpr(b)
+    const aConst = isRawLiteral(args[0])
+    const bConst = isRawLiteral(args[1])
     if (bConst && !aConst) {
       const bv = b.evaluate(CONST_CTX)
       return {
@@ -138,8 +142,8 @@ export function registerLogicalOps(): void {
       const a = compile(args[0], 'value', path.concat(1))
       const b = compile(args[1], 'value', path.concat(2))
       const deps = mergeDeps([a, b])
-      // Constant numeric RHS fast path (e.g. `['>=', ['get', 'rank'], 3]`).
-      if (isConstantExpr(b)) {
+      // Constant numeric/string RHS fast path (e.g. `['>=', ['get', 'rank'], 3]`).
+      if (isRawLiteral(args[1])) {
         const bv = b.evaluate(CONST_CTX)
         if (typeof bv === 'number' && !Number.isNaN(bv)) {
           if (name === '<') {
@@ -388,12 +392,12 @@ export function registerLogicalOps(): void {
     const fallback = compile(args[args.length - 1], expected, path.concat(args.length))
     all.push(fallback)
     // Constant-value fast path: when every branch output and the fallback are
-    // constant, map labels directly to their resolved values to skip the
+    // raw literals, map labels directly to their resolved values to skip the
     // second `.evaluate(ctx)` dispatch on every feature.
-    let allConstOutputs = isConstantExpr(fallback)
+    let allConstOutputs = isRawLiteral(args[args.length - 1])
     if (allConstOutputs) {
-      for (const v of table.values()) {
-        if (!isConstantExpr(v)) {
+      for (let i = 2; i < args.length - 1; i += 2) {
+        if (!isRawLiteral(args[i])) {
           allConstOutputs = false
           break
         }

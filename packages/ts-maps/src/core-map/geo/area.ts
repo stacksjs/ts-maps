@@ -18,6 +18,9 @@ export type Polygon = Ring[]
 export type MultiPolygon = Polygon[]
 
 const RAD = Math.PI / 180
+const HALF_RAD = Math.PI / 360
+const HALF_R2_RAD = (EARTH_RADIUS * EARTH_RADIUS * RAD) / 2
+const TWO_R = 2 * EARTH_RADIUS
 
 /**
  * Signed area of one ring in square metres, positive when it winds
@@ -30,31 +33,32 @@ const RAD = Math.PI / 180
  * Coordinates are `[longitude, latitude]`, the order GeoJSON uses.
  */
 export function ringArea(ring: Ring): number {
-  if (ring.length < 3)
+  const len = ring.length
+  if (len < 3)
     return 0
 
-  // Spherical excess, in the form used for polygons on a sphere: each edge
-  // contributes the area of the wedge between it and the meridian, and the
-  // contributions cancel except over the enclosed region.
+  // Spherical excess, in the form used for polygons on a sphere: carry sin(lat)
+  // across consecutive vertices so each vertex computes Math.sin once instead of twice.
   let total = 0
-  for (let i = 0, len = ring.length; i < len; i++) {
-    const p1 = ring[i]
-    const p2 = ring[(i + 1) % len]
-    // The longitude difference is taken the short way round. A ring crossing
-    // the antimeridian is recorded as a jump from 179.99 to -179.99, and read
-    // literally that edge spans the planet — a strip a few metres wide off
-    // Fiji would measure as forty billion square metres. No legitimate edge
-    // spans more than half the world, so the shorter way is always the one
-    // that was run.
-    let dLng = p2[0] - p1[0]
+  let p1 = ring[0]!
+  let sin1 = Math.sin(p1[1]! * RAD)
+  const firstSin = sin1
+  for (let i = 0; i < len; i++) {
+    const nextIdx = i + 1
+    const p2 = nextIdx < len ? ring[nextIdx]! : ring[0]!
+    const sin2 = nextIdx < len ? Math.sin(p2[1]! * RAD) : firstSin
+    // The longitude difference is taken the short way round.
+    let dLng = p2[0]! - p1[0]!
     if (dLng > 180)
       dLng -= 360
     else if (dLng < -180)
       dLng += 360
-    total += dLng * RAD * (2 + Math.sin(p1[1] * RAD) + Math.sin(p2[1] * RAD))
+    total += dLng * (2 + sin1 + sin2)
+    p1 = p2
+    sin1 = sin2
   }
 
-  return (total * EARTH_RADIUS * EARTH_RADIUS) / 2
+  return total * HALF_R2_RAD
 }
 
 /**
@@ -91,22 +95,34 @@ export function multiPolygonArea(multi: MultiPolygon): number {
  * perimeters were earned by quite different runs.
  */
 export function ringPerimeter(ring: Ring, closed = true): number {
+  const len = ring.length
+  const end = closed ? len : len - 1
+  if (end <= 0)
+    return 0
   let total = 0
-  const end = closed ? ring.length : ring.length - 1
-  for (let i = 0; i < end; i++)
-    total += haversine(ring[i], ring[(i + 1) % ring.length])
+  let p1 = ring[0]!
+  let cos1 = Math.cos(p1[1]! * RAD)
+  const firstCos = cos1
+  for (let i = 0; i < end; i++) {
+    const nextIdx = i + 1
+    const p2 = nextIdx < len ? ring[nextIdx]! : ring[0]!
+    const cos2 = nextIdx < len ? Math.cos(p2[1]! * RAD) : firstCos
+    const sLat = Math.sin((p2[1]! - p1[1]!) * HALF_RAD)
+    const sLng = Math.sin((p2[0]! - p1[0]!) * HALF_RAD)
+    const h = sLat * sLat + sLng * sLng * cos1 * cos2
+    total += TWO_R * Math.asin(h >= 1 ? 1 : Math.sqrt(h))
+    p1 = p2
+    cos1 = cos2
+  }
   return total
 }
 
 /** Great-circle distance between two `[lng, lat]` positions, in metres. */
 export function haversine(a: Position, b: Position): number {
-  const dLat = (b[1] - a[1]) * RAD
-  const dLng = (b[0] - a[0]) * RAD
-  const lat1 = a[1] * RAD
-  const lat2 = b[1] * RAD
-
-  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
-  return 2 * EARTH_RADIUS * Math.asin(Math.min(1, Math.sqrt(h)))
+  const sLat = Math.sin((b[1]! - a[1]!) * HALF_RAD)
+  const sLng = Math.sin((b[0]! - a[0]!) * HALF_RAD)
+  const h = sLat * sLat + sLng * sLng * Math.cos(a[1]! * RAD) * Math.cos(b[1]! * RAD)
+  return TWO_R * Math.asin(h >= 1 ? 1 : Math.sqrt(h))
 }
 
 export interface FormatAreaOptions {
