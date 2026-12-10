@@ -22,34 +22,49 @@ It needs no API key. Every example here draws
 
 ## What it does
 
-- **Camera.** Fractional zoom, rotation (`bearing`) and tilt (`pitch`, up to
-  85°). `flyTo`, `easeTo` and `jumpTo` move them together.
+- **Camera & gestures.** Smooth fractional zoom anchored to the pointer,
+  rotation (`bearing`) and tilt (`pitch`, up to 85°), inertial pan and rotate
+  with magnetic north snap, one-handed double-tap-and-drag zoom, 4-corner
+  box zoom, `Alt+Arrow` keyboard rotate/tilt, and persistent viewport padding
+  (`setPadding`). `flyTo`, `easeTo`, `jumpTo`, `zoomTo`, `resetNorth`,
+  `resetNorthPitch`, `snapToNorth` and `cameraForBounds` drive the camera
+  together while respecting `prefers-reduced-motion`.
 - **Vector tiles and styles.** Vector tiles (MVT) and PMTiles archives are
-  decoded in the library. Styles follow the Mapbox GL Style Spec, with `background`,
-  `fill`, `line`, `circle`, `symbol`, `raster`, `hillshade`, `heatmap` and
-  `fill-extrusion` layers and expressions. The built-in basemaps are
-  `styles.light`, `styles.dark`, `styles.transit`, `styles.satellite` and
-  `styles.hybrid`.
-- **Labels.** Text and icons are placed along lines and at points, and labels
-  that would overlap are dropped.
-- **3D.** Extruded buildings, glTF landmark models, trees, sky and fog, and
+  decoded off the main thread in a worker pool. Styles follow the Mapbox GL
+  Style Spec, with `background`, `fill`, `line`, `circle`, `symbol`, `raster`,
+  `hillshade`, `heatmap` and `fill-extrusion` layers and expressions. Built-in
+  basemaps include `styles.light`, `styles.dark`, `styles.delivery`,
+  `styles.transit`, `styles.satellite`, `styles.hybrid` and `styles.mapshq`
+  with full landcover (`ice`, `rock`, `sand`, `wood`), parks, waterways,
+  paths, rail and motorway hierarchy.
+- **Labels.** Text and icons are placed along lines and at points with
+  cross-tile collision detection, bounded sprite caching and smooth fades.
+- **3D.** Extruded buildings with directional lighting and base ambient
+  occlusion, glTF landmark models, procedural 3D trees, sky and fog, and
   custom WebGL2 layers.
-- **Globe.** With `projection: 'globe'`, the map zoomed out is a sphere drawn
-  from the same tiles.
-- **Terrain.** The ground raised in 3D from a `raster-dem` source, with
-  labels and markers standing on it, plus hillshading and ground heights.
+- **Globe.** With `projection: 'globe'`, the map zoomed out is a WebGL sphere
+  drawn from the same tiles with a frame-locked handoff into the flat map.
+- **Terrain.** Real-time 3D GPU terrain raised from a `raster-dem` source with
+  alpine relief lighting, aerial perspective haze, physical metres-per-pixel
+  Horn hillshading, labels and markers on the surface, and ground heights.
 - **Your own data.** GeoJSON sources with clustering and heatmaps, styled like
-  the basemap. Leaflet-style `Marker`, `Popup`, `Polyline`, `Polygon`,
-  `Circle` and `GeoJSON` layers on top.
+  the basemap. Leaflet-style `Marker`, `Popup`, `Tooltip`, `Polyline`,
+  `Polygon`, `Circle`, `GeoJSON`, `LiveRouteLayer`, `RouteEditor`,
+  `ImageOverlay` and `VideoOverlay` layers on top.
 - **Search and navigation.** A search box like Apple Maps', turn-by-turn
   guidance with a voice and lane hints, and geocoding, directions, isochrone
   and matrix services. The defaults need no key.
 - **Offline.** Download an area, and the map, search and directions keep
   working there with no connection.
-- **Controls.** Zoom, compass, scale, locate, fullscreen, map type, offline
-  maps, indoor floor plans and street-level pictures. They follow a light or
-  dark theme and speak the reader's language: English and German are built
-  in, and `addMessages` adds another.
+- **Controls & accessibility.** Zoom, navigation compass (with `Shift`-click
+  3D tilt toggle), scale, locate, recenter, fullscreen, layers, map type,
+  geocoder, offline maps, indoor floor plans, street-level pictures and
+  `cooperativeGestures`. Full keyboard navigation (`/` quick search, arrow
+  menus, `Escape` dismissal), ARIA states, light/dark themes and localization
+  (`addMessages`).
+- **Performance.** Paint-hoisted Canvas2D tile drawing, distance-based tilted
+  tile LOD, bounded tile/sprite/mesh caches, DPR capping, async image
+  decoding and zero idle animation loops.
 - **Server side.** Static SVG maps, a PMTiles tile server for Bun or
   Cloudflare Workers, and a place-search index of your own.
 - **Framework bindings.** React, Vue, Nuxt, Svelte, Solid, stx and React
@@ -122,22 +137,51 @@ stands in place of it.
 Each line here is a move of its own:
 
 ```ts
-// Arc out and back in. Center and zoom are arguments, as in Leaflet.
+// Arc out and back in with parabolic pitch relaxation and descent tile prewarming.
 map.flyTo([51.5074, -0.1278], 13)
-map.flyTo([35.6762, 139.6503], 12, { pitch: 45, bearing: 20, duration: 4000 }) // ms
+map.flyTo([35.6762, 139.6503], 12, { pitch: 45, bearing: 20, maxDuration: 3200 }) // ms
 
-// Glide any part of the camera, or set it at once.
+// Glide any part of the camera, zoom smoothly, or set it at once.
 map.easeTo({ bearing: 30, pitch: 50, duration: 900 })
+map.zoomTo(15, { duration: 400 })
 map.jumpTo({ center: [48.8566, 2.3522], zoom: 14, bearing: 0, pitch: 0 })
 
-// Fit an area: south-west and north-east corners.
-map.fitBounds([[40.70, -74.02], [40.80, -73.93]], { padding: [40, 40] })
+// Return to north (and flat ground), or compute a camera for bounds without moving.
+map.resetNorth()
+map.resetNorthPitch()
+map.snapToNorth()
+const camera = map.cameraForBounds([[40.70, -74.02], [40.80, -73.93]], { padding: 48 })
+
+// Keep persistent viewport padding (e.g. for a floating sidebar or bottom sheet).
+map.setPadding({ left: 320, bottom: 80 })
+map.fitBounds([[40.70, -74.02], [40.80, -73.93]])
 
 map.on('moveend', () => console.log(map.getCenter(), map.getZoom()))
 ```
 
-When the reader has asked for reduced motion, `flyTo` and `easeTo` jump
-instead of animating. See [The map](https://ts-maps.stacksjs.com/concepts/map).
+When the reader has asked for reduced motion, `flyTo`, `easeTo`, `zoomTo`,
+`resetNorth` and popup auto-pan snap instead of animating. Pass
+`essential: true` on a transition when motion is strictly needed.
+
+#### Pointer, touch and keyboard controls
+
+| Gesture / Key | Action |
+| --- | --- |
+| Drag / `Arrow` keys (`Shift+Arrow` 3×) | Pan with smooth momentum inertia |
+| Scroll wheel / trackpad pinch / `+` `-` | Cursor-anchored continuous zoom with instant direction reversal |
+| Double-click / double-tap (`Shift` zooms out) | Compound zoom step; double-tap-and-drag zooms one-handed on touch |
+| Two-finger tap (touch) | Quick zoom out |
+| Right-drag / `Alt+drag` / two-finger twist & drag | Rotate bearing & tilt pitch with coast inertia and north snap (`Escape` cancels) |
+| `Alt+ArrowLeft` / `Alt+ArrowRight` | Rotate bearing ±15° (`Alt+Shift` ±30°) |
+| `Alt+ArrowUp` / `Alt+ArrowDown` | Tilt pitch ±10° (`Alt+Shift` ±20°) |
+| `Shift+drag` | 4-corner marquee box zoom (works rotated & tilted; `Escape` cancels) |
+| `Shift`-click compass (at north) | Toggle smoothly between flat (`0°`) and 3D perspective (`55°`) |
+| `/` (when Search or Geocoder control is active) | Focus place search immediately |
+
+Enable `cooperativeGestures: true` on embedded maps so plain page scrolls and
+single-finger swipes pass through to the page, showing a subtle hint that
+dismisses the instant the reader holds `⌘`/`Ctrl` or uses two fingers. See
+[The map](https://ts-maps.stacksjs.com/concepts/map).
 
 ### Your own data
 
@@ -254,14 +298,21 @@ map.setStyle(styles.dark({ url }))
 map.setTheme('dark') // the controls and popups, to match
 
 styles.light({ url, emphasis: 'driving' }) // roads first, as in Apple's Driving map
+styles.delivery({ url, theme: 'light' })   // crisp 2D outlined buildings and muted POIs for fleet/delivery apps
 styles.transit({ url })                    // rail and tram lines in colour
 styles.hybrid({ url })                     // Esri imagery, with roads and names over it
 styles.satellite()                         // imagery alone
+styles.mapshq({ key, theme: 'dark' })      // MapsHQ hosted tiles with header-based auth
 ```
 
-The theme colours the controls, popups and attribution, not the basemap.
-`theme: 'auto'` follows the page's light or dark mode. See
-[Styles & theming](https://ts-maps.stacksjs.com/concepts/styles-and-theming).
+All built-in vector basemaps share one unified layer skeleton — ground,
+differentiated landcover (`ice`, `rock`, `sand`, `wood`), parks, water and
+waterways, dashed paths and rail, road casings, minor/major/motorway
+hierarchy, buildings, boundaries and collision-aware labels — so switching
+between light and dark themes diffs paint properties smoothly without
+re-fetching tiles. The theme colours the controls, popups and attribution
+(defaulting to `MapsHQ`), and `theme: 'auto'` follows the page's light or
+dark mode. See [Styles & theming](https://ts-maps.stacksjs.com/concepts/styles-and-theming).
 
 ### 3D buildings, landmarks and trees
 
@@ -349,11 +400,13 @@ map.on('click', (e) => {
 })
 ```
 
-`setTerrain` raises the ground by the DEM's heights: mountains stand up and
-valleys sink, draped with the map's own tiles. Labels, markers and popups
-stand on the surface, and a click lands on the slope under the pointer. It
-needs WebGL; without it the map stays flat and the heights are still there
-for `queryTerrainElevation`. See
+`setTerrain` raises the ground by the DEM's heights with real-time GPU alpine
+relief lighting and distance-based aerial perspective haze: mountains stand up
+and valleys sink, draped with the map's own tiles, while 2D `hillshade` layers
+use physical metres-per-pixel Horn shading. Labels, markers and popups stand
+on the surface, and a click lands on the slope under the pointer. It needs
+WebGL; without it the map stays flat and the heights are still there for
+`queryTerrainElevation`. See
 [Terrain](https://ts-maps.stacksjs.com/concepts/terrain).
 
 ### Search and turn-by-turn
@@ -457,6 +510,25 @@ Choosing a map type keeps the camera and the layers your page added. See
 [Indoor maps](https://ts-maps.stacksjs.com/concepts/indoor),
 [Look Around](https://ts-maps.stacksjs.com/concepts/look-around) and
 [Controls](https://ts-maps.stacksjs.com/concepts/controls).
+
+### Live routes and route editing
+
+`LiveRouteLayer` updates an active route and live position marker without
+replacing layers or moving the camera, preserving recording gaps and privacy
+cuts across segments. Pair it with `control.recenter({ onClick })` for a
+floating recenter button, or use `RouteEditor` for interactive drag-to-reshape
+waypoints:
+
+```ts
+import { control, LiveRouteLayer } from 'ts-maps'
+
+const live = new LiveRouteLayer({ color: '#007aff' }).addTo(map)
+live.update([[[34.01, -118.50], [34.02, -118.51]]], [34.02, -118.51])
+// A hidden or revoked position is removed immediately.
+live.update([], null)
+
+control.recenter({ onClick: m => m.flyToBounds(live.getBounds(), { padding: 48 }) }).addTo(map)
+```
 
 ### Static maps
 
