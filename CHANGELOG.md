@@ -1,5 +1,84 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.23...v0.6.0)
+
+## ✨ Features
+
+- **showcase**: add zero-dependency JS/TS syntax highlighting and copy button for code snippets ([571ccb1](https://github.com/stacksjs/ts-maps/commit/571ccb1)) _(by Chris)_
+- **ux,css**: polish popup/layers/zoom-box chrome, add showcase 'R' reset, and pause hidden tabs ([86761f4](https://github.com/stacksjs/ts-maps/commit/86761f4)) _(by Chris)_
+- **controls**: toggle Layers on click/Space, dedupe Fullscreen events, add Geocoder '/' shortcut, and refocus map ([c94aace](https://github.com/stacksjs/ts-maps/commit/c94aace)) _(by Chris)_
+- **overlays,perf**: improve Marker/Popup a11y, reduced-motion autoPan, and memoize overlay DOM writes ([90492a5](https://github.com/stacksjs/ts-maps/commit/90492a5)) _(by Chris)_
+- **gestures**: 4-corner rotated boxZoom, boxzoomcancel, no-op dblclick guard, and Escape rotate cancel ([dac1eaf](https://github.com/stacksjs/ts-maps/commit/dac1eaf)) _(by Chris)_
+- **ux**: prune empty tile containers on settle and add showcase shortcut hints + theme persistence ([f947b6c](https://github.com/stacksjs/ts-maps/commit/f947b6c)) _(by Chris)_
+- **controls,css**: add Search "/" shortcut, MapType arrow nav, attribution dedupe, and smooth CSS polish ([ffaf076](https://github.com/stacksjs/ts-maps/commit/ffaf076)) _(by Chris)_
+- **ux,gestures**: instant cooperative hint dismiss, Alt+Arrow keyboard rotate/pitch, and compass 3D tilt toggle ([73be0f2](https://github.com/stacksjs/ts-maps/commit/73be0f2)) _(by Chris)_
+- **styles**: add waterways, park landuse, rail/path layers, and motorway road hierarchy ([dc8d505](https://github.com/stacksjs/ts-maps/commit/dc8d505)) _(by Chris)_
+- **styles**: differentiate snow/glaciers, alpine rock, sand, and pine forest landcover in built-in palettes ([32ee613](https://github.com/stacksjs/ts-maps/commit/32ee613)) _(by Chris)_
+- **ux**: add SearchControl outside-click collapse + capped flights and showcase keyboard shortcuts ([759df3d](https://github.com/stacksjs/ts-maps/commit/759df3d)) _(by Chris)_
+- **3d,gestures**: richer 3D building lighting + single-pass fast path, and instant drag-release inertia ([becca37](https://github.com/stacksjs/ts-maps/commit/becca37)) _(by Chris)_
+- **attribution**: default attribution branding to MapsHQ and clean up showcase basemap credits ([95bbd35](https://github.com/stacksjs/ts-maps/commit/95bbd35)) _(by Chris)_
+- **terrain**: add 3D alpine relief lighting, aerial perspective haze, Horn hillshade, and eliminate depth readPixels stalls ([9e3d74a](https://github.com/stacksjs/ts-maps/commit/9e3d74a)) _(by Chris)_
+- **motion**: cross-fade theme and style switches, and settle drag inertia ([336206c](https://github.com/stacksjs/ts-maps/commit/336206c)) _(by Chris)_
+- **camera**: add parabolic flyTo pitch relaxation, descent tile prewarming, and frame-locked globe handoff ([c388db8](https://github.com/stacksjs/ts-maps/commit/c388db8)) _(by Chris)_
+- **ux**: add GeocoderControl padded flights + outside-click close and IndoorMap keyboard nav + live zoom reveal ([b0156e2](https://github.com/stacksjs/ts-maps/commit/b0156e2)) _(by Chris)_
+- **wheel-zoom**: instant direction reversal without momentum lag in ScrollWheelZoomHandler ([3a49a2c](https://github.com/stacksjs/ts-maps/commit/3a49a2c)) _(by Chris)_
+- **camera**: add persistent setPadding/getPadding, Mapbox camera helpers, and map ARIA roles ([251cfe4](https://github.com/stacksjs/ts-maps/commit/251cfe4)) _(by Chris)_
+- **overlays**: smooth tooltip fades, Space-key popup activation, focus return, and card transitions ([654e3d2](https://github.com/stacksjs/ts-maps/commit/654e3d2)) _(by Chris)_
+- **controls**: add hold-to-zoom, smooth locate flights, outside-click/Escape dismissal, and ARIA polish ([a9dba17](https://github.com/stacksjs/ts-maps/commit/a9dba17)) _(by Chris)_
+- **gestures**: add magnetic north-snap and bearing inertia to DragRotateHandler ([ff13ee2](https://github.com/stacksjs/ts-maps/commit/ff13ee2)) _(by Chris)_
+- **symbols**: asymmetric eased label fades and reduced-motion instant swap in LabelPlacer ([3e5396a](https://github.com/stacksjs/ts-maps/commit/3e5396a)) _(by Chris)_
+- **camera**: animate fitBounds smoothly, support padding in easeTo/flyTo, and prewarm target zoom tiles ([dde9155](https://github.com/stacksjs/ts-maps/commit/dde9155)) _(by Chris)_
+- **ux**: polish keyboard zoom/pan, box zoom, live control limits, and unified compass reset ([c9a504f](https://github.com/stacksjs/ts-maps/commit/c9a504f)) _(by Chris)_
+- **gestures**: add pinch momentum, rubber-band zoom limits, double-tap-drag zoom, and gesture polish ([ab71513](https://github.com/stacksjs/ts-maps/commit/ab71513)) _(by Chris)_
+- **wheel-zoom**: add trackpad smoothing, dynamic re-anchoring, center mode, and clean cancellation ([e1ec2dd](https://github.com/stacksjs/ts-maps/commit/e1ec2dd)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **ci**: verify packages/stx/dist/index.d.ts matching emitDeclarationOnly build ([f1b98a5](https://github.com/stacksjs/ts-maps/commit/f1b98a5)) _(by Chris)_
+- **camera,tiles**: normalize upright pane transform string and preserve worker fallback ([b62e298](https://github.com/stacksjs/ts-maps/commit/b62e298)) _(by Chris)_
+- **tiles**: skip decoding aborted tiles and avoid main-thread fallback on worker pool shutdown ([6470e71](https://github.com/stacksjs/ts-maps/commit/6470e71)) _(by Chris)_
+- **perf**: prevent 31M-iteration _coveringTiles CPU/RAM explosion during flyTo prewarm and release crossfade canvases ([bf7f1bd](https://github.com/stacksjs/ts-maps/commit/bf7f1bd)) _(by Chris)_
+- **ux**: decode safe attribution entities, prevent map overflow focus scroll, and polish showcase tour ([1bc1b7d](https://github.com/stacksjs/ts-maps/commit/1bc1b7d)) _(by Chris)_
+- **tiles**: prevent opacity-0 freeze, clean up aborted tiles, and throttle flyTo tile storms ([17ac88e](https://github.com/stacksjs/ts-maps/commit/17ac88e)) _(by Chris)_
+- **services**: harden MapsHQ, Valhalla, OSRM, Google, Chain, RouteBuilder, and session token handling ([3a4c44d](https://github.com/stacksjs/ts-maps/commit/3a4c44d)) _(by Chris)_
+- **core-map**: preserve class-field invariants and harden events, MVT, WebGL, expressions, symbols, and storage ([bbc182c](https://github.com/stacksjs/ts-maps/commit/bbc182c)) _(by Chris)_
+- **security**: sanitize AttributionControl HTML, harden RN WebView bridge, and lock down tile/gazetteer servers ([e9a4aad](https://github.com/stacksjs/ts-maps/commit/e9a4aad)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **layers,controls**: async tile decoding, blob URL cleanup, pause removed videos, center scale, round routes ([bdafab3](https://github.com/stacksjs/ts-maps/commit/bdafab3)) _(by Chris)_
+- **render**: cap Canvas DPR, memoize SVG/dash writes, and skip offscreen Heatmap readback ([0185d33](https://github.com/stacksjs/ts-maps/commit/0185d33)) _(by Chris)_
+- **dom,render**: skip redundant transform writes, zero-opacity tile layers, and hoist translucent line paint ([c173af9](https://github.com/stacksjs/ts-maps/commit/c173af9)) _(by Chris)_
+- **camera**: memoize pane transform writes, hoist upright pane set, and smooth tilted pan tail ([43b5006](https://github.com/stacksjs/ts-maps/commit/43b5006)) _(by Chris)_
+- **render**: hoist Canvas2D fill paint state per layer and clamp CollisionIndex.hits bounds ([322e737](https://github.com/stacksjs/ts-maps/commit/322e737)) _(by Chris)_
+- **render**: cap label sprite cache at 500, reuse symbol filters, and memoize atmosphere DOM updates ([dbcac20](https://github.com/stacksjs/ts-maps/commit/dbcac20)) _(by Chris)_
+- **globe,terrain**: coalesce globe renders per frame, cap 2048px atlas + 90ms throttle, and budget terrain patch builds ([620390f](https://github.com/stacksjs/ts-maps/commit/620390f)) _(by Chris)_
+- **core**: cut tile GPU RAM 50% with keepBuffer 1, cap worker pool & tilted LOD, and stop idle showcase rAF ([70929e0](https://github.com/stacksjs/ts-maps/commit/70929e0)) _(by Chris)_
+- **overlays**: use GPU transform scaling during zoom in ImageOverlay and avoid HTML parsing in ScaleControl ([cdb59a5](https://github.com/stacksjs/ts-maps/commit/cdb59a5)) _(by Chris)_
+- **vector-overlay**: remove fractional zoom jitter, prevent zoom-out edge clipping, and track rotate/pitch in BlanketOverlay ([fc488d7](https://github.com/stacksjs/ts-maps/commit/fc488d7)) _(by Chris)_
+- **tiles**: eliminate per-frame tile thrashing, ease tile fades, and remove marker jitter during zoom ([527b9d2](https://github.com/stacksjs/ts-maps/commit/527b9d2)) _(by Chris)_
+
+## 📝 Documentation
+
+- **readme**: document camera APIs, gestures, shortcuts, basemap hierarchy, 3D terrain lighting, and live routes ([fb1ffde](https://github.com/stacksjs/ts-maps/commit/fb1ffde)) _(by Chris)_
+
+## 💄 Styles
+
+- **ux**: polish popup entrance transitions, zoom box, tactile controls, and reduced-motion styles ([89ccc27](https://github.com/stacksjs/ts-maps/commit/89ccc27)) _(by Chris)_
+
+## ✅ Tests
+
+- **wheel-zoom**: allow the whole-zoom pixel rounding in the re-anchor test ([9d3f784](https://github.com/stacksjs/ts-maps/commit/9d3f784)) _(by Chris)_
+- **bindings**: wait for a followed zoom to land in the Solid and Svelte parity tests ([6cfccab](https://github.com/stacksjs/ts-maps/commit/6cfccab)) _(by Chris)_
+
+## 🔧 Chores
+
+- **bindings,ci**: harden framework wrappers, include stx in build/publish, and enforce class-field check in CI ([d82d44d](https://github.com/stacksjs/ts-maps/commit/d82d44d)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.22...v0.5.23)
 
 ## ✨ Features
