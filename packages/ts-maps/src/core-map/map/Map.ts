@@ -49,6 +49,7 @@ import { TerrainView } from './TerrainView'
  * decides where overzooming starts and nothing hides the layer prematurely.
  */
 const STYLE_LAYER_MAX_ZOOM = 24
+const UPRIGHT_PANES = new Set(['buildingPane', 'symbolPane', 'markerPane', 'popupPane', 'tooltipPane'])
 
 export interface MapOptions {
   /**
@@ -359,6 +360,8 @@ export class Map extends Evented {
   /** The pitch and bearing the pane transforms currently show. */
   declare _appliedPitch?: number
   declare _appliedBearing?: number
+  declare _appliedGroundCss?: string
+  declare _appliedOriginCss?: string
   declare _animateToCenter?: LatLng
   declare _animateToZoom?: number
   declare _tempFireZoomEvent?: boolean
@@ -732,20 +735,24 @@ export class Map extends Evented {
     if (!options.noMoveStart)
     this.fire('movestart')
 
-    if (options.animate === false) {
+    if (options.animate === false || (prefersReducedMotion() && !options.essential)) {
       this._move(this.unproject(to, zoom), zoom, { relayout: true })
       return this.fire('moveend')
     }
 
-    // The same deceleration curve `PosAnimation` gives a flat pan.
+    // The same deceleration curve `PosAnimation` gives a flat pan, with
+    // sub-pixel precision during the glide so tilted/globe inertia settles
+    // without a 1px staircase in the tail.
     const power = 1 / Math.max(options.easeLinearity ?? 0.25, 0.2)
     this._getCamAnim().run({
       duration: (options.duration || 0.25) * 1000,
       easing: t => 1 - (1 - t) ** power,
       onFrame: ({ t }) => {
-        this._move(this.unproject(from.add(to.subtract(from).multiplyBy(t)), zoom), zoom, { relayout: true })
+        this._move(this.unproject(from.add(to.subtract(from).multiplyBy(t)), zoom), zoom, { relayout: true, round: false })
       },
-      onEnd: () => {
+      onEnd: (completed) => {
+        if (completed)
+          this._move(this.unproject(to, zoom), zoom)
         this.fire('moveend')
       },
     })
@@ -2347,23 +2354,30 @@ export class Map extends Evented {
     // The map pane itself only ever moves.
     DomUtil.setCamera(this._mapPane, '')
 
-    const upright = new Set(['buildingPane', 'symbolPane', 'markerPane', 'popupPane', 'tooltipPane'])
+    const groundChanged = ground !== this._appliedGroundCss
+    const originChanged = originCss !== this._appliedOriginCss
     for (const [name, pane] of Object.entries(this._panes ?? {})) {
       // Nested panes inherit their parent's camera.
       if (pane === this._mapPane || pane.parentNode !== this._mapPane)
-      continue
-      if (ground && !upright.has(name)) {
-        pane.style.transformOrigin = originCss
-        pane.style.transform = ground
+        continue
+      if (ground && !UPRIGHT_PANES.has(name)) {
+        if (originChanged || pane.style.transformOrigin !== originCss)
+          pane.style.transformOrigin = originCss
+        if (groundChanged || pane.style.transform !== ground)
+          pane.style.transform = ground
       }
       else {
-        pane.style.transform = ''
-        pane.style.transformOrigin = ''
+        if (pane.style.transform)
+          pane.style.transform = ''
+        if (pane.style.transformOrigin)
+          pane.style.transformOrigin = ''
       }
     }
 
     this._appliedPitch = this._pitch
     this._appliedBearing = this._bearing
+    this._appliedGroundCss = ground
+    this._appliedOriginCss = originCss
 
     // The sky follows the horizon, which moves with every change of pitch.
     if (this._atmosphereOverlay || this._horizonDistance() < size.y / 2)
