@@ -135,8 +135,26 @@ export function distanceMeters(a: LatLngLike, b: LatLngLike): number {
   return Math.hypot((a.lng - b.lng) * kx, a.lat - b.lat) * M
 }
 
+const SEARCH_DIACRITICS_RE = /[\u0300-\u036F]/g
+
 function fold(s: string): string {
-  return s.normalize('NFKD').replace(/[\u0300-\u036F]/g, '').toLowerCase().trim()
+  const len = s.length
+  if (len === 0)
+    return ''
+  let isAscii = true
+  let clean = true
+  for (let i = 0; i < len; i++) {
+    const c = s.charCodeAt(i)
+    if (c >= 0x80) {
+      isAscii = false
+      break
+    }
+    if ((c >= 65 && c <= 90) || (i === 0 && c <= 32) || (i === len - 1 && c <= 32))
+      clean = false
+  }
+  if (isAscii)
+    return clean ? s : s.trim().toLowerCase()
+  return s.normalize('NFKD').replace(SEARCH_DIACRITICS_RE, '').toLowerCase().trim()
 }
 
 function inBounds(p: LatLngLike, b: [number, number, number, number] | undefined): boolean {

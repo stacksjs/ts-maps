@@ -235,21 +235,42 @@ export function buildGazetteerFile(path: string, sources: GeoNamesSources, opts:
   }
 }
 
+const PLACE_MARKS_RE = /\p{M}+/gu
+const PLACE_NON_ALNUM_RE = /[^\p{L}\p{N}]+/gu
+
+// Lookup table for ASCII 0..127: folded byte (a-z / 0-9), or 0 for any separator.
+const PLACE_ASCII_FOLD = new Uint8Array(128)
+for (let c = 48; c <= 57; c++) PLACE_ASCII_FOLD[c] = c
+for (let c = 65; c <= 90; c++) PLACE_ASCII_FOLD[c] = c + 32
+for (let c = 97; c <= 122; c++) PLACE_ASCII_FOLD[c] = c
+
+let placeAsciiBuf = typeof Buffer !== 'undefined' ? Buffer.allocUnsafe(256) : null
+const placeCodeScratch: number[] = []
+
+function decodeAsciiFold(pos: number, buf: Uint8Array | null): string {
+  if (pos === 0)
+    return ''
+  if (buf !== null)
+    return (buf as Buffer).toString('latin1', 0, pos)
+  const out = String.fromCharCode(...placeCodeScratch)
+  placeCodeScratch.length = 0
+  return out
+}
+
 /** Lowercase, strip accents, and reduce everything else to single spaces. */
 export function normalizePlaceText(text: string): string {
   const len = text.length
   if (len === 0)
     return ''
 
-  // Pure-ASCII fast path: returns `text` unchanged when already normalized,
-  // or folds ASCII in a single pass without NFKD + Unicode regex overhead.
-  let isAscii = true
-  let alreadyNormalized = true
+  // Single-pass pure-ASCII fast path: returns `text` unchanged when already
+  // normalized, or folds ASCII into a flat byte buffer with zero intermediate strings.
   let prevSpace = true
+  let dirtyAt = -1
   for (let i = 0; i < len; i++) {
     const c = text.charCodeAt(i)
     if (c >= 0x80) {
-      isAscii = false
+      dirtyAt = -2
       break
     }
     if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
@@ -259,35 +280,79 @@ export function normalizePlaceText(text: string): string {
       prevSpace = true
     }
     else {
-      alreadyNormalized = false
+      dirtyAt = i
+      break
     }
   }
-  if (isAscii) {
-    if (alreadyNormalized && !prevSpace)
-      return text
-    let out = ''
-    let space = true
-    for (let i = 0; i < len; i++) {
-      let c = text.charCodeAt(i)
-      if (c >= 65 && c <= 90)
-        c += 32
-      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
-        out += String.fromCharCode(c)
-        space = false
+  if (dirtyAt === -1)
+    return prevSpace ? text.slice(0, len - 1) : text
+
+  if (dirtyAt >= 0) {
+    let isAscii = true
+    let space = prevSpace
+    if (placeAsciiBuf !== null) {
+      if (len > placeAsciiBuf.length)
+        placeAsciiBuf = Buffer.allocUnsafe(Math.max(len, placeAsciiBuf.length * 2))
+      const buf = placeAsciiBuf
+      let pos = dirtyAt
+      for (let j = 0; j < dirtyAt; j++)
+        buf[j] = text.charCodeAt(j)
+      for (let i = dirtyAt; i < len; i++) {
+        const c = text.charCodeAt(i)
+        if (c >= 0x80) {
+          isAscii = false
+          break
+        }
+        const mapped = PLACE_ASCII_FOLD[c]!
+        if (mapped !== 0) {
+          buf[pos++] = mapped
+          space = false
+        }
+        else if (!space) {
+          buf[pos++] = 32
+          space = true
+        }
       }
-      else if (!space) {
-        out += ' '
-        space = true
+      if (isAscii) {
+        if (space && pos > 0)
+          pos--
+        return decodeAsciiFold(pos, buf)
       }
     }
-    return space ? out.slice(0, -1) : out
+    else {
+      placeCodeScratch.length = 0
+      for (let j = 0; j < dirtyAt; j++)
+        placeCodeScratch.push(text.charCodeAt(j))
+      for (let i = dirtyAt; i < len; i++) {
+        const c = text.charCodeAt(i)
+        if (c >= 0x80) {
+          isAscii = false
+          break
+        }
+        const mapped = PLACE_ASCII_FOLD[c]!
+        if (mapped !== 0) {
+          placeCodeScratch.push(mapped)
+          space = false
+        }
+        else if (!space) {
+          placeCodeScratch.push(32)
+          space = true
+        }
+      }
+      if (isAscii) {
+        if (space && placeCodeScratch.length > 0)
+          placeCodeScratch.pop()
+        return decodeAsciiFold(placeCodeScratch.length, null)
+      }
+      placeCodeScratch.length = 0
+    }
   }
 
   return text
     .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
+    .replace(PLACE_MARKS_RE, '')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(PLACE_NON_ALNUM_RE, ' ')
     .trim()
 }
 

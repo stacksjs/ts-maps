@@ -47,7 +47,7 @@ export async function runExtrusionSuite(): Promise<BenchmarkResult[]> {
       h.layer._invalidateMeshes()
       h.draw()
     },
-    { budgetMs: 2000, warmup: 2 },
+    { budgetMs: 800, iterations: 35, warmup: 3 },
   ))
 
   results.push(runBenchmark(
@@ -63,6 +63,7 @@ export async function runExtrusionSuite(): Promise<BenchmarkResult[]> {
       h.state[to] = { hover: true }
       h.layer._featureStateChanged(to)
     },
+    { budgetMs: 350, iterations: 15_000, warmup: 10 },
   ))
 
   const point = h.map.latLngToContainerPoint([-12, 8], 200000)
@@ -72,6 +73,7 @@ export async function runExtrusionSuite(): Promise<BenchmarkResult[]> {
     () => {
       h.layer.queryRenderedFeatures(point)
     },
+    { budgetMs: 350, iterations: 15_000, warmup: 10 },
   ))
 
   return results

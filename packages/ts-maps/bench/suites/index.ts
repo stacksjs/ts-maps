@@ -21,30 +21,45 @@ GlobalRegistrator.register()
 /* eslint-disable import/first */
 import type { BenchmarkResult } from '../runner'
 import { collectMeta, formatTable, writeReport } from '../report'
+import { runExpressionsSuite } from './expressions.bench'
 import { runExtrusionSuite } from './extrusion.bench'
 import { runGeometrySuite } from './geometry.bench'
 import { runMapSuite } from './map.bench'
+import { runMvtSuite } from './mvt.bench'
 import { runPbfSuite } from './pbf.bench'
+import { runSearchSuite } from './search.bench'
+import { runSpatialSuite } from './spatial.bench'
+import { runSymbolsSuite } from './symbols.bench'
 /* eslint-enable import/first */
 
 async function main(): Promise<void> {
   const wallStart = performance.now()
   const all: BenchmarkResult[] = []
+  const argv = process.argv.slice(2)
+  const suiteIdx = argv.indexOf('--suite')
+  const onlySuite = suiteIdx >= 0 ? argv[suiteIdx + 1]?.toLowerCase() : undefined
+
+  const suites: Array<{ name: string, run: () => BenchmarkResult[] | Promise<BenchmarkResult[]> }> = [
+    { name: 'geometry', run: runGeometrySuite },
+    { name: 'map', run: runMapSuite },
+    { name: 'pbf', run: runPbfSuite },
+    { name: 'extrusion', run: runExtrusionSuite },
+    { name: 'expressions', run: runExpressionsSuite },
+    { name: 'symbols', run: runSymbolsSuite },
+    { name: 'spatial', run: runSpatialSuite },
+    { name: 'mvt', run: runMvtSuite },
+    { name: 'search', run: runSearchSuite },
+  ]
+  const selected = onlySuite ? suites.filter(s => s.name === onlySuite) : suites
 
   /* eslint-disable no-console */
   console.log('ts-maps benchmarks\n')
 
-  console.log('[1/4] geometry')
-  all.push(...runGeometrySuite())
-
-  console.log('[2/4] map')
-  all.push(...runMapSuite())
-
-  console.log('[3/4] pbf')
-  all.push(...runPbfSuite())
-
-  console.log('[4/4] extrusion')
-  all.push(...await runExtrusionSuite())
+  for (let i = 0; i < selected.length; i++) {
+    const s = selected[i]!
+    console.log(`[${i + 1}/${selected.length}] ${s.name}`)
+    all.push(...await s.run())
+  }
 
   const wallEnd = performance.now()
   const wallMs = wallEnd - wallStart

@@ -23,8 +23,105 @@ export interface OfflineData {
   route: (waypoints: LatLngLike[], options?: DirectionsOptions) => Promise<Route[]>
 }
 
+const OFFLINE_DIACRITICS_RE = /[\u0300-\u036F]/g
+const OFFLINE_NON_ALNUM_RE = /[^\p{L}\p{N}]+/gu
+
+const OFFLINE_ASCII_FOLD = new Uint8Array(128)
+for (let c = 48; c <= 57; c++) OFFLINE_ASCII_FOLD[c] = c
+for (let c = 65; c <= 90; c++) OFFLINE_ASCII_FOLD[c] = c + 32
+for (let c = 97; c <= 122; c++) OFFLINE_ASCII_FOLD[c] = c
+
+let offlineAsciiBuf = typeof Buffer !== 'undefined' ? Buffer.allocUnsafe(256) : null
+const offlineCodeScratch: number[] = []
+
 function fold(s: string): string {
-  return s.normalize('NFKD').replace(/[\u0300-\u036F]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const len = s.length
+  if (len === 0)
+    return ''
+  let prevSpace = true
+  let dirtyAt = -1
+  for (let i = 0; i < len; i++) {
+    const c = s.charCodeAt(i)
+    if (c >= 0x80) {
+      dirtyAt = -2
+      break
+    }
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      prevSpace = false
+    }
+    else if (c === 32 && !prevSpace) {
+      prevSpace = true
+    }
+    else {
+      dirtyAt = i
+      break
+    }
+  }
+  if (dirtyAt === -1)
+    return prevSpace ? s.slice(0, len - 1) : s
+  if (dirtyAt >= 0) {
+    let isAscii = true
+    let space = prevSpace
+    if (offlineAsciiBuf !== null) {
+      if (len > offlineAsciiBuf.length)
+        offlineAsciiBuf = Buffer.allocUnsafe(Math.max(len, offlineAsciiBuf.length * 2))
+      const buf = offlineAsciiBuf
+      let pos = dirtyAt
+      for (let j = 0; j < dirtyAt; j++)
+        buf[j] = s.charCodeAt(j)
+      for (let i = dirtyAt; i < len; i++) {
+        const c = s.charCodeAt(i)
+        if (c >= 0x80) {
+          isAscii = false
+          break
+        }
+        const mapped = OFFLINE_ASCII_FOLD[c]!
+        if (mapped !== 0) {
+          buf[pos++] = mapped
+          space = false
+        }
+        else if (!space) {
+          buf[pos++] = 32
+          space = true
+        }
+      }
+      if (isAscii) {
+        if (space && pos > 0)
+          pos--
+        return pos === 0 ? '' : buf.toString('latin1', 0, pos)
+      }
+    }
+    else {
+      offlineCodeScratch.length = 0
+      for (let j = 0; j < dirtyAt; j++)
+        offlineCodeScratch.push(s.charCodeAt(j))
+      for (let i = dirtyAt; i < len; i++) {
+        const c = s.charCodeAt(i)
+        if (c >= 0x80) {
+          isAscii = false
+          break
+        }
+        const mapped = OFFLINE_ASCII_FOLD[c]!
+        if (mapped !== 0) {
+          offlineCodeScratch.push(mapped)
+          space = false
+        }
+        else if (!space) {
+          offlineCodeScratch.push(32)
+          space = true
+        }
+      }
+      if (isAscii) {
+        if (space && offlineCodeScratch.length > 0)
+          offlineCodeScratch.pop()
+        const out = offlineCodeScratch.length === 0 ? '' : String.fromCharCode(...offlineCodeScratch)
+        offlineCodeScratch.length = 0
+        return out
+      }
+      offlineCodeScratch.length = 0
+    }
+  }
+  return s.normalize('NFKD').replace(OFFLINE_DIACRITICS_RE, '').toLowerCase().replace(OFFLINE_NON_ALNUM_RE, ' ').trim()
 }
 
 const PLACE_TYPES: Record<string, GeocodingResult['placeType']> = {
@@ -58,13 +155,7 @@ function toResult(place: OfflinePlace, relevance: number): GeocodingResult {
   }
 }
 
-/**
- * How well `name` answers `query`: 1 for the whole name, less for a prefix,
- * less again for a later word, nothing if a word of the query is missing.
- */
-export function matchScore(name: string, query: string): number {
-  const n = fold(name)
-  const q = fold(query)
+function scoreFolded(n: string, q: string, terms: readonly string[]): number {
   if (!q)
     return 0
   if (n === q)
@@ -72,15 +163,38 @@ export function matchScore(name: string, query: string): number {
   if (n.startsWith(q))
     return 0.9 - Math.min(0.2, (n.length - q.length) / 100)
   const words = n.split(' ')
-  const terms = q.split(' ')
   let score = 0
-  for (const term of terms) {
-    const at = words.findIndex(w => w.startsWith(term))
+  for (let ti = 0; ti < terms.length; ti++) {
+    const term = terms[ti]!
+    let at = -1
+    for (let wi = 0; wi < words.length; wi++) {
+      if (words[wi]!.startsWith(term)) {
+        at = wi
+        break
+      }
+    }
     if (at < 0)
       return n.includes(q) ? 0.3 : 0
     score += at === 0 ? 0.75 : 0.6
   }
   return score / terms.length
+}
+
+/**
+ * How well `name` answers `query`: 1 for the whole name, less for a prefix,
+ * less again for a later word, nothing if a word of the query is missing.
+ */
+export function matchScore(name: string, query: string): number {
+  const q = fold(query)
+  if (!q)
+    return 0
+  const n = fold(name)
+  if (n === q)
+    return 1
+  if (n.startsWith(q))
+    return 0.9 - Math.min(0.2, (n.length - q.length) / 100)
+  const terms = q.split(' ')
+  return scoreFolded(n, q, terms)
 }
 
 /** Geocoding over the places named in downloaded maps. */
@@ -93,22 +207,28 @@ export class OfflineGeocoder implements GeocoderProvider {
   }
 
   async search(query: string, opts: GeocoderOptions = {}): Promise<GeocodingResult[]> {
+    const q = fold(query)
+    if (!q)
+      return []
+    const terms = q.split(' ')
     const places = await this.data.places()
     const limit = opts.limit ?? 5
+    const bbox = opts.bbox
+    const proximity = opts.proximity
     const scored: Array<{ place: OfflinePlace, score: number }> = []
-    for (const place of places) {
-      if (opts.bbox) {
-        const [w, s, e, n] = opts.bbox
-        if (place.lng < w || place.lng > e || place.lat < s || place.lat > n)
+    for (let i = 0; i < places.length; i++) {
+      const place = places[i]!
+      if (bbox) {
+        if (place.lng < bbox[0] || place.lng > bbox[2] || place.lat < bbox[1] || place.lat > bbox[3])
           continue
       }
-      const match = matchScore(place.name, query)
+      const match = scoreFolded(fold(place.name), q, terms)
       if (match <= 0)
         continue
       // Prominent places first, then the nearer of two equal matches.
       let score = match * 10 - place.rank * 0.25
-      if (opts.proximity)
-        score -= Math.log10(1 + distance(opts.proximity, place) / 1000)
+      if (proximity)
+        score -= Math.log10(1 + distance(proximity, place) / 1000)
       scored.push({ place, score })
     }
     scored.sort((a, b) => b.score - a.score)

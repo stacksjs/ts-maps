@@ -104,8 +104,8 @@ export function runBenchmark<T>(
   opts?: BenchmarkOptions,
 ): BenchmarkResult {
   const warmup = opts?.warmup ?? 10
-  const maxIter = opts?.iterations ?? 200_000
-  const budgetMs = opts?.budgetMs ?? 1000
+  const maxIter = opts?.iterations ?? 50_000
+  const budgetMs = opts?.budgetMs ?? 500
 
   const ctx = setup()
 
@@ -120,11 +120,14 @@ export function runBenchmark<T>(
   const loopDeadline = loopStart + budgetMs * 1000 // budget in microseconds
 
   let count = 0
+  let sum = 0
   while (count < maxIter) {
     const t0 = clock.now()
     iter(ctx)
     const t1 = clock.now()
-    timings.push(t1 - t0)
+    const dt = t1 - t0
+    timings.push(dt)
+    sum += dt
     count++
     // Check the wall-clock budget. We check after each iteration so
     // short-but-many benches still finish promptly.
@@ -136,8 +139,7 @@ export function runBenchmark<T>(
   const heapAfter = readHeapKb()
 
   const totalMs = (loopEnd - loopStart) / 1000
-  const sorted = timings.slice().sort((a, b) => a - b)
-  const sum = timings.reduce((acc, v) => acc + v, 0)
+  timings.sort((a, b) => a - b)
   const meanUs = count > 0 ? sum / count : 0
 
   const result: BenchmarkResult = {
@@ -145,9 +147,9 @@ export function runBenchmark<T>(
     iterations: count,
     totalMs,
     meanUs,
-    p50Us: quantileSorted(sorted, 0.5),
-    p95Us: quantileSorted(sorted, 0.95),
-    p99Us: quantileSorted(sorted, 0.99),
+    p50Us: quantileSorted(timings, 0.5),
+    p95Us: quantileSorted(timings, 0.95),
+    p99Us: quantileSorted(timings, 0.99),
     opsPerSec: totalMs > 0 ? (count * 1000) / totalMs : 0,
   }
 
@@ -155,6 +157,12 @@ export function runBenchmark<T>(
     result.memDeltaKb = heapAfter - heapBefore
     result.memNoisy = true
   }
+
+  // Reclaim temporary buffers between benchmarks so long multi-suite runs stay
+  // well within tight memory budgets.
+  const bunAny: any = typeof Bun !== 'undefined' ? Bun : null
+  if (bunAny && typeof bunAny.gc === 'function')
+    bunAny.gc(true)
 
   return result
 }
