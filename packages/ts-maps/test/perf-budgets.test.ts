@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { runComputeSuite } from '../bench/suites/compute.bench'
 import { runExpressionsSuite } from '../bench/suites/expressions.bench'
 import { runExtrusionSuite } from '../bench/suites/extrusion.bench'
 import { runMvtSuite } from '../bench/suites/mvt.bench'
@@ -51,6 +52,18 @@ const P50_BUDGETS_US: Record<string, number> = {
   'cluster.load-2000-points': 10_000,
   'symbols.placeGlyphsAlongLine-50': 150,
   'expressions.filters-100features': 20,
+  'terrain.hillshade-256': 3_500,
+  'router.buildGraph-grid-14x14': 3_500,
+  'router.astar-search-14x14': 300,
+  'roofs.pitchedBuildings-100': 2_000,
+  'symbols.segmentAndOrder-100': 300,
+  'symbols.glyphAtlas-buildSDF-48': 220,
+  'heatmap.densestCell-2000': 120,
+  'nav.snap-and-pointAt-25x500': 300,
+  'geo.ringArea-and-perimeter-200': 80,
+  'geo.selfIntersects-100': 60,
+  'expressions.math-100features': 15,
+  'geo.globe-roundtrip-500': 250,
 }
 
 describe('ts-maps hot-path performance budgets', () => {
@@ -65,6 +78,7 @@ describe('ts-maps hot-path performance budgets', () => {
       ...runMvtSuite(),
       ...runSearchSuite(),
       ...runRenderingSuite(),
+      ...runComputeSuite(),
     ]
 
     const byName = new Map(results.map(r => [r.name, r]))

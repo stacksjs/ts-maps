@@ -21,6 +21,7 @@ GlobalRegistrator.register()
 /* eslint-disable import/first */
 import type { BenchmarkResult } from '../runner'
 import { collectMeta, formatTable, writeReport } from '../report'
+import { runComputeSuite } from './compute.bench'
 import { runExpressionsSuite } from './expressions.bench'
 import { runExtrusionSuite } from './extrusion.bench'
 import { runGeometrySuite } from './geometry.bench'
@@ -51,6 +52,7 @@ async function main(): Promise<void> {
     { name: 'mvt', run: runMvtSuite },
     { name: 'search', run: runSearchSuite },
     { name: 'rendering', run: runRenderingSuite },
+    { name: 'compute', run: runComputeSuite },
   ]
   const selected = onlySuite ? suites.filter(s => s.name === onlySuite) : suites
 
