@@ -111,11 +111,38 @@ export class KeyboardHandler extends Handler {
   }
 
   _onKeyDown(e: KeyboardEvent): void {
-    if (e.altKey || e.ctrlKey || e.metaKey || isEditableTarget(e.target))
+    if (e.ctrlKey || e.metaKey || isEditableTarget(e.target))
       return
 
     const key = e.code
     const map = this._map
+
+    // Alt + Arrow rotates bearing (±15°) and tilts pitch (±10°), matching
+    // Alt+drag in DragRotateHandler for full keyboard camera control.
+    if (e.altKey) {
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        const step = (key === 'ArrowRight' ? 15 : -15) * (e.shiftKey ? 2 : 1)
+        const nextBearing = (map.getBearing?.() ?? 0) + step
+        if (typeof map.easeTo === 'function')
+          map.easeTo({ bearing: nextBearing, duration: 180 })
+        else
+          map.setBearing?.(nextBearing)
+        stop(e)
+        return
+      }
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        const step = (key === 'ArrowUp' ? 10 : -10) * (e.shiftKey ? 2 : 1)
+        const nextPitch = (map.getPitch?.() ?? 0) + step
+        if (typeof map.easeTo === 'function')
+          map.easeTo({ pitch: nextPitch, duration: 180 })
+        else
+          map.setPitch?.(nextPitch)
+        stop(e)
+        return
+      }
+      return
+    }
+
     let offset: [number, number] | Point | undefined
 
     if (key in this._panKeys) {

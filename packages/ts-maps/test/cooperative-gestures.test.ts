@@ -115,4 +115,19 @@ describe('cooperativeGestures', () => {
     expect(map.getContainer().classList.contains('tsmap-cooperative')).toBe(false)
     expect(wheel(map).defaultPrevented).toBe(true)
   })
+
+  test('the hint dismisses immediately when the user holds ⌘/Ctrl or places two fingers', () => {
+    const map = makeMap({ cooperativeGestures: true })
+    wheel(map)
+    expect(hint(map)?.classList.contains('tsmap-visible')).toBe(true)
+
+    wheel(map, { ctrlKey: true })
+    expect(hint(map)?.classList.contains('tsmap-visible')).toBe(false)
+
+    // Re-show and dismiss with a two-finger touchstart.
+    wheel(map)
+    expect(hint(map)?.classList.contains('tsmap-visible')).toBe(true)
+    map.cooperativeGestures._onTouchStart({ touches: [{ clientX: 10, clientY: 10 }, { clientX: 50, clientY: 50 }] } as unknown as TouchEvent)
+    expect(hint(map)?.classList.contains('tsmap-visible')).toBe(false)
+  })
 })

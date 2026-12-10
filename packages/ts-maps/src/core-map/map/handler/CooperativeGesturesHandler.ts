@@ -96,8 +96,14 @@ export class CooperativeGesturesHandler extends Handler {
    * so the reader learns why the map did not zoom.
    */
   wheelBelongsToPage(e: WheelEvent): boolean {
-    if (!this.active() || e.ctrlKey || e.metaKey)
+    if (!this.active())
       return false
+    if (e.ctrlKey || e.metaKey) {
+      // The user obeyed the hint — dismiss it immediately so it doesn't linger
+      // over the map while they zoom.
+      this._hide()
+      return false
+    }
     this._show('wheel')
     return true
   }
@@ -111,6 +117,11 @@ export class CooperativeGesturesHandler extends Handler {
   }
 
   _onTouchStart(e: TouchEvent): void {
+    if (e.touches.length >= 2) {
+      this._touchStart = null
+      this._hide()
+      return
+    }
     const touch = e.touches.length === 1 ? e.touches[0] : undefined
     this._touchStart = touch ? { x: touch.clientX, y: touch.clientY } : null
   }
@@ -133,6 +144,12 @@ export class CooperativeGesturesHandler extends Handler {
     if (kind === 'touch')
       return custom.touchHint ?? TOUCH_HINT
     return (custom.wheelHint ?? WHEEL_HINT).replace('{key}', isApple() ? '⌘' : 'Ctrl')
+  }
+
+  _hide(): void {
+    clearTimeout(this._hideTimer)
+    this._hideTimer = undefined
+    this._hint?.classList.remove('tsmap-visible')
   }
 
   _show(kind: 'wheel' | 'touch'): void {

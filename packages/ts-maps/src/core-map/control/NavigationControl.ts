@@ -165,13 +165,24 @@ export class NavigationControl extends Control {
     }
   }
 
-  _resetNorth(): void {
+  _resetNorth(event?: any): void {
     const map = this._map
     const options = this.options as NavigationControlOptions
     const duration = this._reducedMotion() ? 0 : (options.resetDuration ?? 300)
     const bearing = map.getBearing?.() ?? 0
     const pitch = map.getPitch?.() ?? 0
     const resetPitch = !!options.visualizePitch && typeof map.setPitch === 'function'
+
+    // Shift-click or double-click when already facing north toggles between
+    // flat (0°) and tilted 3D perspective (55°, clamped by maxPitch).
+    if ((event?.shiftKey || event?.detail === 2) && Math.abs(bearing) < 1 && typeof map.setPitch === 'function') {
+      const targetPitch = pitch > 10 ? 0 : Math.min(55, map.getMaxPitch?.() ?? 60)
+      if (duration > 0 && typeof map.easeTo === 'function')
+        map.easeTo({ pitch: targetPitch, duration })
+      else
+        map.setPitch(targetPitch)
+      return
+    }
 
     if (Math.abs(bearing) < 1e-6 && (!resetPitch || Math.abs(pitch) < 1e-6))
       return

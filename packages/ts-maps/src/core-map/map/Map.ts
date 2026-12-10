@@ -2109,8 +2109,9 @@ export class Map extends Evented {
   }
 
   _panInsideMaxBounds(): void {
-    if (!this._enforcingBounds)
-    this.panInsideBounds(this.options.maxBounds)
+    if (this._enforcingBounds || this.isEasing())
+      return
+    this.panInsideBounds(this.options.maxBounds, { animate: !prefersReducedMotion() })
   }
 
   _checkIfLoaded(): void {

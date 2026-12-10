@@ -131,4 +131,39 @@ describe('NavigationControl', () => {
     expect(map._zoomAnimTarget ?? map.getZoom()).toBe(7)
     map._stop()
   })
+
+  test('KeyboardHandler Alt+Arrow rotates bearing and tilts pitch', () => {
+    const map = makeMap({ zoom: 5 })
+    const calls: any[] = []
+    map.easeTo = ((opts: any) => {
+      calls.push(opts)
+      if (opts.bearing !== undefined)
+        map.setBearing(opts.bearing)
+      if (opts.pitch !== undefined)
+        map.setPitch(opts.pitch)
+      return map
+    }) as any
+
+    const kb = (map as any).keyboard
+    kb._onKeyDown({ code: 'ArrowRight', altKey: true, target: map.getContainer(), preventDefault() {}, stopPropagation() {} } as any)
+    kb._onKeyDown({ code: 'ArrowUp', altKey: true, target: map.getContainer(), preventDefault() {}, stopPropagation() {} } as any)
+    expect(calls).toEqual([
+      { bearing: 15, duration: 180 },
+      { pitch: 10, duration: 180 },
+    ])
+    expect(map.getBearing()).toBe(15)
+    expect(map.getPitch()).toBe(10)
+  })
+
+  test('Shift-clicking the compass at north toggles 3D tilt pitch', () => {
+    const map = makeMap()
+    const nav: any = control.navigation({ resetDuration: 0 }).addTo(map)
+    expect(map.getPitch()).toBe(0)
+
+    nav._resetNorth({ shiftKey: true })
+    expect(map.getPitch()).toBe(55)
+
+    nav._resetNorth({ shiftKey: true })
+    expect(map.getPitch()).toBe(0)
+  })
 })
