@@ -60,10 +60,6 @@ function speedFor(profile: TransportProfile, road: OfflineRoad): number {
 /** How major a road class is, for who gives way at a junction. */
 const CLASS_RANK: Record<string, number> = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, minor: 1 }
 
-function rankOf(road: OfflineRoad | undefined): number {
-  return road ? CLASS_RANK[road.kind.split(':')[0]!] ?? 0 : 0
-}
-
 /** Seconds to turn round on the spot: a last resort when driving, nothing much on foot. */
 const UTURN_COST: Record<TransportProfile, number> = { driving: 60, cycling: 15, walking: 3 }
 
@@ -113,6 +109,18 @@ interface Edge {
   /** Seconds. */
   cost: number
   road: number
+  /** Precomputed bearing (0..360) from `from` to `to`, avoiding trig in A*. */
+  bearing: number
+}
+
+function cellKey(cx: number, cy: number): number {
+  return (cx + 1_000_000) * 2_000_000 + (cy + 1_000_000)
+}
+
+function nodeKey(lat: number, lng: number): number {
+  // Coordinates quantized to 1e-5 deg (~1.1 m): lat in [-9e6, 9e6], lng in [-1.8e7, 1.8e7].
+  // Fits comfortably inside IEEE-754 53-bit exact integers (max ~9e15).
+  return (Math.round(lat * 1e5) + 10_000_000) * 40_000_000 + (Math.round(lng * 1e5) + 20_000_000)
 }
 
 /**
@@ -153,12 +161,14 @@ export class RoadGraph {
   _touching: number[][] = []
   /** Restricted turns, by `from,via` node: the forbidden next nodes, or the only one allowed. */
   _restricted: Map<string, { no: Set<number>, only?: Set<number> }> = new Map()
-  _keys: Map<string, number> = new Map()
+  _keys: Map<number, number> = new Map()
   /** Nodes where a road was cut at a tile edge, bucketed for sewing. */
-  _cuts: Map<string, number[]> = new Map()
+  _cuts: Map<number, number[]> = new Map()
   /** Every node on a coarse grid, for snapping a waypoint onto the network. */
-  _grid: Map<string, number[]> = new Map()
+  _grid: Map<number, number[]> = new Map()
   _maxSpeed = 1
+  _roadKeys: string[] = []
+  _roadRanks: Uint8Array = new Uint8Array(0)
 
   /** Points where each segment must be split, keyed by road then segment. */
   _splits: Map<number, Map<number, Array<{ t: number, lat: number, lng: number }>>> = new Map()
@@ -167,8 +177,18 @@ export class RoadGraph {
     this.profile = options.profile ?? 'driving'
     this.drivingSide = options.drivingSide ?? 'right'
     this.roads = roads
+    const rLen = roads.length
+    this._roadKeys = new Array(rLen)
+    this._roadRanks = new Uint8Array(rLen)
+    for (let r = 0; r < rLen; r++) {
+      const road = roads[r]!
+      const colon = road.kind.indexOf(':')
+      const baseKind = colon >= 0 ? road.kind.slice(0, colon) : road.kind
+      this._roadKeys[r] = road.name ?? `~${baseKind}`
+      this._roadRanks[r] = CLASS_RANK[baseKind] ?? 0
+    }
     this._findJunctions()
-    for (let r = 0; r < roads.length; r++)
+    for (let r = 0; r < rLen; r++)
       this._addRoad(r)
     this._splits.clear()
     this._findDegrees()
@@ -189,50 +209,95 @@ export class RoadGraph {
    */
   _findIslands(): void {
     const n = this.size
-    const parent = new Int32Array(n).map((_, i) => i)
-    const find = (i: number): number => {
-      while (parent[i] !== i) {
-        parent[i] = parent[parent[i]!]!
-        i = parent[i]!
+    const parent = new Int32Array(n)
+    for (let i = 0; i < n; i++)
+      parent[i] = i
+    const edgeList = this.edgeList
+    for (let ei = 0; ei < edgeList.length; ei++) {
+      const edge = edgeList[ei]!
+      let a = edge.from
+      while (parent[a] !== a) {
+        parent[a] = parent[parent[a]!]!
+        a = parent[a]!
       }
-      return i
-    }
-    for (const edge of this.edgeList) {
-      const a = find(edge.from)
-      const b = find(edge.to)
+      let b = edge.to
+      while (parent[b] !== b) {
+        parent[b] = parent[parent[b]!]!
+        b = parent[b]!
+      }
       if (a !== b)
         parent[a] = b
     }
-    const sizes = new Map<number, number>()
-    for (let i = 0; i < n; i++)
-      sizes.set(find(i), (sizes.get(find(i)) ?? 0) + 1)
-    const largest = Math.max(0, ...sizes.values())
-    const enough = Math.min(largest, 50)
+    const sizes = new Int32Array(n)
+    let largest = 0
+    for (let i = 0; i < n; i++) {
+      let r = i
+      while (parent[r] !== r) {
+        parent[r] = parent[parent[r]!]!
+        r = parent[r]!
+      }
+      const next = sizes[r]! + 1
+      sizes[r] = next
+      if (next > largest)
+        largest = next
+    }
+    const enough = largest < 50 ? largest : 50
     this._island = new Uint8Array(n)
-    for (let i = 0; i < n; i++)
-      this._island[i] = sizes.get(find(i))! < enough ? 1 : 0
+    for (let i = 0; i < n; i++) {
+      let r = i
+      while (parent[r] !== r)
+        r = parent[r]!
+      this._island[i] = sizes[r]! < enough ? 1 : 0
+    }
   }
 
   _findDegrees(): void {
-    const neighbours = this.edges.map(() => new Set<number>())
-    for (const edge of this.edgeList) {
+    const n = this.size
+    // Build undirected adjacency counts without allocating N Set objects.
+    const adj: number[][] = new Array(n)
+    for (let i = 0; i < n; i++)
+      adj[i] = []
+    const edgeList = this.edgeList
+    for (let ei = 0; ei < edgeList.length; ei++) {
+      const edge = edgeList[ei]!
       if (edge.road < 0)
         continue
-      neighbours[edge.from]!.add(edge.to)
-      neighbours[edge.to]!.add(edge.from)
+      const u = edge.from
+      const v = edge.to
+      const au = adj[u]!
+      if (!au.includes(v))
+        au.push(v)
+      const av = adj[v]!
+      if (!av.includes(u))
+        av.push(u)
     }
-    this._degree = neighbours.map(set => set.size)
+    const deg = new Array<number>(n)
+    for (let i = 0; i < n; i++)
+      deg[i] = adj[i]!.length
+    this._degree = deg
   }
 
-  _addEdge(from: number, to: number, length: number, cost: number, road: number): void {
-    const edge: Edge = { id: this.edgeList.length, from, to, length, cost, road }
+  _addEdge(from: number, to: number, length: number, cost: number, road: number, edgeBearing?: number): void {
+    const b = edgeBearing !== undefined
+      ? edgeBearing
+      : (road >= 0 ? bearing(this.lat[from]!, this.lng[from]!, this.lat[to]!, this.lng[to]!) : 0)
+    const edge: Edge = { id: this.edgeList.length, from, to, length, cost, road, bearing: b }
     this.edgeList.push(edge)
     this.edges[from]!.push(edge)
     if (road >= 0) {
-      for (const node of [from, to]) {
-        const list = this._touching[node] ??= []
-        if (!list.includes(road))
-          list.push(road)
+      let list = this._touching[from]
+      if (!list) {
+        this._touching[from] = [road]
+      }
+      else if (!list.includes(road)) {
+        list.push(road)
+      }
+      list = this._touching[to]
+      if (!list) {
+        this._touching[to] = [road]
+      }
+      else if (!list.includes(road)) {
+        list.push(road)
       }
     }
   }
@@ -245,7 +310,11 @@ export class RoadGraph {
     const cy = Math.floor(p.lng * 200)
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const id of this._grid.get(`${cx + dx},${cy + dy}`) ?? []) {
+        const list = this._grid.get(cellKey(cx + dx, cy + dy))
+        if (!list)
+          continue
+        for (let i = 0; i < list.length; i++) {
+          const id = list[i]!
           const d = haversine(p.lat, p.lng, this.lat[id]!, this.lng[id]!)
           if (d < bestD) {
             bestD = d
@@ -302,30 +371,46 @@ export class RoadGraph {
    * Seconds to go on from `v` to `w`, having come from `u`: the turn, and
    * the junction. Infinity where the turn is not allowed.
    */
-  _transition(u: number, v: number, w: number, inRoad: number, outRoad: number): number {
+  _transition(u: number, v: number, w: number, inRoad: number, outRoad: number, inBearing?: number, outBearing?: number): number {
     // Back the way it came, even across a sewn tile edge: never free.
     if (w === u)
       return UTURN_COST[this.profile]
     if (inRoad < 0 || outRoad < 0)
       return 0
-    const rule = this._restricted.get(`${u},${v}`)
-    if (rule && (rule.no.has(w) || (rule.only && !rule.only.has(w))))
-      return Number.POSITIVE_INFINITY
-    const delta = ((bearing(this.lat[v]!, this.lng[v]!, this.lat[w]!, this.lng[w]!) - bearing(this.lat[u]!, this.lng[u]!, this.lat[v]!, this.lng[v]!) + 540) % 360) - 180
-    if (Math.abs(delta) >= 165)
+    if (this._restricted.size > 0) {
+      const rule = this._restricted.get(`${u},${v}`)
+      if (rule && (rule.no.has(w) || (rule.only && !rule.only.has(w))))
+        return Number.POSITIVE_INFINITY
+    }
+    const bOut = outBearing !== undefined ? outBearing : bearing(this.lat[v]!, this.lng[v]!, this.lat[w]!, this.lng[w]!)
+    const bIn = inBearing !== undefined ? inBearing : bearing(this.lat[u]!, this.lng[u]!, this.lat[v]!, this.lng[v]!)
+    const delta = ((bOut - bIn + 540) % 360) - 180
+    const absDelta = delta < 0 ? -delta : delta
+    if (absDelta >= 165)
       return UTURN_COST[this.profile]
     if ((this._degree[v] ?? 0) < 3)
       return 0
-    const into = this.roads[inRoad]
-    const onto = this.roads[outRoad]
-    const keys = new Set([roadKey(into), roadKey(onto)])
+    const key1 = this._roadKeys[inRoad] ?? ''
+    const key2 = this._roadKeys[outRoad] ?? ''
+    const roadKeys = this._roadKeys
+    const roadRanks = this._roadRanks
     let others = 0
-    for (const r of this._touching[v] ?? []) {
-      if (!keys.has(roadKey(this.roads[r])))
-        others = Math.max(others, rankOf(this.roads[r]))
+    const touching = this._touching[v]
+    if (touching) {
+      for (let i = 0; i < touching.length; i++) {
+        const r = touching[i]!
+        const rk = roadKeys[r] ?? ''
+        if (rk !== key1 && rk !== key2) {
+          const rank = roadRanks[r]!
+          if (rank > others)
+            others = rank
+        }
+      }
     }
-    const straight = Math.abs(delta) < 25
-    return turnCost(this.profile, delta, this.drivingSide) + junctionDelay(this.profile, straight, Math.min(rankOf(into), rankOf(onto)), others)
+    const straight = absDelta < 25
+    const r1 = roadRanks[inRoad]!
+    const r2 = roadRanks[outRoad]!
+    return turnCost(this.profile, delta, this.drivingSide) + junctionDelay(this.profile, straight, r1 < r2 ? r1 : r2, others)
   }
 
   /** `_transition` between nodes, for a path already found. */
@@ -360,36 +445,40 @@ export class RoadGraph {
     const kx = Math.cos((ref.coords[0]! * Math.PI) / 180)
     const CELL = 60
     const TOUCH = 1.5
+    const TOUCH2 = TOUCH * TOUCH
 
-    type Seg = { r: number, i: number, ax: number, ay: number, bx: number, by: number, level: number, a: [number, number], b: [number, number] }
+    type Seg = { r: number, i: number, ax: number, ay: number, bx: number, by: number, minX: number, maxX: number, minY: number, maxY: number, level: number, alat: number, alng: number, blat: number, blng: number }
     const segs: Seg[] = []
     const grid = new Map<number, number[]>()
-    const key = (cx: number, cy: number): number => (cx + 1e6) * 2e6 + (cy + 1e6)
+    const invCell = 1 / CELL
+    const kxM = kx * M
     for (let r = 0; r < roads.length; r++) {
       if (!usable[r])
         continue
       const c = roads[r]!.coords
       const level = roads[r]!.level ?? 0
       for (let i = 0; i + 3 < c.length; i += 2) {
-        const seg: Seg = {
-          r,
-          i: i / 2,
-          ax: c[i + 1]! * kx * M,
-          ay: c[i]! * M,
-          bx: c[i + 3]! * kx * M,
-          by: c[i + 2]! * M,
-          level,
-          a: [c[i]!, c[i + 1]!],
-          b: [c[i + 2]!, c[i + 3]!],
-        }
-        const id = segs.push(seg) - 1
-        const x0 = Math.floor((Math.min(seg.ax, seg.bx) - TOUCH) / CELL)
-        const x1 = Math.floor((Math.max(seg.ax, seg.bx) + TOUCH) / CELL)
-        const y0 = Math.floor((Math.min(seg.ay, seg.by) - TOUCH) / CELL)
-        const y1 = Math.floor((Math.max(seg.ay, seg.by) + TOUCH) / CELL)
+        const alat = c[i]!
+        const alng = c[i + 1]!
+        const blat = c[i + 2]!
+        const blng = c[i + 3]!
+        const ax = alng * kxM
+        const ay = alat * M
+        const bx = blng * kxM
+        const by = blat * M
+        const minX = ax < bx ? ax : bx
+        const maxX = ax > bx ? ax : bx
+        const minY = ay < by ? ay : by
+        const maxY = ay > by ? ay : by
+        const id = segs.length
+        segs.push({ r, i: i >> 1, ax, ay, bx, by, minX, maxX, minY, maxY, level, alat, alng, blat, blng })
+        const x0 = Math.floor((minX - TOUCH) * invCell)
+        const x1 = Math.floor((maxX + TOUCH) * invCell)
+        const y0 = Math.floor((minY - TOUCH) * invCell)
+        const y1 = Math.floor((maxY + TOUCH) * invCell)
         for (let cx = x0; cx <= x1; cx++) {
           for (let cy = y0; cy <= y1; cy++) {
-            const k = key(cx, cy)
+            const k = cellKey(cx, cy)
             const list = grid.get(k)
             if (list)
               list.push(id)
@@ -424,20 +513,31 @@ export class RoadGraph {
       const t = ((px - b.ax) * vx + (py - b.ay) * vy) / len
       if (t < 0 || t > 1)
         return undefined
-      return Math.hypot(b.ax + vx * t - px, b.ay + vy * t - py) <= TOUCH ? t : undefined
+      const dx = b.ax + vx * t - px
+      const dy = b.ay + vy * t - py
+      return dx * dx + dy * dy <= TOUCH2 ? t : undefined
     }
 
     const seen = new Set<number>()
+    const segCount = segs.length
+    const invM = 1 / M
+    const invKxM = 1 / kxM
     for (const list of grid.values()) {
-      for (let m = 0; m < list.length; m++) {
-        for (let n = m + 1; n < list.length; n++) {
-          const ia = list[m]!
+      const lLen = list.length
+      if (lLen < 2)
+        continue
+      for (let m = 0; m < lLen; m++) {
+        const ia = list[m]!
+        const a = segs[ia]!
+        for (let n = m + 1; n < lLen; n++) {
           const ib = list[n]!
-          const a = segs[ia]!
           const b = segs[ib]!
           if (a.level !== b.level || (a.r === b.r && Math.abs(a.i - b.i) <= 1))
             continue
-          const pair = ia < ib ? ia * segs.length + ib : ib * segs.length + ia
+          // Fast bbox reject with TOUCH padding before Set lookup & intersection math.
+          if (a.maxX + TOUCH < b.minX || b.maxX + TOUCH < a.minX || a.maxY + TOUCH < b.minY || b.maxY + TOUCH < a.minY)
+            continue
+          const pair = ia < ib ? ia * segCount + ib : ib * segCount + ia
           if (seen.has(pair))
             continue
           seen.add(pair)
@@ -448,29 +548,36 @@ export class RoadGraph {
           const sx = b.bx - b.ax
           const sy = b.by - b.ay
           const denom = rx * sy - ry * sx
-          if (Math.abs(denom) > 1e-9) {
-            const t = ((b.ax - a.ax) * sy - (b.ay - a.ay) * sx) / denom
-            const u = ((b.ax - a.ax) * ry - (b.ay - a.ay) * rx) / denom
-            if (t > 0 && t < 1 && u > 0 && u < 1) {
-              const lat = (a.ay + ry * t) / M
-              const lng = (a.ax + rx * t) / (kx * M)
-              split(a, t, lat, lng)
-              split(b, u, lat, lng)
-              continue
+          if (denom > 1e-9 || denom < -1e-9) {
+            const dx = b.ax - a.ax
+            const dy = b.ay - a.ay
+            const invDenom = 1 / denom
+            const t = (dx * sy - dy * sx) * invDenom
+            if (t > 0 && t < 1) {
+              const u = (dx * ry - dy * rx) * invDenom
+              if (u > 0 && u < 1) {
+                const lat = (a.ay + ry * t) * invM
+                const lng = (a.ax + rx * t) * invKxM
+                split(a, t, lat, lng)
+                split(b, u, lat, lng)
+                continue
+              }
             }
           }
           // An end of one lying on the other: a T-junction, or a road cut
           // at a tile's edge meeting its continuation.
-          // The end's own coordinates become the junction, so it is the
-          // same node as the end.
-          for (const [p, other] of [[a, b], [b, a]] as Array<[Seg, Seg]>) {
-            const ta = touch(p.ax, p.ay, other)
-            if (ta !== undefined)
-              split(other, ta, p.a[0], p.a[1])
-            const tb = touch(p.bx, p.by, other)
-            if (tb !== undefined)
-              split(other, tb, p.b[0], p.b[1])
-          }
+          const t1 = touch(a.ax, a.ay, b)
+          if (t1 !== undefined)
+            split(b, t1, a.alat, a.alng)
+          const t2 = touch(a.bx, a.by, b)
+          if (t2 !== undefined)
+            split(b, t2, a.blat, a.blng)
+          const t3 = touch(b.ax, b.ay, a)
+          if (t3 !== undefined)
+            split(a, t3, b.alat, b.alng)
+          const t4 = touch(b.bx, b.by, a)
+          if (t4 !== undefined)
+            split(a, t4, b.blat, b.blng)
         }
       }
     }
@@ -483,7 +590,7 @@ export class RoadGraph {
   _node(lat: number, lng: number): number {
     // About a metre: tiles quantize the same vertex to the same place, so
     // junctions shared across tiles land on the same key.
-    const key = `${Math.round(lat * 1e5)},${Math.round(lng * 1e5)}`
+    const key = nodeKey(lat, lng)
     let id = this._keys.get(key)
     if (id !== undefined)
       return id
@@ -492,7 +599,7 @@ export class RoadGraph {
     this.lng.push(lng)
     this.edges.push([])
     this._keys.set(key, id)
-    const cell = `${Math.floor(lat * 200)},${Math.floor(lng * 200)}`
+    const cell = cellKey(Math.floor(lat * 200), Math.floor(lng * 200))
     const list = this._grid.get(cell)
     if (list)
       list.push(id)
@@ -509,17 +616,29 @@ export class RoadGraph {
     const cy = Math.floor(lng * 20000)
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const other of this._cuts.get(`${cx + dx},${cy + dy}`) ?? []) {
+        const list = this._cuts.get(cellKey(cx + dx, cy + dy))
+        if (!list)
+          continue
+        for (let li = 0; li < list.length; li++) {
+          const other = list[li]!
           if (other === id || haversine(lat, lng, this.lat[other]!, this.lng[other]!) > 3)
             continue
-          if (!this.edges[id]!.some(e => e.to === other)) {
-            this._addEdge(id, other, 0, 0, -1)
-            this._addEdge(other, id, 0, 0, -1)
+          const edgesFromId = this.edges[id]!
+          let exists = false
+          for (let ei = 0; ei < edgesFromId.length; ei++) {
+            if (edgesFromId[ei]!.to === other) {
+              exists = true
+              break
+            }
+          }
+          if (!exists) {
+            this._addEdge(id, other, 0, 0, -1, 0)
+            this._addEdge(other, id, 0, 0, -1, 0)
           }
         }
       }
     }
-    const key = `${cx},${cy}`
+    const key = cellKey(cx, cy)
     const list = this._cuts.get(key)
     if (list)
       list.push(id)
@@ -577,8 +696,14 @@ export class RoadGraph {
     for (let ring = 1; ring <= 3 && !best; ring++) {
       for (let dx = -ring; dx <= ring; dx++) {
         for (let dy = -ring; dy <= ring; dy++) {
-          for (const a of this._grid.get(`${cx + dx},${cy + dy}`) ?? []) {
-            for (const edge of this.edges[a]!) {
+          const cellList = this._grid.get(cellKey(cx + dx, cy + dy))
+          if (!cellList)
+            continue
+          for (let ci = 0; ci < cellList.length; ci++) {
+            const a = cellList[ci]!
+            const edgeArr = this.edges[a]!
+            for (let ei = 0; ei < edgeArr.length; ei++) {
+              const edge = edgeArr[ei]!
               if (edge.road < 0)
                 continue
               const b = edge.to
@@ -631,69 +756,92 @@ export class RoadGraph {
 
     // States are directed edges, by id, arriving at their `to`; then the
     // virtual end.
-    const E = this.edgeList.length
+    const edgeList = this.edgeList
+    const E = edgeList.length
     const END = E
-    const g = new Float64Array(E + 1).fill(Infinity)
-    const came = new Int32Array(E + 1).fill(-1)
+    const g = new Float64Array(E + 1)
+    g.fill(Infinity)
+    const came = new Int32Array(E + 1)
+    came.fill(-1)
     const closed = new Uint8Array(E + 1)
-    const mps = this._maxSpeed / 3.6
-    const h = (state: number): number => {
-      if (state === END)
-        return 0
-      const node = this.edgeList[state]!.to
-      return haversine(this.lat[node]!, this.lng[node]!, end.lat, end.lng) / mps
-    }
+    const invMps = 3.6 / this._maxSpeed
+    const endLat = end.lat
+    const endLng = end.lng
+    const cosEndLat = Math.cos(endLat * RAD)
+    const lats = this.lat
+    const lngs = this.lng
 
-    // Binary heap of [f, state].
-    const heap: Array<[number, number]> = []
+    // Flat dual-array binary heap with hole-based sift — zero tuple allocations.
+    const heapF: number[] = []
+    const heapId: number[] = []
     const push = (f: number, id: number): void => {
-      heap.push([f, id])
-      let i = heap.length - 1
+      let i = heapF.length
+      heapF.push(f)
+      heapId.push(id)
       while (i > 0) {
         const parent = (i - 1) >> 1
-        if (heap[parent]![0] <= heap[i]![0])
+        const pf = heapF[parent]!
+        if (pf <= f)
           break
-        const swap = heap[parent]!
-        heap[parent] = heap[i]!
-        heap[i] = swap
+        heapF[i] = pf
+        heapId[i] = heapId[parent]!
         i = parent
       }
+      heapF[i] = f
+      heapId[i] = id
     }
-    const pop = (): [number, number] => {
-      const top = heap[0]!
-      const last = heap.pop()!
-      if (heap.length) {
-        heap[0] = last
+    const pop = (): number => {
+      const topId = heapId[0]!
+      const lastF = heapF.pop()!
+      const lastId = heapId.pop()!
+      const len = heapF.length
+      if (len > 0) {
         let i = 0
-        for (;;) {
-          const l = i * 2 + 1
-          const r = l + 1
-          let m = i
-          if (l < heap.length && heap[l]![0] < heap[m]![0])
-            m = l
-          if (r < heap.length && heap[r]![0] < heap[m]![0])
-            m = r
-          if (m === i)
+        const half = len >> 1
+        while (i < half) {
+          let c = (i << 1) + 1
+          const r = c + 1
+          let cf = heapF[c]!
+          if (r < len && heapF[r]! < cf) {
+            c = r
+            cf = heapF[r]!
+          }
+          if (cf >= lastF)
             break
-          const swap = heap[m]!
-          heap[m] = heap[i]!
-          heap[i] = swap
-          i = m
+          heapF[i] = cf
+          heapId[i] = heapId[c]!
+          i = c
         }
+        heapF[i] = lastF
+        heapId[i] = lastId
       }
-      return top
+      return topId
     }
 
-    const edgeCost = (edge: Edge): number => {
-      const p = penalty?.get(edge.from < edge.to ? `${edge.from}-${edge.to}` : `${edge.to}-${edge.from}`)
-      return p ? edge.cost * p : edge.cost
+    const directed = (a: number, b: number): Edge | undefined => {
+      const list = this.edges[a]!
+      for (let i = 0; i < list.length; i++) {
+        if (list[i]!.to === b)
+          return list[i]
+      }
+      return undefined
     }
-    const directed = (a: number, b: number): Edge | undefined => this.edges[a]!.find(e => e.to === b)
     const offer = (state: number, cost: number, prior: number): void => {
       if (cost < g[state]!) {
         g[state] = cost
         came[state] = prior
-        push(cost + h(state), state)
+        let hVal = 0
+        if (state !== END) {
+          const node = edgeList[state]!.to
+          const nLat = lats[node]!
+          const dLat = (endLat - nLat) * RAD * 0.5
+          const dLng = (endLng - lngs[node]!) * RAD * 0.5
+          const sLat = Math.sin(dLat)
+          const sLng = Math.sin(dLng)
+          const s = sLat * sLat + Math.cos(nLat * RAD) * cosEndLat * sLng * sLng
+          hVal = 2 * EARTH * Math.asin(s >= 1 ? 1 : Math.sqrt(s)) * invMps
+        }
+        push(cost + hVal, state)
       }
     }
 
@@ -716,31 +864,41 @@ export class RoadGraph {
     // Arriving at the end point from one of its edge's ends, turning onto it.
     const endForward = directed(end.from, end.to)
     const endBackward = directed(end.to, end.from)
+    const hasPenalty = penalty !== undefined && penalty.size > 0
 
-    while (heap.length) {
-      const [, state] = pop()
+    while (heapF.length > 0) {
+      const state = pop()
       if (closed[state])
         continue
       closed[state] = 1
       if (state === END)
         break
-      const edge = this.edgeList[state]!
+      const edge = edgeList[state]!
       const v = edge.to
+      const gState = g[state]!
       if (v === end.from && endForward) {
-        const turn = this._transition(edge.from, v, end.to, edge.road, endForward.road)
-        offer(END, g[state]! + turn + endForward.cost * end.t, state)
+        const turn = this._transition(edge.from, v, end.to, edge.road, endForward.road, edge.bearing, endForward.bearing)
+        offer(END, gState + turn + endForward.cost * end.t, state)
       }
       if (v === end.to && endBackward) {
-        const turn = this._transition(edge.from, v, end.from, edge.road, endBackward.road)
-        offer(END, g[state]! + turn + endBackward.cost * (1 - end.t), state)
+        const turn = this._transition(edge.from, v, end.from, edge.road, endBackward.road, edge.bearing, endBackward.bearing)
+        offer(END, gState + turn + endBackward.cost * (1 - end.t), state)
       }
-      for (const next of this.edges[v]!) {
+      const nextList = this.edges[v]!
+      for (let ni = 0; ni < nextList.length; ni++) {
+        const next = nextList[ni]!
         if (closed[next.id])
           continue
-        const turn = this._transition(edge.from, v, next.to, edge.road, next.road)
+        const turn = this._transition(edge.from, v, next.to, edge.road, next.road, edge.bearing, next.bearing)
         if (!Number.isFinite(turn))
           continue
-        offer(next.id, g[state]! + turn + edgeCost(next), state)
+        let eCost = next.cost
+        if (hasPenalty) {
+          const p = penalty!.get(next.from < next.to ? `${next.from}-${next.to}` : `${next.to}-${next.from}`)
+          if (p)
+            eCost *= p
+        }
+        offer(next.id, gState + turn + eCost, state)
       }
     }
 

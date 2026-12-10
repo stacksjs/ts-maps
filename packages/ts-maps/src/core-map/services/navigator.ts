@@ -103,12 +103,9 @@ const ANNOUNCE: Record<TransportProfile, { early: number, prepare: number, now: 
   walking: { early: 150, prepare: 50, now: 12 },
 }
 
-/** Local flat projection, metres, around a reference latitude. */
-function projector(lat0: number): (p: LatLngLike) => [number, number] {
-  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180)
-  const ky = 110540
-  return p => [p.lng * kx, p.lat * ky]
-}
+/** Local flat projection scale factors, metres per degree, around a reference latitude. */
+const KY_METRES = 110540
+const RAD_TO_DEG = 180 / Math.PI
 
 export class Navigator extends Evented {
   route: Route
@@ -121,8 +118,8 @@ export class Navigator extends Evented {
   length = 0
   progress: NavigationProgress | null = null
 
-  _project: (p: LatLngLike) => [number, number]
-  _xy: Array<[number, number]> = []
+  _kx = 111320
+  _xy: Float64Array = new Float64Array(0)
   _stepShown = -1
   _announced: Set<string> = new Set()
   _offRouteSince: number | null = null
@@ -140,7 +137,6 @@ export class Navigator extends Evented {
       locale: options.locale,
     }
     this.route = route
-    this._project = projector(route.geometry[0]?.lat ?? 0)
     this.setRoute(route)
   }
 
@@ -168,17 +164,29 @@ export class Navigator extends Evented {
     if (points.length < 2)
       points.push(...route.geometry)
 
-    this._project = projector(points[0]?.lat ?? 0)
+    const lat0 = points[0]?.lat ?? 0
+    const kx = 111320 * Math.cos((lat0 * Math.PI) / 180)
+    this._kx = kx
     this.points = points
-    this._xy = points.map(this._project)
-    this.along = [0]
-    for (let i = 1; i < points.length; i++) {
-      const [ax, ay] = this._xy[i - 1]!
-      const [bx, by] = this._xy[i]!
-      this.along.push(this.along[i - 1]! + Math.hypot(bx - ax, by - ay))
+    const n = points.length
+    const xy = new Float64Array(n * 2)
+    for (let i = 0; i < n; i++) {
+      const pt = points[i]!
+      xy[i * 2] = pt.lng * kx
+      xy[i * 2 + 1] = pt.lat * KY_METRES
     }
-    this.length = this.along[this.along.length - 1] ?? 0
-    this.stepStarts = starts.map(i => this.along[Math.min(i, this.along.length - 1)] ?? 0)
+    this._xy = xy
+    const along: number[] = new Array(n)
+    if (n > 0)
+      along[0] = 0
+    for (let i = 1; i < n; i++) {
+      const dx = xy[i * 2]! - xy[(i - 1) * 2]!
+      const dy = xy[i * 2 + 1]! - xy[(i - 1) * 2 + 1]!
+      along[i] = along[i - 1]! + Math.sqrt(dx * dx + dy * dy)
+    }
+    this.along = along
+    this.length = n > 0 ? along[n - 1]! : 0
+    this.stepStarts = starts.map(i => along[Math.min(i, Math.max(0, n - 1))] ?? 0)
 
     this._stepShown = -1
     this._announced.clear()
@@ -195,19 +203,31 @@ export class Navigator extends Evented {
 
   /** The point on the route at a distance along it, with the heading there. */
   pointAt(distance: number): { location: LatLngLike, heading: number } {
-    const d = Math.max(0, Math.min(this.length, distance))
-    let i = 1
-    while (i < this.along.length - 1 && this.along[i]! < d)
-      i++
+    const along = this.along
+    const n = along.length
+    const d = distance < 0 ? 0 : distance > this.length ? this.length : distance
+    // Binary search for the first index `i >= 1` where `along[i] >= d`.
+    let lo = 1
+    let hi = n - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (along[mid]! < d)
+        lo = mid + 1
+      else
+        hi = mid
+    }
+    const i = lo
     const a = this.points[i - 1]!
     const b = this.points[i] ?? a
-    const span = (this.along[i] ?? 0) - (this.along[i - 1] ?? 0)
-    const t = span > 0 ? (d - this.along[i - 1]!) / span : 0
-    const [ax, ay] = this._xy[i - 1]!
-    const [bx, by] = this._xy[i] ?? this._xy[i - 1]!
+    const aPrev = along[i - 1] ?? 0
+    const span = (along[i] ?? 0) - aPrev
+    const t = span > 0 ? (d - aPrev) / span : 0
+    const xy = this._xy
+    const ai = (i - 1) * 2
+    const bi = i < n ? i * 2 : ai
     return {
       location: { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t },
-      heading: (Math.atan2(bx - ax, by - ay) * 180 / Math.PI + 360) % 360,
+      heading: (Math.atan2(xy[bi]! - xy[ai]!, xy[bi + 1]! - xy[ai + 1]!) * RAD_TO_DEG + 360) % 360,
     }
   }
 
@@ -217,30 +237,76 @@ export class Navigator extends Evented {
    * jump to the wrong pass.
    */
   snap(fix: LatLngLike): { distance: number, offset: number } {
-    const [px, py] = this._project(fix)
-    const search = (from: number, to: number): { distance: number, offset: number } => {
-      let best = { distance: 0, offset: Infinity }
-      for (let i = 1; i < this._xy.length; i++) {
-        if (this.along[i]! < from || this.along[i - 1]! > to)
-          continue
-        const [ax, ay] = this._xy[i - 1]!
-        const [bx, by] = this._xy[i]!
-        const dx = bx - ax
-        const dy = by - ay
+    const px = fix.lng * this._kx
+    const py = fix.lat * KY_METRES
+    const along = this.along
+    const xy = this._xy
+    const n = this.points.length
+
+    const searchRange = (startIdx: number, endIdx: number): { distance: number, offset: number } => {
+      let bestDist2 = Infinity
+      let bestSeg = -1
+      let bestT = 0
+      let bestLen2 = 0
+      for (let i = startIdx; i < endIdx; i++) {
+        const ai = (i - 1) * 2
+        const ax = xy[ai]!
+        const ay = xy[ai + 1]!
+        const dx = xy[ai + 2]! - ax
+        const dy = xy[ai + 3]! - ay
         const len2 = dx * dx + dy * dy
-        const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0
-        const offset = Math.hypot(px - (ax + dx * t), py - (ay + dy * t))
-        if (offset < best.offset)
-          best = { distance: this.along[i - 1]! + Math.sqrt(len2) * t, offset }
+        let t = 0
+        if (len2 > 0) {
+          t = ((px - ax) * dx + (py - ay) * dy) / len2
+          if (t < 0) t = 0
+          else if (t > 1) t = 1
+        }
+        const ex = px - (ax + dx * t)
+        const ey = py - (ay + dy * t)
+        const d2 = ex * ex + ey * ey
+        if (d2 < bestDist2) {
+          bestDist2 = d2
+          bestSeg = i
+          bestT = t
+          bestLen2 = len2
+        }
       }
-      return best
+      if (bestSeg < 0)
+        return { distance: 0, offset: Infinity }
+      return {
+        distance: along[bestSeg - 1]! + Math.sqrt(bestLen2) * bestT,
+        offset: Math.sqrt(bestDist2),
+      }
     }
-    if (this._last) {
-      const near = search(this._last.distance - 60, this._last.distance + 600)
+
+    if (this._last && n > 1) {
+      const from = this._last.distance - 60
+      const to = this._last.distance + 600
+      // Binary search start index where along[i] >= from.
+      let lo = 1
+      let hi = n
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (along[mid]! < from)
+          lo = mid + 1
+        else
+          hi = mid
+      }
+      // Binary search end index (exclusive) where along[i - 1] <= to.
+      let eLo = lo
+      let eHi = n
+      while (eLo < eHi) {
+        const mid = (eLo + eHi) >> 1
+        if (along[mid - 1]! <= to)
+          eLo = mid + 1
+        else
+          eHi = mid
+      }
+      const near = searchRange(lo, eLo)
       if (near.offset < this.options.offRouteThreshold)
         return near
     }
-    return search(-Infinity, Infinity)
+    return searchRange(1, n)
   }
 
   /** Feed a position. Returns the progress it produced. */
@@ -268,13 +334,13 @@ export class Navigator extends Evented {
 
     const distanceRemaining = Math.max(0, this.length - distance)
     const durationRemaining = this._durationFrom(distance, stepIndex)
-    const { heading } = this.pointAt(distance)
+    const snappedAt = this.pointAt(distance)
 
     const progress: NavigationProgress = {
-      location: this.pointAt(distance).location,
+      location: snappedAt.location,
       raw: fix,
       offRouteDistance: offset,
-      heading,
+      heading: snappedAt.heading,
       speed,
       distanceTraveled: distance,
       distanceRemaining,
