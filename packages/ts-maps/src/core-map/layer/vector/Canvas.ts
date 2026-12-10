@@ -4,6 +4,7 @@ import { Bounds } from '../../geometry/Bounds'
 import { Renderer } from './Renderer'
 
 const EMPTY_DASH: number[] = []
+const DASH_SEP_RE = /[, ]+/
 
 interface Order {
   layer: any
@@ -161,12 +162,19 @@ export class Canvas extends Renderer {
   }
 
   _updateDashArray(layer: any): void {
-    if (typeof layer.options.dashArray === 'string') {
-      const parts = layer.options.dashArray.split(/[, ]+/)
-      layer.options._dashArray = parts.map((n: string) => Number(n)).filter((n: number) => !Number.isNaN(n))
+    const raw = layer.options.dashArray
+    if (typeof raw === 'string') {
+      const parts = raw.split(DASH_SEP_RE)
+      const parsed: number[] = []
+      for (let i = 0; i < parts.length; i++) {
+        const n = Number(parts[i])
+        if (!Number.isNaN(n))
+          parsed.push(n)
+      }
+      layer.options._dashArray = parsed
     }
     else {
-      layer.options._dashArray = layer.options.dashArray
+      layer.options._dashArray = raw
     }
   }
 
@@ -178,11 +186,23 @@ export class Canvas extends Renderer {
   }
 
   _extendRedrawBounds(layer: any): void {
-    if (layer._pxBounds) {
+    const pxBounds = layer._pxBounds
+    if (pxBounds) {
       const padding = (layer.options.weight ?? 0) + 1
-      this._redrawBounds ??= new Bounds()
-      this._redrawBounds.extend(layer._pxBounds.min.subtract([padding, padding]))
-      this._redrawBounds.extend(layer._pxBounds.max.add([padding, padding]))
+      const minX = pxBounds.min.x - padding
+      const minY = pxBounds.min.y - padding
+      const maxX = pxBounds.max.x + padding
+      const maxY = pxBounds.max.y + padding
+      let rb = this._redrawBounds
+      if (!rb) {
+        rb = this._redrawBounds = new Bounds([minX, minY], [maxX, maxY])
+      }
+      else {
+        if (minX < rb.min.x) rb.min.x = minX
+        if (minY < rb.min.y) rb.min.y = minY
+        if (maxX > rb.max.x) rb.max.x = maxX
+        if (maxY > rb.max.y) rb.max.y = maxY
+      }
     }
   }
 

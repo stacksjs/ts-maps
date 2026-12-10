@@ -34,6 +34,45 @@ export function earcut(vertices: ArrayLike<number>, holes?: number[], dim?: numb
   const hasHoles = holes && holes.length > 0
   const outerLen = hasHoles ? holes![0] * dimensions : vertices.length
 
+  // Fast path for the overwhelmingly common 3-vertex & convex 4-vertex
+  // polygons (triangles and rectangular building footprints) without holes:
+  // skips EarNode heap allocations, linked-list wiring, and ear-clipping passes.
+  if (!hasHoles && dimensions === 2 && outerLen >= 6 && outerLen <= 10) {
+    let n = outerLen >> 1
+    if (vertices[0] === vertices[(n - 1) * 2] && vertices[1] === vertices[(n - 1) * 2 + 1])
+      n--
+    if (n === 3) {
+      const x0 = vertices[0]!
+      const y0 = vertices[1]!
+      const x1 = vertices[2]!
+      const y1 = vertices[3]!
+      const x2 = vertices[4]!
+      const y2 = vertices[5]!
+      const cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+      if (cross === 0)
+        return []
+      return cross < 0 ? [0, 1, 2] : [0, 2, 1]
+    }
+    if (n === 4) {
+      const x0 = vertices[0]!
+      const y0 = vertices[1]!
+      const x1 = vertices[2]!
+      const y1 = vertices[3]!
+      const x2 = vertices[4]!
+      const y2 = vertices[5]!
+      const x3 = vertices[6]!
+      const y3 = vertices[7]!
+      const c0 = (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1)
+      const c1 = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+      const c2 = (x3 - x2) * (y0 - y3) - (y3 - y2) * (x0 - x3)
+      const c3 = (x0 - x3) * (y1 - y0) - (y0 - y3) * (x1 - x0)
+      if (c0 < 0 && c1 < 0 && c2 < 0 && c3 < 0)
+        return [0, 1, 2, 0, 2, 3]
+      if (c0 > 0 && c1 > 0 && c2 > 0 && c3 > 0)
+        return [0, 2, 1, 0, 3, 2]
+    }
+  }
+
   let outerNode = linkedList(vertices, 0, outerLen, dimensions, true)
   const triangles: number[] = []
   if (!outerNode || outerNode.next === outerNode.prev)
@@ -126,25 +165,34 @@ export function flatten(data: number[][][] | Array<Array<{ x: number, y: number 
   holes: number[]
   dimensions: number
 } {
+  const ringCount = data.length
   const vertices: number[] = []
   const holes: number[] = []
   const dimensions = 2
 
   let vertexCursor = 0
-  for (let i = 0; i < data.length; i++) {
-    const ring = data[i]
+  for (let i = 0; i < ringCount; i++) {
+    const ring = data[i]!
+    const rLen = ring.length
     if (i > 0)
       holes.push(vertexCursor)
-    for (let j = 0; j < ring.length; j++) {
-      const pt = ring[j]
-      if (Array.isArray(pt)) {
-        vertices.push(pt[0] as number, pt[1] as number)
+    if (rLen > 0) {
+      if (Array.isArray(ring[0])) {
+        const arrRing = ring as number[][]
+        for (let j = 0; j < rLen; j++) {
+          const pt = arrRing[j]!
+          vertices.push(pt[0]!, pt[1]!)
+        }
       }
       else {
-        vertices.push((pt as { x: number }).x, (pt as { y: number }).y)
+        const ptRing = ring as Array<{ x: number, y: number }>
+        for (let j = 0; j < rLen; j++) {
+          const pt = ptRing[j]!
+          vertices.push(pt.x, pt.y)
+        }
       }
     }
-    vertexCursor += ring.length
+    vertexCursor += rLen
   }
 
   return { vertices, holes, dimensions }

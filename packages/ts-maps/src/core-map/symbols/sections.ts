@@ -92,8 +92,17 @@ export function drawSections(
   base: SectionBaseStyle,
 ): void {
   let cursor = x
+  // Find last non-empty section so we skip the trailing measureText call.
+  let lastNonEmpty = -1
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (sections[i]!.text) {
+      lastNonEmpty = i
+      break
+    }
+  }
 
-  for (const section of sections) {
+  for (let i = 0; i <= lastNonEmpty; i++) {
+    const section = sections[i]!
     if (!section.text)
       continue
     const style = resolve(atlas, section, base)
@@ -106,6 +115,7 @@ export function drawSections(
       bold: style.bold,
       family: style.family,
     })
-    cursor += atlas.measureText(section.text, style.size, style).width
+    if (i < lastNonEmpty)
+      cursor += atlas.measureText(section.text, style.size, style).width
   }
 }

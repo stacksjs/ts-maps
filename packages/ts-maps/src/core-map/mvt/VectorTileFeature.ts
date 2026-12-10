@@ -214,19 +214,11 @@ export class VectorTileFeature {
           b = buf[pos++]!
           zx |= (b & 0x7F) << 7
           if (b >= 0x80) {
-            b = buf[pos++]!
-            zx |= (b & 0x7F) << 14
-            if (b >= 0x80) {
-              b = buf[pos++]!
-              zx = (zx | ((b & 0x7F) << 21)) >>> 0
-              if (b >= 0x80) {
-                const saved = pbf.pos
-                pbf.pos = pos - 4
-                zx = pbf.readVarint()
-                pos = pbf.pos
-                pbf.pos = saved
-              }
-            }
+            const saved = pbf.pos
+            pbf.pos = pos - 2
+            zx = pbf.readVarint()
+            pos = pbf.pos
+            pbf.pos = saved
           }
         }
         b = buf[pos++]!
@@ -235,19 +227,11 @@ export class VectorTileFeature {
           b = buf[pos++]!
           zy |= (b & 0x7F) << 7
           if (b >= 0x80) {
-            b = buf[pos++]!
-            zy |= (b & 0x7F) << 14
-            if (b >= 0x80) {
-              b = buf[pos++]!
-              zy = (zy | ((b & 0x7F) << 21)) >>> 0
-              if (b >= 0x80) {
-                const saved = pbf.pos
-                pbf.pos = pos - 4
-                zy = pbf.readVarint()
-                pos = pbf.pos
-                pbf.pos = saved
-              }
-            }
+            const saved = pbf.pos
+            pbf.pos = pos - 2
+            zy = pbf.readVarint()
+            pos = pbf.pos
+            pbf.pos = saved
           }
         }
         // Zigzag decode: (n >>> 1) ^ (-(n & 1)).
@@ -384,6 +368,9 @@ export class VectorTileFeature {
  * typed arrays and are wrapped by `FlatTile`, which has the same job to do
  * here and must produce byte-identical output.
  */
+const TWO_RAD_TO_DEG = 360 / Math.PI
+const TWO_PI = Math.PI * 2
+
 export function geometryToGeoJSON(
   type: number,
   rings: Point[][],
@@ -394,21 +381,21 @@ export function geometryToGeoJSON(
   properties: VectorTileProperties,
   id?: number,
 ): GeoJSONFeature {
-  const size = extent * Math.pow(2, z)
+  const size = extent * (2 ** z)
   const x0 = extent * x
   const y0 = extent * y
+  const scaleLng = 360 / size
+  const scaleLat = TWO_PI / size
 
-  // Convert tile-local coordinates to WGS84 lat/lng.
+  // Convert tile-local coordinates to WGS84 lat/lng without per-vertex constants.
   const project = (pts: Point[]): [number, number][] => {
-    const out: [number, number][] = []
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i]
-      const px = p.x + x0
-      const py = p.y + y0
-      const lng = (px * 360) / size - 180
-      const y2 = 180 - (py * 360) / size
-      const lat = (360 / Math.PI) * Math.atan(Math.exp((y2 * Math.PI) / 180)) - 90
-      out.push([lng, lat])
+    const len = pts.length
+    const out: [number, number][] = new Array(len)
+    for (let i = 0; i < len; i++) {
+      const p = pts[i]!
+      const lng = (p.x + x0) * scaleLng - 180
+      const lat = TWO_RAD_TO_DEG * Math.atan(Math.exp(Math.PI - (p.y + y0) * scaleLat)) - 90
+      out[i] = [lng, lat]
     }
     return out
   }
@@ -416,65 +403,66 @@ export function geometryToGeoJSON(
   let geometry: GeoJSONGeometry
 
   if (type === MVT_GEOM_POINT) {
-    const coords: [number, number][] = []
-    for (let i = 0; i < rings.length; i++) {
-      const ring = rings[i]
-      for (let j = 0; j < ring.length; j++) {
-        const projected = project([ring[j]])
-        coords.push(projected[0])
+    if (rings.length === 1 && rings[0]!.length === 1) {
+      const p = rings[0]![0]!
+      geometry = {
+        type: 'Point',
+        coordinates: [
+          (p.x + x0) * scaleLng - 180,
+          TWO_RAD_TO_DEG * Math.atan(Math.exp(Math.PI - (p.y + y0) * scaleLat)) - 90,
+        ],
       }
     }
-    if (coords.length === 1) {
-      geometry = { type: 'Point', coordinates: coords[0] }
-    }
     else {
-      geometry = { type: 'MultiPoint', coordinates: coords }
+      const coords: [number, number][] = []
+      for (let i = 0; i < rings.length; i++) {
+        const ring = rings[i]!
+        for (let j = 0; j < ring.length; j++) {
+          const p = ring[j]!
+          coords.push([
+            (p.x + x0) * scaleLng - 180,
+            TWO_RAD_TO_DEG * Math.atan(Math.exp(Math.PI - (p.y + y0) * scaleLat)) - 90,
+          ])
+        }
+      }
+      geometry = coords.length === 1
+        ? { type: 'Point', coordinates: coords[0]! }
+        : { type: 'MultiPoint', coordinates: coords }
     }
   }
   else if (type === MVT_GEOM_LINESTRING) {
-    const lines: [number, number][][] = []
-    for (let i = 0; i < rings.length; i++)
-      lines.push(project(rings[i]))
-    if (lines.length === 1) {
-      geometry = { type: 'LineString', coordinates: lines[0] }
+    if (rings.length === 1) {
+      geometry = { type: 'LineString', coordinates: project(rings[0]!) }
     }
     else {
+      const lines: [number, number][][] = new Array(rings.length)
+      for (let i = 0; i < rings.length; i++)
+        lines[i] = project(rings[i]!)
       geometry = { type: 'MultiLineString', coordinates: lines }
     }
   }
   else if (type === MVT_GEOM_POLYGON) {
-    // Classify rings into polygons by orientation. MVT uses a y-down tile
-    // space where outer rings are clockwise; under our shoelace variant
-    // (sum += (p2.x - p1.x) * (p1.y + p2.y)) clockwise-in-y-down yields a
-    // *positive* area.
     const polygons: [number, number][][][] = []
     let current: [number, number][][] | null = null
     for (let i = 0; i < rings.length; i++) {
-      const area = signedArea(rings[i])
+      const ring = rings[i]!
+      const area = signedArea(ring)
       if (area === 0)
         continue
-      const projected = project(rings[i])
+      const projected = project(ring)
       if (area > 0) {
-        // Outer ring — start a new polygon.
         current = [projected]
         polygons.push(current)
       }
-      else {
-        // Inner ring — attach to the most recent outer. If none yet, drop
-        // it (malformed tile).
-        if (current !== null)
-          current.push(projected)
+      else if (current !== null) {
+        current.push(projected)
       }
     }
-    if (polygons.length === 1) {
-      geometry = { type: 'Polygon', coordinates: polygons[0] }
-    }
-    else {
-      geometry = { type: 'MultiPolygon', coordinates: polygons }
-    }
+    geometry = polygons.length === 1
+      ? { type: 'Polygon', coordinates: polygons[0]! }
+      : { type: 'MultiPolygon', coordinates: polygons }
   }
   else {
-    // Unknown geometry — emit an empty Point as a conservative default.
     geometry = { type: 'Point', coordinates: [0, 0] }
   }
 
