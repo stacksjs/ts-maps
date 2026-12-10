@@ -175,7 +175,22 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         type: 'fill',
         source: SOURCE_ID,
         'source-layer': layer.landcover,
-        paint: { 'fill-color': palette.green, 'fill-opacity': 0.8 },
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'class'],
+            'ice',
+            palette.ice ?? '#eef5fb',
+            'rock',
+            palette.rock ?? '#dbd8d0',
+            'sand',
+            palette.sand ?? '#f0e7d0',
+            'wood',
+            palette.wood ?? palette.green,
+            palette.green,
+          ],
+          'fill-opacity': 0.85,
+        },
       },
       {
         id: 'landuse',

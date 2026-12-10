@@ -9,8 +9,16 @@ export interface Palette {
   /** Ground beneath everything, including where no data has loaded. */
   background: string
   land: string
-  /** Parks, forest, grass. */
+  /** Parks, grass, meadows. */
   green: string
+  /** Forests and woods (deeper canopy shade than meadows). */
+  wood?: string
+  /** Glaciers and alpine snowfields. */
+  ice?: string
+  /** Exposed alpine rock and scree. */
+  rock?: string
+  /** Beaches and desert sand. */
+  sand?: string
   water: string
   /** Motorways and trunk roads — the widest, brightest class. */
   roadMajor: string
@@ -46,6 +54,10 @@ export const DARK: Palette = {
   background: '#12141a',
   land: '#171a21',
   green: '#18251c',
+  wood: '#142119',
+  ice: '#283548',
+  rock: '#212630',
+  sand: '#26241d',
   water: '#0e1926',
   roadMajor: '#3a3f4b',
   roadMinor: '#282c35',
@@ -68,6 +80,10 @@ export const LIGHT: Palette = {
   background: '#f5f3ee',
   land: '#f5f3ee',
   green: '#d4ebc4',
+  wood: '#c4e2b1',
+  ice: '#eef5fb',
+  rock: '#dbd8d0',
+  sand: '#f0e7d0',
   water: '#a9d3f5',
   roadMajor: '#ffffff',
   roadMinor: '#ffffff',
@@ -90,6 +106,10 @@ export const DELIVERY_LIGHT: Palette = {
   background: '#eff0f3',
   land: '#eaecf0',
   green: '#dce9dc',
+  wood: '#d1e2d1',
+  ice: '#edf2f7',
+  rock: '#e0e2e7',
+  sand: '#ece8dc',
   water: '#cfe2f3',
   roadMajor: '#ffffff',
   roadMinor: '#ffffff',
@@ -112,6 +132,10 @@ export const DELIVERY_DARK: Palette = {
   background: '#14171d',
   land: '#181c24',
   green: '#18261f',
+  wood: '#15221b',
+  ice: '#253042',
+  rock: '#222731',
+  sand: '#25231e',
   water: '#0f1b2b',
   roadMajor: '#343b49',
   roadMinor: '#262b36',
