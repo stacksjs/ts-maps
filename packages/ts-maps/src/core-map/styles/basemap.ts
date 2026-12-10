@@ -225,7 +225,8 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.water,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 2, 18, 5],
+          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 9, 0.6, 14, 2.2, 18, 6.5],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0, 10.5, 0.9],
         },
       },
       {
@@ -238,7 +239,8 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.path ?? palette.roadCasing,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, 1.8],
+          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 14, 0.8, 17, 2.1, 19, 3.6],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.8],
           'line-dasharray': [2, 2],
         },
       },
@@ -251,34 +253,68 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         filter: ['==', ['get', 'class'], 'rail'],
         paint: {
           'line-color': palette.rail ?? palette.roadCasing,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 16, 1.6],
+          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 12, 0.7, 16, 1.8, 19, 3.4],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0, 13.2, 0.85],
           'line-dasharray': [4, 3],
         },
       },
-      // Casing under fill, drawn for drivable road classes (excluding paths,
-      // rails, and ferries so parks and rail yards stay clean).
+      // Separate casings for minor vs major/motorway classes with street-level
+      // exponential growth so widths stay consistent across tile zoom swaps
+      // instead of snapping skinnier on every level change.
+      {
+        id: 'road-minor-casing',
+        type: 'line',
+        source: SOURCE_ID,
+        'source-layer': layer.transportation,
+        minzoom: 11,
+        filter: ['!', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'path', 'track', 'rail', 'transit', 'ferry']]]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': palette.roadCasing,
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0, 12, 0.75, 13.5, 1],
+          'line-width': [
+            'interpolate',
+            ['exponential', 1.75],
+            ['zoom'],
+            11,
+            1.4,
+            14,
+            4.2,
+            16,
+            11.5,
+            18,
+            32,
+            20,
+            88,
+          ],
+        },
+      },
       {
         id: 'road-casing',
         type: 'line',
         source: SOURCE_ID,
         'source-layer': layer.transportation,
         minzoom: 6,
-        filter: ['!', ['in', ['get', 'class'], ['literal', ['path', 'track', 'rail', 'transit', 'ferry']]]],
+        filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.roadCasing,
           'line-width': [
             'interpolate',
-            ['exponential', 1.5],
+            ['exponential', 1.7],
             ['zoom'],
             6,
             1.5,
             12,
-            4,
-            16,
+            4.6,
             14,
-            20,
+            8.2,
+            16,
+            16.5,
+            18,
             42,
+            20,
+            108,
           ],
         },
       },
@@ -292,7 +328,8 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.roadMinor,
-          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 11, 0.75, 16, 6, 20, 24],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 11, 0, 12, 0.85, 13, 1],
+          'line-width': ['interpolate', ['exponential', 1.75], ['zoom'], 11, 0.8, 14, 2.6, 16, 8.5, 18, 25.5, 20, 72],
         },
       },
       {
@@ -305,7 +342,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.roadMajor,
-          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1, 12, 3, 16, 10, 20, 32],
+          'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 6, 0.9, 12, 3, 14, 5.6, 16, 12.5, 18, 34, 20, 90],
         },
       },
       {
@@ -318,23 +355,36 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.motorway ?? palette.roadMajor,
-          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1.2, 12, 3.5, 16, 11, 20, 34],
+          'line-width': ['interpolate', ['exponential', 1.7], ['zoom'], 6, 1.1, 12, 3.6, 14, 6.4, 16, 13.5, 18, 36, 20, 96],
+        },
+      },
+      {
+        // Flat 2D building footprints arrive first so city blocks read clearly
+        // before 3D extrusions smoothly rise straight out of their bases.
+        id: 'building-footprint',
+        type: 'fill',
+        source: SOURCE_ID,
+        'source-layer': layer.building,
+        minzoom: 12.5,
+        paint: {
+          'fill-color': palette.buildings,
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.8, 0.55, 15.2, 0.72],
         },
       },
       {
         // 3D buildings, as in Apple Maps: extruded to their mapped height,
-        // lit from the north-west, standing up as the map tilts. They fade in
-        // with the zoom rather than switching on at a tile boundary.
+        // lit from the north-west, standing up as the map tilts. They fade and
+        // rise smoothly out of their 2D footprints with the zoom.
         id: 'building',
         type: 'fill-extrusion',
         source: SOURCE_ID,
         'source-layer': layer.building,
-        minzoom: 14,
+        minzoom: 13.8,
         paint: {
           'fill-extrusion-color': palette.buildings,
           'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 8],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
-          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1],
+          'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13.8, 0, 14.5, 0.96, 15.2, 1],
         },
       },
       {
@@ -547,8 +597,8 @@ const DRIVING_POIS = ['fuel', 'charging_station', 'parking', 'car_wash', 'car_re
 function applyDriving(style: StyleSpec, palette: Palette): StyleSpec {
   const dark = isDark(palette)
   for (const layer of style.layers as any[]) {
-    if (layer.id === 'road-major' || layer.id === 'road-minor' || layer.id === 'road-casing') {
-      layer.paint['line-width'] = scaleRamp(layer.paint['line-width'], layer.id === 'road-minor' ? 1.25 : 1.45)
+    if (layer.id === 'road-major' || layer.id === 'road-motorway' || layer.id === 'road-minor' || layer.id === 'road-casing' || layer.id === 'road-minor-casing') {
+      layer.paint['line-width'] = scaleRamp(layer.paint['line-width'], layer.id === 'road-minor' || layer.id === 'road-minor-casing' ? 1.25 : 1.45)
       if (layer.id === 'road-major')
         layer.paint['line-color'] = dark ? '#8c6d2f' : '#f6c55d'
     }
@@ -557,7 +607,7 @@ function applyDriving(style: StyleSpec, palette: Palette): StyleSpec {
       layer.filter = ['all', layer.filter, ['in', ['coalesce', ['get', 'subclass'], ['get', 'class']], ['literal', DRIVING_POIS]]]
     }
     else if (layer.id === 'building') {
-      layer.paint['fill-extrusion-opacity'] = ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 0.6]
+      layer.paint['fill-extrusion-opacity'] = ['interpolate', ['linear'], ['zoom'], 13.8, 0, 15, 0.6]
     }
   }
   return style
@@ -574,28 +624,49 @@ function applyDelivery(style: StyleSpec, palette: Palette): StyleSpec {
   const poiPrefix = dark ? POI_MUTED_DARK_PREFIX : POI_MUTED_PREFIX
   const poiText = dark ? '#9ca4b4' : '#4a505c'
 
+  // Delivery draws outlined 2D buildings directly in the `building` layer; drop
+  // the separate 3D-precursor footprint layer so buildings aren't painted twice.
+  style.layers = style.layers.filter(l => l.id !== 'building-footprint')
+
   for (const layer of style.layers as any[]) {
-    if (layer.id === 'road-casing') {
+    if (layer.id === 'road-minor-casing') {
       layer.paint['line-width'] = [
         'interpolate',
-        ['exponential', 1.6],
+        ['exponential', 1.75],
+        ['zoom'],
+        11,
+        1.5,
+        14,
+        5,
+        16,
+        13.5,
+        17,
+        22,
+        19,
+        44,
+      ]
+    }
+    else if (layer.id === 'road-casing') {
+      layer.paint['line-width'] = [
+        'interpolate',
+        ['exponential', 1.7],
         ['zoom'],
         6,
         1.5,
         12,
         4.5,
         15,
-        11,
+        12,
         17,
-        24,
+        26,
         19,
-        46,
+        50,
       ]
     }
     else if (layer.id === 'road-minor') {
       layer.paint['line-width'] = [
         'interpolate',
-        ['exponential', 1.6],
+        ['exponential', 1.75],
         ['zoom'],
         11,
         0.8,
@@ -609,10 +680,10 @@ function applyDelivery(style: StyleSpec, palette: Palette): StyleSpec {
         36,
       ]
     }
-    else if (layer.id === 'road-major') {
+    else if (layer.id === 'road-major' || layer.id === 'road-motorway') {
       layer.paint['line-width'] = [
         'interpolate',
-        ['exponential', 1.6],
+        ['exponential', 1.7],
         ['zoom'],
         6,
         1.2,

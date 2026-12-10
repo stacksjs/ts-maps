@@ -166,10 +166,16 @@ describe('the building camera', () => {
 })
 
 describe('the built-in style', () => {
-  test('buildings are extruded to their mapped height', () => {
+  test('buildings are extruded to their mapped height with 2D precursor footprints and split road casings', () => {
     const style = styles.light({ tiles: 'https://tiles/{z}/{x}/{y}.pbf' })
+    const ids = style.layers.map(l => l.id)
+    const footprint = style.layers.find(l => l.id === 'building-footprint') as any
     const building = style.layers.find(l => l.id === 'building') as any
+    expect(footprint.type).toBe('fill')
+    expect(ids.indexOf('building-footprint')).toBeLessThan(ids.indexOf('building'))
     expect(building.type).toBe('fill-extrusion')
     expect(JSON.stringify(building.paint['fill-extrusion-height'])).toContain('render_height')
+    expect(ids).toContain('road-minor-casing')
+    expect(ids.indexOf('road-minor-casing')).toBeLessThan(ids.indexOf('road-minor'))
   })
 })
