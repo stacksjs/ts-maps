@@ -89,41 +89,84 @@ export class VectorTileFeature {
     this._keys = keys
     this._values = values
 
-    // Walk the feature message, recording tag offsets.
-    let tags: number[] = []
+    // Walk the feature message, materializing properties directly when packed
+    // tags are seen (avoiding intermediate `tags: number[]` allocation).
+    let pendingKeyIdx = -1
+    const buf = pbf.buf
+    const props = this.properties
     while (pbf.pos < end) {
       const val = pbf.readVarint()
       const tag = val >> 3
-      pbf.type = val & 0x7
+      const wire = val & 0x7
+      pbf.type = wire
       if (tag === 1) {
         this.id = pbf.readVarint()
       }
       else if (tag === 2) {
-        tags = pbf.readPackedVarint(tags)
+        if (wire === 2) {
+          const tagsEnd = pbf.readVarint() + pbf.pos
+          let pos = pbf.pos
+          while (pos < tagsEnd) {
+            let b = buf[pos++]!
+            let kIdx = b & 0x7F
+            if (b >= 0x80) {
+              b = buf[pos++]!
+              kIdx |= (b & 0x7F) << 7
+              if (b >= 0x80) {
+                pbf.pos = pos - 2
+                kIdx = pbf.readVarint()
+                pos = pbf.pos
+              }
+            }
+            if (pos >= tagsEnd) {
+              pendingKeyIdx = kIdx
+              break
+            }
+            b = buf[pos++]!
+            let vIdx = b & 0x7F
+            if (b >= 0x80) {
+              b = buf[pos++]!
+              vIdx |= (b & 0x7F) << 7
+              if (b >= 0x80) {
+                pbf.pos = pos - 2
+                vIdx = pbf.readVarint()
+                pos = pbf.pos
+              }
+            }
+            const key = keys[kIdx]
+            if (key !== undefined)
+              props[key] = values[vIdx] ?? null
+          }
+          pbf.pos = pos
+        }
+        else {
+          const idx = pbf.readVarint()
+          if (pendingKeyIdx < 0) {
+            pendingKeyIdx = idx
+          }
+          else {
+            const key = keys[pendingKeyIdx]
+            if (key !== undefined)
+              props[key] = values[idx] ?? null
+            pendingKeyIdx = -1
+          }
+        }
       }
       else if (tag === 3) {
         this.type = pbf.readVarint() as 1 | 2 | 3
       }
       else if (tag === 4) {
-        // Geometry is a packed repeated uint32. Record the byte range; we
-        // only decode it when loadGeometry() is called.
+        // Geometry is a packed repeated uint32. Record the data range directly;
+        // we only decode it when loadGeometry() is called.
+        const geomLen = pbf.readVarint()
         this._geometry = pbf.pos
-        const geomEnd = pbf.readVarint() + pbf.pos
+        const geomEnd = this._geometry + geomLen
         this._geometryEnd = geomEnd
         pbf.pos = geomEnd
       }
       else {
         pbf.skip(val)
       }
-    }
-
-    // Materialize properties once, up front. The tags array is small and
-    // this avoids needing a lazy getter (which complicates isolatedDeclarations).
-    for (let i = 0; i < tags.length; i += 2) {
-      const key = keys[tags[i]]
-      const value = values[tags[i + 1]]
-      if (key !== undefined)
-        this.properties[key] = value ?? null
     }
   }
 
@@ -132,10 +175,9 @@ export class VectorTileFeature {
       return []
 
     const pbf = this._pbf
-    const savedPos = pbf.pos
-    pbf.pos = this._geometry
-    // Re-read the length prefix to enter the packed region cleanly.
-    const end = pbf.readVarint() + pbf.pos
+    const buf = pbf.buf
+    let pos = this._geometry
+    const end = this._geometryEnd
 
     let cmd = 1
     let length = 0
@@ -144,9 +186,21 @@ export class VectorTileFeature {
     const lines: Point[][] = []
     let line: Point[] | null = null
 
-    while (pbf.pos < end) {
+    while (pos < end) {
       if (length <= 0) {
-        const cmdLen = pbf.readVarint()
+        let b = buf[pos++]!
+        let cmdLen = b & 0x7F
+        if (b >= 0x80) {
+          b = buf[pos++]!
+          cmdLen |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            const saved = pbf.pos
+            pbf.pos = pos - 2
+            cmdLen = pbf.readVarint()
+            pos = pbf.pos
+            pbf.pos = saved
+          }
+        }
         cmd = cmdLen & 0x7
         length = cmdLen >> 3
       }
@@ -154,8 +208,48 @@ export class VectorTileFeature {
       length--
 
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
-        const zx = pbf.readVarint()
-        const zy = pbf.readVarint()
+        let b = buf[pos++]!
+        let zx = b & 0x7F
+        if (b >= 0x80) {
+          b = buf[pos++]!
+          zx |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            b = buf[pos++]!
+            zx |= (b & 0x7F) << 14
+            if (b >= 0x80) {
+              b = buf[pos++]!
+              zx = (zx | ((b & 0x7F) << 21)) >>> 0
+              if (b >= 0x80) {
+                const saved = pbf.pos
+                pbf.pos = pos - 4
+                zx = pbf.readVarint()
+                pos = pbf.pos
+                pbf.pos = saved
+              }
+            }
+          }
+        }
+        b = buf[pos++]!
+        let zy = b & 0x7F
+        if (b >= 0x80) {
+          b = buf[pos++]!
+          zy |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            b = buf[pos++]!
+            zy |= (b & 0x7F) << 14
+            if (b >= 0x80) {
+              b = buf[pos++]!
+              zy = (zy | ((b & 0x7F) << 21)) >>> 0
+              if (b >= 0x80) {
+                const saved = pbf.pos
+                pbf.pos = pos - 4
+                zy = pbf.readVarint()
+                pos = pbf.pos
+                pbf.pos = saved
+              }
+            }
+          }
+        }
         // Zigzag decode: (n >>> 1) ^ (-(n & 1)).
         x += (zx >>> 1) ^ (-(zx & 1))
         y += (zy >>> 1) ^ (-(zy & 1))
@@ -175,11 +269,10 @@ export class VectorTileFeature {
       else if (cmd === CMD_CLOSE_PATH) {
         if (line !== null && line.length > 0) {
           // Close the ring by repeating the first point.
-          line.push(line[0].clone())
+          line.push(new Point(line[0]!.x, line[0]!.y))
         }
       }
       else {
-        pbf.pos = savedPos
         throw new Error(`Unknown geometry command id: ${cmd}`)
       }
     }
@@ -190,12 +283,9 @@ export class VectorTileFeature {
     // A well-formed geometry stream ends with its command counter exhausted.
     // A non-zero leftover means the stream claimed more coordinates than the
     // packed region actually contained — treat that as a decode error.
-    if (length > 0) {
-      pbf.pos = savedPos
+    if (length > 0)
       throw new Error(`Truncated geometry: ${length} coordinate pair(s) missing`)
-    }
 
-    pbf.pos = savedPos
     return lines
   }
 
@@ -204,9 +294,9 @@ export class VectorTileFeature {
       return [0, 0, 0, 0]
 
     const pbf = this._pbf
-    const savedPos = pbf.pos
-    pbf.pos = this._geometry
-    const end = pbf.readVarint() + pbf.pos
+    const buf = pbf.buf
+    let pos = this._geometry
+    const end = this._geometryEnd
 
     let cmd = 1
     let length = 0
@@ -217,17 +307,49 @@ export class VectorTileFeature {
     let y1 = Infinity
     let y2 = -Infinity
 
-    while (pbf.pos < end) {
+    while (pos < end) {
       if (length <= 0) {
-        const cmdLen = pbf.readVarint()
+        let b = buf[pos++]!
+        let cmdLen = b & 0x7F
+        if (b >= 0x80) {
+          const saved = pbf.pos
+          pbf.pos = pos - 1
+          cmdLen = pbf.readVarint()
+          pos = pbf.pos
+          pbf.pos = saved
+        }
         cmd = cmdLen & 0x7
         length = cmdLen >> 3
       }
       length--
 
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
-        const zx = pbf.readVarint()
-        const zy = pbf.readVarint()
+        let b = buf[pos++]!
+        let zx = b & 0x7F
+        if (b >= 0x80) {
+          b = buf[pos++]!
+          zx |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            const saved = pbf.pos
+            pbf.pos = pos - 2
+            zx = pbf.readVarint()
+            pos = pbf.pos
+            pbf.pos = saved
+          }
+        }
+        b = buf[pos++]!
+        let zy = b & 0x7F
+        if (b >= 0x80) {
+          b = buf[pos++]!
+          zy |= (b & 0x7F) << 7
+          if (b >= 0x80) {
+            const saved = pbf.pos
+            pbf.pos = pos - 2
+            zy = pbf.readVarint()
+            pos = pbf.pos
+            pbf.pos = saved
+          }
+        }
         x += (zx >>> 1) ^ (-(zx & 1))
         y += (zy >>> 1) ^ (-(zy & 1))
         if (x < x1)
@@ -240,17 +362,13 @@ export class VectorTileFeature {
           y2 = y
       }
       else if (cmd !== CMD_CLOSE_PATH) {
-        pbf.pos = savedPos
         throw new Error(`Unknown geometry command id: ${cmd}`)
       }
     }
 
-    if (length > 0) {
-      pbf.pos = savedPos
+    if (length > 0)
       throw new Error(`Truncated geometry: ${length} coordinate pair(s) missing`)
-    }
 
-    pbf.pos = savedPos
     return [x1, y1, x2, y2]
   }
 

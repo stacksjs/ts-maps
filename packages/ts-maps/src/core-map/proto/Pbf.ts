@@ -32,7 +32,7 @@ export class Pbf {
   type: number
   length: number
 
-  private _view: DataView
+  private _view: DataView | null
 
   constructor(buf?: Uint8Array | ArrayBuffer) {
     if (buf instanceof Uint8Array) {
@@ -47,7 +47,16 @@ export class Pbf {
     this.pos = 0
     this.type = 0
     this.length = this.buf.length
-    this._view = new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength)
+    this._view = null
+  }
+
+  private _getView(): DataView {
+    let v = this._view
+    if (v === null) {
+      v = new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength)
+      this._view = v
+    }
+    return v
   }
 
   // ---------- field dispatch ----------
@@ -75,39 +84,41 @@ export class Pbf {
   // ---------- fixed-width reads ----------
 
   readFixed32(): number {
-    const val = this._view.getUint32(this.pos, true)
+    const val = this._getView().getUint32(this.pos, true)
     this.pos += 4
     return val
   }
 
   readSFixed32(): number {
-    const val = this._view.getInt32(this.pos, true)
+    const val = this._getView().getInt32(this.pos, true)
     this.pos += 4
     return val
   }
 
   readFixed64(): number {
-    const lo = this._view.getUint32(this.pos, true)
-    const hi = this._view.getUint32(this.pos + 4, true)
+    const v = this._getView()
+    const lo = v.getUint32(this.pos, true)
+    const hi = v.getUint32(this.pos + 4, true)
     this.pos += 8
     return hi * SHIFT_LEFT_32 + lo
   }
 
   readSFixed64(): number {
-    const lo = this._view.getUint32(this.pos, true)
-    const hi = this._view.getInt32(this.pos + 4, true)
+    const v = this._getView()
+    const lo = v.getUint32(this.pos, true)
+    const hi = v.getInt32(this.pos + 4, true)
     this.pos += 8
     return hi * SHIFT_LEFT_32 + lo
   }
 
   readFloat(): number {
-    const val = this._view.getFloat32(this.pos, true)
+    const val = this._getView().getFloat32(this.pos, true)
     this.pos += 4
     return val
   }
 
   readDouble(): number {
-    const val = this._view.getFloat64(this.pos, true)
+    const val = this._getView().getFloat64(this.pos, true)
     this.pos += 8
     return val
   }
@@ -206,11 +217,89 @@ export class Pbf {
   // fallback single-value form emitted by older proto2 encoders.
 
   readPackedVarint(arr?: number[], isSigned?: boolean): number[] {
-    return readPacked<number>(this, arr, p => p.readVarint(isSigned))
+    const out = arr ?? []
+    if (this.type !== PBF_BYTES) {
+      out.push(this.readVarint(isSigned))
+      return out
+    }
+    const end = this.readVarint() + this.pos
+    const buf = this.buf
+    let pos = this.pos
+    while (pos < end) {
+      let b = buf[pos++]!
+      if (b < 0x80) {
+        out.push(b)
+        continue
+      }
+      let val = b & 0x7F
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 7
+      if (b < 0x80) {
+        out.push(val)
+        continue
+      }
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 14
+      if (b < 0x80) {
+        out.push(val)
+        continue
+      }
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 21
+      if (b < 0x80) {
+        out.push(val >>> 0)
+        continue
+      }
+      this.pos = pos
+      out.push(readVarintRemainder(val >>> 0, isSigned === true, this))
+      pos = this.pos
+    }
+    this.pos = pos
+    return out
   }
 
   readPackedSVarint(arr?: number[]): number[] {
-    return readPacked<number>(this, arr, p => p.readSVarint())
+    const out = arr ?? []
+    if (this.type !== PBF_BYTES) {
+      out.push(this.readSVarint())
+      return out
+    }
+    const end = this.readVarint() + this.pos
+    const buf = this.buf
+    let pos = this.pos
+    while (pos < end) {
+      let b = buf[pos++]!
+      if (b < 0x80) {
+        out.push((b >>> 1) ^ (-(b & 1)))
+        continue
+      }
+      let val = b & 0x7F
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 7
+      if (b < 0x80) {
+        out.push((val >>> 1) ^ (-(val & 1)))
+        continue
+      }
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 14
+      if (b < 0x80) {
+        out.push((val >>> 1) ^ (-(val & 1)))
+        continue
+      }
+      b = buf[pos++]!
+      val |= (b & 0x7F) << 21
+      if (b < 0x80) {
+        const u = val >>> 0
+        out.push((u >>> 1) ^ (-(u & 1)))
+        continue
+      }
+      this.pos = pos
+      const n = readVarintRemainder(val >>> 0, false, this)
+      out.push(n % 2 === 1 ? (n + 1) / -2 : n / 2)
+      pos = this.pos
+    }
+    this.pos = pos
+    return out
   }
 
   readPackedBoolean(arr?: boolean[]): boolean[] {
@@ -277,7 +366,7 @@ export class Pbf {
       const next = new Uint8Array(length)
       next.set(this.buf)
       this.buf = next
-      this._view = new DataView(next.buffer)
+      this._view = null
       this.length = length
     }
   }
@@ -290,7 +379,7 @@ export class Pbf {
 
   destroy(): void {
     this.buf = new Uint8Array(0)
-    this._view = new DataView(this.buf.buffer)
+    this._view = null
     this.pos = 0
     this.length = 0
     this.type = 0
@@ -299,25 +388,36 @@ export class Pbf {
   // -- varints --
 
   writeVarint(val: number): void {
+    if (val >= 0 && val <= 0x7F && (val | 0) === val) {
+      if (this.pos >= this.length)
+        this.realloc(1)
+      this.buf[this.pos++] = val
+      return
+    }
     if (val > 0xFFFFFFF || val < 0) {
       writeBigVarint(val, this)
       return
     }
-    this.realloc(4)
+    if (this.pos + 4 > this.length)
+      this.realloc(4)
     const v = val | 0
-    this.buf[this.pos++] = v & 0x7F | (v > 0x7F ? 0x80 : 0)
-    if (v <= 0x7F)
+    const buf = this.buf
+    let pos = this.pos
+    buf[pos++] = (v & 0x7F) | 0x80
+    if (v <= 0x3FFF) {
+      buf[pos++] = (v >>> 7) & 0x7F
+      this.pos = pos
       return
-    this.buf[this.pos++] = ((v >>> 7) & 0x7F) | (v > 0x3FFF ? 0x80 : 0)
-    if (v <= 0x3FFF)
+    }
+    buf[pos++] = ((v >>> 7) & 0x7F) | 0x80
+    if (v <= 0x1FFFFF) {
+      buf[pos++] = (v >>> 14) & 0x7F
+      this.pos = pos
       return
-    this.buf[this.pos++] = ((v >>> 14) & 0x7F) | (v > 0x1FFFFF ? 0x80 : 0)
-    if (v <= 0x1FFFFF)
-      return
-    this.buf[this.pos++] = ((v >>> 21) & 0x7F) | (v > 0xFFFFFFF ? 0x80 : 0)
-    if (v <= 0xFFFFFFF)
-      return
-    // unreachable; covered by the >0xFFFFFFF branch at the top
+    }
+    buf[pos++] = ((v >>> 14) & 0x7F) | 0x80
+    buf[pos++] = (v >>> 21) & 0x7F
+    this.pos = pos
   }
 
   writeSVarint(val: number): void {
@@ -338,13 +438,13 @@ export class Pbf {
 
   writeFloat(val: number): void {
     this.realloc(4)
-    this._view.setFloat32(this.pos, val, true)
+    this._getView().setFloat32(this.pos, val, true)
     this.pos += 4
   }
 
   writeDouble(val: number): void {
     this.realloc(8)
-    this._view.setFloat64(this.pos, val, true)
+    this._getView().setFloat64(this.pos, val, true)
     this.pos += 8
   }
 
@@ -357,31 +457,33 @@ export class Pbf {
 
   writeRawFixed32(val: number): void {
     this.realloc(4)
-    this._view.setUint32(this.pos, val >>> 0, true)
+    this._getView().setUint32(this.pos, val >>> 0, true)
     this.pos += 4
   }
 
   writeRawSFixed32(val: number): void {
     this.realloc(4)
-    this._view.setInt32(this.pos, val | 0, true)
+    this._getView().setInt32(this.pos, val | 0, true)
     this.pos += 4
   }
 
   writeRawFixed64(val: number): void {
     this.realloc(8)
+    const v = this._getView()
     const lo = val >>> 0
     const hi = Math.floor(val * SHIFT_RIGHT_32) >>> 0
-    this._view.setUint32(this.pos, lo, true)
-    this._view.setUint32(this.pos + 4, hi, true)
+    v.setUint32(this.pos, lo, true)
+    v.setUint32(this.pos + 4, hi, true)
     this.pos += 8
   }
 
   writeRawSFixed64(val: number): void {
     this.realloc(8)
+    const v = this._getView()
     const lo = val >>> 0
     const hi = Math.floor(val * SHIFT_RIGHT_32) | 0
-    this._view.setUint32(this.pos, lo, true)
-    this._view.setInt32(this.pos + 4, hi, true)
+    v.setUint32(this.pos, lo, true)
+    v.setInt32(this.pos + 4, hi, true)
     this.pos += 8
   }
 

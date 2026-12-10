@@ -78,7 +78,7 @@ export function flatTileBuffers(tile: FlatTile): ArrayBuffer[] {
 export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
   const buf = bytes
   const len = buf.length
-  const dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  let dataView: DataView | null = null
   let pos = 0
 
   const g = globalThis as { __tsMapsUtf8Decoder?: TextDecoder }
@@ -203,6 +203,8 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       pos = len
       return 0
     }
+    if (dataView === null)
+      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
     const v = dataView.getFloat64(pos, true)
     pos += 8
     return v
@@ -213,6 +215,8 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       pos = len
       return 0
     }
+    if (dataView === null)
+      dataView = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
     const v = dataView.getFloat32(pos, true)
     pos += 4
     return v
@@ -364,13 +368,32 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         else if (gtag === 2) {
           if (gwire === 2) {
             const tagsEnd = Math.min(readVarint() + pos, end, len)
-            while (pos < tagsEnd && pos < len) {
+            while (pos < tagsEnd) {
               if (tagsLen >= tagsBuf.length) {
                 const next = new Uint32Array(tagsBuf.length * 2)
                 next.set(tagsBuf)
                 tagsBuf = next
               }
-              tagsBuf[tagsLen++] = readVarint()
+              let b = buf[pos++]!
+              if (b < 0x80) {
+                tagsBuf[tagsLen++] = b
+              }
+              else {
+                let v = b & 0x7F
+                if (pos < tagsEnd) {
+                  b = buf[pos++]!
+                  v |= (b & 0x7F) << 7
+                  if (b < 0x80) {
+                    tagsBuf[tagsLen++] = v
+                    continue
+                  }
+                  pos -= 2
+                  tagsBuf[tagsLen++] = readVarint()
+                }
+                else {
+                  tagsBuf[tagsLen++] = v
+                }
+              }
             }
           }
           else {
@@ -408,25 +431,48 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
       let ringFirstY = 0
       let inRing = false
 
-      while (pos < geometryEnd && pos < len) {
+      while (pos < geometryEnd) {
         if (length <= 0) {
-          const cmdLen = readVarint()
+          let b = buf[pos++]!
+          let cmdLen = b & 0x7F
+          if (b >= 0x80) {
+            pos--
+            cmdLen = readVarint()
+          }
           cmd = cmdLen & 0x7
           length = cmdLen >> 3
         }
         length--
 
         if (cmd === 1 || cmd === 2) {
-          if (pos >= geometryEnd || pos >= len) {
+          if (pos >= geometryEnd) {
             length++
             break
           }
-          const zx = readVarint()
-          if (pos >= geometryEnd || pos >= len) {
+          let b = buf[pos++]!
+          let zx = b & 0x7F
+          if (b >= 0x80 && pos < geometryEnd) {
+            b = buf[pos++]!
+            zx |= (b & 0x7F) << 7
+            if (b >= 0x80) {
+              pos -= 2
+              zx = readVarint()
+            }
+          }
+          if (pos >= geometryEnd) {
             length++
             break
           }
-          const zy = readVarint()
+          b = buf[pos++]!
+          let zy = b & 0x7F
+          if (b >= 0x80 && pos < geometryEnd) {
+            b = buf[pos++]!
+            zy |= (b & 0x7F) << 7
+            if (b >= 0x80) {
+              pos -= 2
+              zy = readVarint()
+            }
+          }
           x += (zx >>> 1) ^ (-(zx & 1))
           y += (zy >>> 1) ^ (-(zy & 1))
 
