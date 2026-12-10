@@ -654,6 +654,7 @@ covers where the bindings differ, and links each framework's guide.
 - [Introduction](https://ts-maps.stacksjs.com/intro)
 - [Installation](https://ts-maps.stacksjs.com/install)
 - [Getting started](https://ts-maps.stacksjs.com/guide/getting-started)
+- [HQ integrations](docs/guide/hq-integrations.md): configure BugHQ errors, AnalyticsHQ events, and LogHQ diagnostics in `maps.config.ts`.
 - [Concepts](https://ts-maps.stacksjs.com/concepts/map): the map, layers,
   styles, 3D, terrain, services, offline and more
 - [Examples](https://ts-maps.stacksjs.com/examples/): small maps, each running
