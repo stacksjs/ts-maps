@@ -2467,7 +2467,7 @@ export class VectorTileMapLayer extends GridLayer {
       catch (err: any) {
         // Pool shutdown during layer teardown / style swap is expected; abort
         // instead of falling back to main-thread decoding for a discarded tile.
-        if (err?.message === 'pool shut down' || !this._holdsDecodePool)
+        if (err?.message === 'pool shut down' || err?.name === 'AbortError')
           throw new DOMException('aborted', 'AbortError')
         this._workersUsable = false
         console.warn('[ts-maps] worker decode failed; falling back to the main thread.', err)

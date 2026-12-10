@@ -2368,9 +2368,9 @@ export class Map extends Evented {
           pane.style.transform = ground
       }
       else {
-        if (pane.style.transform)
+        if (pane.style.transform !== '')
           pane.style.transform = ''
-        if (pane.style.transformOrigin)
+        if (pane.style.transformOrigin !== '')
           pane.style.transformOrigin = ''
       }
     }
