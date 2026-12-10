@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.1...v0.7.2)
+
+## 🐛 Bug Fixes
+
+- **attribution**: leave out the prefix when a source already credits the same name ([2b79687](https://github.com/stacksjs/ts-maps/commit/2b79687)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.0...v0.7.1)
 
 ## 🐛 Bug Fixes
