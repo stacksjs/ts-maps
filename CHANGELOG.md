@@ -1,5 +1,15 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.0...v0.7.1)
+
+## 🐛 Bug Fixes
+
+- **3d**: keep tile heightScale exact during per-tile opacity dissolve so rooftop markers stay flush ([38a4919](https://github.com/stacksjs/ts-maps/commit/38a4919)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.6.0...v0.7.0)
 
 ## ✨ Features
