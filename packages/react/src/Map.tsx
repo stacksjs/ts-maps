@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { MapEventProps } from './eventProps'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
+import type { HQIntegrations, RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import { Map as MapInstance } from 'ts-maps'
 import { EVENT_PROPS } from './eventProps'
 import { MapContext } from './MapContext'
@@ -35,6 +35,8 @@ export interface MapProps extends MapEventProps {
    * alone. A new function is used from the next request on.
    */
   transformRequest?: RequestTransformFunction
+  /** HQ configuration, read once when the map mounts. */
+  integrations?: HQIntegrations | false
   /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. Followed by value. */
   requestHeaders?: RequestHeaders
   /** CSS styles applied to the container div. */
@@ -70,6 +72,7 @@ export function Map(props: MapProps): ReactElement {
     locale,
     transformRequest,
     requestHeaders,
+    integrations,
     containerStyle,
     className,
     onLoad,
@@ -120,6 +123,9 @@ export function Map(props: MapProps): ReactElement {
       options.transformRequest = transformRequest
     if (requestHeaders !== undefined)
       options.requestHeaders = requestHeaders
+
+    if (integrations !== undefined)
+      options.integrations = integrations
 
     const instance = new MapInstance(containerRef.current, options)
     mapRef.current = instance

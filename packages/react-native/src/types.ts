@@ -1,5 +1,5 @@
 import type { ViewStyle } from 'react-native'
-import type { KeyValueStorage, SearchCategory } from 'ts-maps'
+import type { HQIntegrations, KeyValueStorage, SearchCategory } from 'ts-maps'
 import type { GeocoderSpec } from 'ts-maps/services'
 
 /**
@@ -446,6 +446,8 @@ export interface MapViewProps {
    * cannot cross the WebView bridge. Live.
    */
   requestHeaders?: Record<string, Record<string, string>>
+  /** Serializable HQ configuration, read once at mount. Requires an HQ-capable runtime. */
+  integrations?: Omit<HQIntegrations, 'beforeSend' | 'fetch'> | false
 
   /**
    * The geocoder the in-map search and the geocoder control ask, by name with

@@ -70,3 +70,34 @@ integrations: {
   },
 }
 ```
+
+## Framework components
+
+Keep the same configuration file and pass its `integrations` to the framework
+component. React and Solid use `<Map integrations={config.integrations} />`;
+Vue (including Nuxt's `TsMapsMap`) uses `:integrations="config.integrations"`;
+Svelte uses `integrations={config.integrations}`. Supply the usual center and
+zoom props as well. Configuration is read when the map mounts; remount the
+component to replace it. The `beforeSend` callback can read current consent
+state without remounting.
+
+STX's `Map` and React Native's `MapView` also accept `integrations`, but their
+props cross a JSON boundary. Use only the data fields in these wrappers;
+`beforeSend` and custom `fetch` functions cannot cross that boundary. Keep the
+integration disabled when consent has not been granted. React Native's supplied
+WebView runtime must include this HQ integration API. Nuxt uses the Vue
+component, so no separate Nuxt configuration is needed.
+
+Layer error listeners attach before `beforeAdd` and `onAdd`, including layers
+provided in the map configuration. Removing a layer also detaches telemetry
+when the map has not yet received its first view.
+
+## AnalyticsHQ geography dashboards
+
+Sending map events to AnalyticsHQ and displaying visitor geography are separate
+parts of the integration. AnalyticsHQ already renders its country choropleth,
+country-filter clicks, and live visitor markers using ts-maps and locally served
+GeoJSON. Geographic attribution comes from AnalyticsHQ's server-side IP lookup
+and its disclosure settings, not from a viewer's map coordinates. Configuring
+`integrations.analyticshq` does not send those coordinates or enable finer
+visitor-location collection.

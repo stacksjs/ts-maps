@@ -3013,6 +3013,8 @@ export class Map extends Evented {
 
     (layer as any)._mapToAdd = this
 
+    // Subscribe before setup: beforeAdd/onAdd can emit synchronous failures.
+    this._hqTelemetry?.watchLayer(layer)
     layer.beforeAdd(this)
     this.whenReady((layer as any)._layerAdd, layer)
     return this
@@ -3026,6 +3028,8 @@ export class Map extends Evented {
     if (this._loaded)
       layer.onRemove(this)
 
+    // A layer removed before the first setView never emits layerremove.
+    this._hqTelemetry?.unwatchLayer(layer)
     delete this._layers[id]
 
     if (this._loaded) {

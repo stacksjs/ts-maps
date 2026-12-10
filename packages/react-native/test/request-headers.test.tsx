@@ -107,3 +107,49 @@ describe('requestHeaders over the bridge', () => {
     host.remove()
   })
 })
+
+
+test('HQ config passes from MapView through the WebView document to the core', async () => {
+  const tsMaps = await import('ts-maps')
+  const host = document.createElement('div')
+  const page = document.createElement('div')
+  page.innerHTML = '<div id="map" style="width:400px;height:600px"></div>'
+  document.body.appendChild(host)
+  document.body.appendChild(page)
+  const root = createRoot(host)
+  const w = window as any
+  w.tsMaps = tsMaps
+  const bridgeMessages: any[] = []
+  w.ReactNativeWebView = { postMessage: (raw: string) => bridgeMessages.push(JSON.parse(raw)) }
+  const originalFetch = globalThis.fetch
+  const sent: any[] = []
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body)))
+    return new Response()
+  }) as typeof fetch
+  try {
+    const integrations = { bughq: { key: 'public-test-key' }, sampleRate: 0 }
+    await act(async () => root.render(createElement(MapView, {
+      runtime: { source: 'inline', bundledSource: '' }, center: [0, 0], zoom: 2, integrations,
+    })))
+    const html = JSON.parse(host.querySelector('[data-source]')!.getAttribute('data-source')!).html as string
+    runScript(html.slice(html.lastIndexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>')))
+    expect(bridgeMessages.filter(e => e.type === 'error')).toEqual([])
+    const map = w.__tsMapsBridge__.map
+    expect(map.options.integrations).toEqual(integrations)
+    map.fire('error', { error: new Error('WebView failure') })
+    await map.flushTelemetry()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ key: 'public-test-key', message: 'WebView failure' })
+  }
+  finally {
+    w.__tsMapsBridge__?.map.remove()
+    await act(async () => root.unmount())
+    globalThis.fetch = originalFetch
+    delete w.__tsMapsBridge__
+    delete w.tsMaps
+    delete w.ReactNativeWebView
+    host.remove()
+    page.remove()
+  }
+})

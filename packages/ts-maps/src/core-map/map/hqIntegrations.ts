@@ -32,7 +32,12 @@ export interface HQIntegrations {
 /** Import a maps.config.ts exporting this value and pass it to new Map(). */
 export function defineMapConfig<T extends MapOptions>(config: T): T { return config }
 
-export interface HQTelemetry { flush: () => Promise<void>, destroy: () => void }
+export interface HQTelemetry {
+  flush: () => Promise<void>
+  destroy: () => void
+  watchLayer: (layer: Evented) => void
+  unwatchLayer: (layer: Evented) => void
+}
 
 const events = ['load', 'moveend', 'zoomend', 'style.load', 'rendererchange', 'offline:mode', 'offline:download']
 // Error strings can contain signed resource URLs. Never export their queries or fragments.
@@ -151,30 +156,28 @@ export function attachHQIntegrations(map: Evented, options?: HQIntegrations | fa
 
   const onEvent = (event: { type: string }) => record(event.type)
   const onError = (event: { type: string, error?: unknown }) => record(event.type, event.error ?? new Error(`Map ${event.type}`))
-  const onLayerAdd = (event: { layer: Evented }) => {
-    if (layers.has(event.layer)) return
-    layers.add(event.layer)
-    event.layer.on('tileerror error', onError)
+  const watchLayer = (layer: Evented) => {
+    if (disposed || layers.has(layer)) return
+    layers.add(layer)
+    layer.on('tileerror error', onError)
   }
-  const onLayerRemove = (event: { layer: Evented }) => {
-    event.layer.off('tileerror error', onError)
-    layers.delete(event.layer)
+  const unwatchLayer = (layer: Evented) => {
+    layer.off('tileerror error', onError)
+    layers.delete(layer)
   }
   map.on(events.join(' '), onEvent)
   map.on('error', onError)
-  map.on('layeradd', onLayerAdd)
-  map.on('layerremove', onLayerRemove)
 
   return {
     flush,
+    watchLayer,
+    unwatchLayer,
     destroy() {
       if (disposed) return
       record('remove')
       disposed = true
       map.off(events.join(' '), onEvent)
       map.off('error', onError)
-      map.off('layeradd', onLayerAdd)
-      map.off('layerremove', onLayerRemove)
       for (const layer of layers) layer.off('tileerror error', onError)
       layers.clear()
       void flush()

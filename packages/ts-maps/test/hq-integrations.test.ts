@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { defineMapConfig, Map, tileLayer } from '../src'
+import { defineMapConfig, Layer, Map, tileLayer } from '../src'
 
 const maps: Map[] = []
 afterEach(() => { for (const map of maps.splice(0)) map.remove() })
@@ -64,17 +64,40 @@ describe('HQ integrations', () => {
     } })
     const layer = tileLayer('https://tiles.example.test/{z}/{x}/{y}')
     // No setView: attach a layer without requesting real tiles.
-    map.fire('layeradd', { layer })
+    map.addLayer(layer)
     layer.fire('tileerror', { error: new Error('Failed https://tiles.example.test/0/0/0?key=secret#token'), coords: [12, 34] })
     await map.flushTelemetry()
     expect(bodies).toHaveLength(1)
     expect(JSON.stringify(bodies)).not.toMatch(/secret|token|coords/)
-    map.fire('layerremove', { layer })
+    map.removeLayer(layer)
     layer.fire('tileerror', { error: new Error('detached') })
     map.remove()
     map.fire('error', { error: new Error('removed') })
     await map.flushTelemetry()
     expect(bodies).toHaveLength(1)
+  })
+
+  test('captures errors during layer setup without duplicates and detaches on removal', async () => {
+    const messages: string[] = []
+    class FailingLayer extends Layer {
+      beforeAdd(): void { this.fire('error', { error: new Error('before add') }) }
+      onAdd(): void { this.fire('tileerror', { error: new Error('on add') }) }
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const map = new Map(container, { center: [0, 0], zoom: 2, integrations: {
+      bughq: { key: 'key' },
+      fetch: async (_url: string, init: RequestInit) => { messages.push(JSON.parse(String(init.body)).message); return new Response() },
+    } })
+    maps.push(map)
+    const layer = new FailingLayer().addTo(map)
+    map.addLayer(layer)
+    await map.flushTelemetry()
+    expect(messages).toEqual(['before add', 'on add'])
+    map.removeLayer(layer)
+    layer.fire('error', { error: new Error('removed') })
+    await map.flushTelemetry()
+    expect(messages).toEqual(['before add', 'on add'])
   })
 
   test('sampling zero retains errors, bounded queues drop old events, and transport failure is isolated', async () => {
