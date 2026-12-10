@@ -197,7 +197,7 @@ export const IDENTITY_RADIUS = 6
  * last frame. See the class notes.
  */
 export const HYSTERESIS = 3
-const SPRITE_CACHE_LIMIT = 1500
+const SPRITE_CACHE_LIMIT = 500
 
 export class LabelPlacer {
   /** Milliseconds for a label to fade fully in. */
@@ -465,15 +465,23 @@ export class LabelPlacer {
     // --- Draw ---------------------------------------------------------------
     // Back to front: the most important label is placed first and drawn last,
     // so if a fading label and its replacement overlap, the winner is on top.
+    let identityTransform = false
     for (let i = shown.length - 1; i >= 0; i--) {
       const item = shown[i]!
       const o = item.state.opacity
       // Smoothstep optical curve: gentle start and settle instead of harsh linear alpha.
       ctx.globalAlpha = o >= 1 ? 1 : o * o * (3 - 2 * o)
-      if (item.label.kind === 'point')
+      if (item.label.kind === 'point') {
+        if (!identityTransform) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          identityTransform = true
+        }
         this._drawPoint(ctx, item.label, item.x, item.y, ratio, options.snap !== false)
-      else if (item.glyphs)
+      }
+      else if (item.glyphs) {
+        identityTransform = false
         this._drawLine(ctx, item.label, item.glyphs, ratio)
+      }
     }
     ctx.globalAlpha = 1
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -492,7 +500,6 @@ export class LabelPlacer {
       return
     const dx = snap ? Math.round(x * ratio) : x * ratio
     const dy = snap ? Math.round(y * ratio) : y * ratio
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.drawImage(sprite.canvas, dx - sprite.ox, dy - sprite.oy)
   }
 

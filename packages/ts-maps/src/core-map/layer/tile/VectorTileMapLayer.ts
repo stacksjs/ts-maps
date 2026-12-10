@@ -556,6 +556,10 @@ export class VectorTileMapLayer extends GridLayer {
   declare _iconAtlas?: IconAtlas
   declare _offlineCache?: TileCache
   declare _webglFallbackWarned?: boolean
+  /** Cached visible symbol layers, invalidated whenever `_styleLayers` mutates. */
+  declare _symbolLayersCache?: { src: VectorTileStyleLayer[], list: VectorTileStyleLayer[] }
+  /** Reused per-frame set of active symbol layer ids to avoid GC churn at 60fps. */
+  declare _activeSymbolIds?: Set<string>
   /**
    * For a `pmtiles://` source: the archive's TileJSON once known, and the
    * request for it until then. Tiles wait on it, because which tile to ask
@@ -1279,6 +1283,7 @@ export class VectorTileMapLayer extends GridLayer {
    * every tile's resolved labels, building meshes and trees — and repaint.
    */
   _invalidateLabels(): void {
+    this._symbolLayersCache = undefined
     this._labelVersion = (this._labelVersion ?? 0) + 1
     this._meshVersion = (this._meshVersion ?? 0) + 1
     this._refreshSymbols()
@@ -1286,6 +1291,7 @@ export class VectorTileMapLayer extends GridLayer {
 
   /** The labels alone, where nothing the meshes are built from has changed. */
   _invalidateLabelsOnly(): void {
+    this._symbolLayersCache = undefined
     this._labelVersion = (this._labelVersion ?? 0) + 1
     this._refreshSymbols()
   }
@@ -2177,19 +2183,32 @@ export class VectorTileMapLayer extends GridLayer {
       return false
 
     const mapZoom = map.getZoom?.() ?? 0
-    const symbolLayers = this._styleLayers.filter(styleLayer =>
-      styleLayer.type === 'symbol'
-      && styleLayer.layout?.visibility !== 'none',
-    )
+    let symbolCache = this._symbolLayersCache
+    if (!symbolCache || symbolCache.src !== this._styleLayers) {
+      symbolCache = {
+        src: this._styleLayers,
+        list: this._styleLayers.filter(styleLayer =>
+          styleLayer.type === 'symbol'
+          && styleLayer.layout?.visibility !== 'none',
+        ),
+      }
+      this._symbolLayersCache = symbolCache
+    }
+    const symbolLayers = symbolCache.list
     if (!symbolLayers.length)
       return false
 
     // A layer's zoom range is checked against the live zoom, so it fades in
     // and out at the right moment of a zoom rather than at the next tile.
-    const active = new Set(symbolLayers.filter(l =>
-      !(l.minzoom !== undefined && mapZoom < l.minzoom)
-      && !(l.maxzoom !== undefined && mapZoom > l.maxzoom),
-    ).map(l => l.id))
+    let active = this._activeSymbolIds
+    if (!active)
+      active = this._activeSymbolIds = new Set()
+    else
+      active.clear()
+    for (const l of symbolLayers) {
+      if ((l.minzoom === undefined || mapZoom >= l.minzoom) && (l.maxzoom === undefined || mapZoom <= l.maxzoom))
+        active.add(l.id)
+    }
 
     // Resolving a freshly loaded tile's labels is the one expensive step
     // left, and a zoom across a level boundary can land a dozen tiles at

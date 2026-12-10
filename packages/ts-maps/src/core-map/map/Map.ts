@@ -427,6 +427,7 @@ export class Map extends Evented {
   // inside the map's container and is driven entirely via inline CSS
   // gradients so it works identically on Canvas2D and WebGL backends.
   declare _atmosphereOverlay?: HTMLElement
+  declare _atmosphereMemo?: { w: number, h: number, bg: string, opacity: string, display: string }
   declare _globeView?: GlobeView
   // Pending DEM fetches keyed by tile URL — used to debounce repeated
   // fetches for the same tile during camera movement.
@@ -5031,6 +5032,7 @@ export class Map extends Evented {
       if (this._atmosphereOverlay && this._atmosphereOverlay.parentNode)
         this._atmosphereOverlay.parentNode.removeChild(this._atmosphereOverlay)
       this._atmosphereOverlay = undefined
+      this._atmosphereMemo = undefined
       this.off('move', this._pinAtmosphere, this)
       return
     }
@@ -5058,8 +5060,11 @@ export class Map extends Evented {
       this.on('move', this._pinAtmosphere, this)
     }
     if (this._atmosphereOverlay.style) {
-      this._atmosphereOverlay.style.width = `${size.x}px`
-      this._atmosphereOverlay.style.height = `${size.y}px`
+      const memo = this._atmosphereMemo
+      if (!memo || memo.w !== size.x)
+        this._atmosphereOverlay.style.width = `${size.x}px`
+      if (!memo || memo.h !== size.y)
+        this._atmosphereOverlay.style.height = `${size.y}px`
     }
     this._pinAtmosphere()
 
@@ -5114,13 +5119,21 @@ export class Map extends Evented {
     const style = this._atmosphereOverlay.style
     if (!style)
       return
-    style.background = gradients.join(', ')
+    const bg = gradients.join(', ')
     // Halo contributes even when pitch == 0 (the globe reads just fine
     // top-down); otherwise fall back to the original pitch-gated opacity.
     const linearOpacity = horizonVisible ? 1 : (hasSky || hasFog) ? pitchT : 0
     const opacity = Math.max(linearOpacity, hasHalo ? globeMix * 0.9 : 0)
-    style.opacity = String(opacity.toFixed(3))
-    style.display = opacity <= 0 ? 'none' : 'block'
+    const opacityStr = String(opacity.toFixed(3))
+    const displayStr = opacity <= 0 ? 'none' : 'block'
+    const memo = this._atmosphereMemo
+    if (!memo || memo.bg !== bg)
+      style.background = bg
+    if (!memo || memo.opacity !== opacityStr)
+      style.opacity = opacityStr
+    if (!memo || memo.display !== displayStr)
+      style.display = displayStr
+    this._atmosphereMemo = { w: size.x, h: size.y, bg, opacity: opacityStr, display: displayStr }
   }
 
   /**
