@@ -1,9 +1,11 @@
 // Built-in basemap styles. See `basemap.ts` for why these are functions.
 
-export { dark, delivery, light } from './basemap'
+export { buildBasemap, dark, delivery, light } from './basemap'
 export type { BasemapFonts, BasemapStyleOptions, DeliveryStyleOptions, SourceLayerKey } from './basemap'
 export { MAPSHQ_TILES_URL, mapshq, mapshqRequestHeaders } from './mapshq'
 export type { MapsHQStyleOptions } from './mapshq'
+export { defineTheme, fromSnazzyMaps, getTheme, listThemes, snazzyToPalette, theme, themes } from './themes'
+export type { BuiltinThemeId, DefineThemeInput, SnazzyStyleRule, ThemeCategory, ThemeDefinition } from './themes'
 export { transit, TRANSIT_COLORS } from './transit'
 export { ESRI_WORLD_IMAGERY, ESRI_WORLD_IMAGERY_ATTRIBUTION, hybrid, satellite } from './imagery'
 export type { ImageryOptions } from './imagery'

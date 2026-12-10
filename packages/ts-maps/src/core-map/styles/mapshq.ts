@@ -4,8 +4,10 @@
 import type { RequestHeaders } from '../map/transformRequest'
 import type { Style as StyleSpec } from '../style-spec/types'
 import type { BasemapStyleOptions } from './basemap'
+import type { BuiltinThemeId, ThemeDefinition } from './themes'
 import { STYLE_REQUEST_HEADERS } from '../map/transformRequest'
 import { dark, light } from './basemap'
+import { getTheme, theme as resolveThemeStyle } from './themes'
 
 /** The MapsHQ tile host. */
 export const MAPSHQ_TILES_URL = 'https://tiles.mapshq.org'
@@ -16,8 +18,12 @@ export interface MapsHQStyleOptions extends Omit<BasemapStyleOptions, 'url'> {
    * host (see `keyTransport`), never to any other.
    */
   key?: string
-  /** Default `'light'`. Pair `'dark'` with the map's `theme: 'dark'`. */
-  theme?: 'light' | 'dark'
+  /**
+   * Any built-in theme slug (e.g. `'light'`, `'dark'`, `'nord'`,
+   * `'midnight-commander'`, `'subtle-grayscale'`, `'blue-water'`) or a custom
+   * `ThemeDefinition` created with `defineTheme()`. Default `'light'`.
+   */
+  theme?: BuiltinThemeId | ThemeDefinition | (string & {})
   /** Default `https://tiles.mapshq.org`: a staging host, or your own proxy. */
   baseUrl?: string
   /**
@@ -35,10 +41,10 @@ export function mapshqRequestHeaders(key: string, baseUrl: string = MAPSHQ_TILES
 }
 
 /**
- * The MapsHQ basemap, in light or dark:
+ * The MapsHQ basemap, in any built-in, Snazzy Maps, or custom theme:
  *
  * ```ts
- * new Map('map', { style: styles.mapshq({ key: 'mapshq_pk_…' }) })
+ * new Map('map', { style: styles.mapshq({ key: 'mapshq_pk_…', theme: 'midnight-commander' }) })
  * ```
  *
  * The source is the host's TileJSON, `{baseUrl}/tiles.json`, in the
@@ -53,8 +59,17 @@ export function mapshq(options: MapsHQStyleOptions = {}): StyleSpec {
   const source: BasemapStyleOptions = basemap.tiles
     ? basemap
     : { ...basemap, url: `${base}/tiles.json${viaQuery ? `?key=${encodeURIComponent(key!)}` : ''}` }
-  const make = theme === 'dark' ? dark : light
-  const style = make({ ...source, name: basemap.name ?? `MapsHQ ${theme}` })
+  let style: StyleSpec
+  if (theme === 'light') {
+    style = light({ ...source, name: basemap.name ?? 'MapsHQ light' })
+  }
+  else if (theme === 'dark') {
+    style = dark({ ...source, name: basemap.name ?? 'MapsHQ dark' })
+  }
+  else {
+    const label = typeof theme === 'string' ? (getTheme(theme)?.id ?? theme) : theme.name
+    style = resolveThemeStyle(theme, { ...source, name: basemap.name ?? `MapsHQ ${label}` })
+  }
   if (key && !viaQuery)
     style.metadata = { ...style.metadata, [STYLE_REQUEST_HEADERS]: mapshqRequestHeaders(key, base) }
   return style

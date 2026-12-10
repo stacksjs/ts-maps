@@ -20,6 +20,10 @@ export interface Palette {
   /** Beaches and desert sand. */
   sand?: string
   water: string
+  /** Optional shoreline casing drawn along rivers, lakes, and coasts for clear water separation. */
+  waterOutline?: string
+  /** Optional line colour for linear waterways (rivers, streams, canals); defaults to `water`. */
+  waterway?: string
   /** Motorways and trunk roads — the widest, brightest class. */
   roadMajor: string
   /** Optional motorway/trunk accent colour (Apple Maps amber in light mode). */
@@ -64,7 +68,9 @@ export const DARK: Palette = {
   ice: '#283548',
   rock: '#212630',
   sand: '#26241d',
-  water: '#0e1926',
+  water: '#16324d',
+  waterOutline: '#244d73',
+  waterway: '#1e4468',
   roadMajor: '#3a3f4b',
   motorway: '#474f61',
   roadMinor: '#282c35',
@@ -77,7 +83,7 @@ export const DARK: Palette = {
   labelHalo: '#0d0f13',
   labelMuted: '#8c93a1',
   labelMinor: '#7a8290',
-  waterLabel: '#5f7fa3',
+  waterLabel: '#78aad6',
 }
 
 /**
@@ -94,6 +100,8 @@ export const LIGHT: Palette = {
   rock: '#dbd8d0',
   sand: '#f0e7d0',
   water: '#a9d3f5',
+  waterOutline: '#84bae6',
+  waterway: '#8ec4ef',
   roadMajor: '#ffffff',
   motorway: '#f7d88b',
   roadMinor: '#ffffff',
@@ -106,7 +114,7 @@ export const LIGHT: Palette = {
   labelHalo: '#ffffff',
   labelMuted: '#6e6e73',
   labelMinor: '#86868b',
-  waterLabel: '#3f7fbf',
+  waterLabel: '#3a78b8',
 }
 
 /**
@@ -122,7 +130,9 @@ export const DELIVERY_LIGHT: Palette = {
   ice: '#edf2f7',
   rock: '#e0e2e7',
   sand: '#ece8dc',
-  water: '#cfe2f3',
+  water: '#b9daf5',
+  waterOutline: '#91c0e6',
+  waterway: '#9ecbef',
   roadMajor: '#ffffff',
   motorway: '#ffffff',
   roadMinor: '#ffffff',
@@ -136,7 +146,7 @@ export const DELIVERY_LIGHT: Palette = {
   labelHalo: '#ffffff',
   labelMuted: '#3b3f47',
   labelMinor: '#6b707b',
-  waterLabel: '#4f82b5',
+  waterLabel: '#477cb2',
 }
 
 /**
@@ -151,7 +161,9 @@ export const DELIVERY_DARK: Palette = {
   ice: '#253042',
   rock: '#222731',
   sand: '#25231e',
-  water: '#0f1b2b',
+  water: '#173452',
+  waterOutline: '#26507a',
+  waterway: '#1f456b',
   roadMajor: '#343b49',
   motorway: '#3c4556',
   roadMinor: '#262b36',
@@ -165,5 +177,5 @@ export const DELIVERY_DARK: Palette = {
   labelHalo: '#11141a',
   labelMuted: '#bcc3d0',
   labelMinor: '#838b99',
-  waterLabel: '#5b82ab',
+  waterLabel: '#7caad4',
 }

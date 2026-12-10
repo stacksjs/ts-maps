@@ -137,6 +137,9 @@ import * as services from './services/index'
 import * as styles from './styles/index'
 
 export { services, styles }
+export { defineTheme, fromSnazzyMaps, getTheme, listThemes, snazzyToPalette, themes } from './styles/themes'
+export type { BuiltinThemeId, DefineThemeInput, SnazzyStyleRule, ThemeCategory, ThemeDefinition } from './styles/themes'
+export type { Palette } from './styles/palette'
 export { resolveStyleSources, resolveTileJSON, tileJSONSources } from './styles/tilejson'
 export type { ResolvedTileJSON, ResolveTileJSONOptions } from './styles/tilejson'
 // The static renderer rides in the main entry too, so an app that loads

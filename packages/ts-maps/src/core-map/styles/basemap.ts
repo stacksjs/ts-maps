@@ -214,19 +214,22 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         type: 'fill',
         source: SOURCE_ID,
         'source-layer': layer.water,
-        paint: { 'fill-color': palette.water },
+        paint: {
+          'fill-color': palette.water,
+          ...(palette.waterOutline ? { 'fill-outline-color': palette.waterOutline } : {}),
+        },
       },
       {
         id: 'waterway',
         type: 'line',
         source: SOURCE_ID,
         'source-layer': layer.waterway,
-        minzoom: 9,
+        minzoom: 8,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': palette.water,
-          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 9, 0.6, 14, 2.2, 18, 6.5],
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0, 10.5, 0.9],
+          'line-color': palette.waterway ?? palette.water,
+          'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.7, 12, 2.0, 15, 4.5, 18, 9.5],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0, 9.5, 0.95],
         },
       },
       {
@@ -727,7 +730,8 @@ function applyDelivery(style: StyleSpec, palette: Palette): StyleSpec {
   return style
 }
 
-function build(base: Palette, options: BasemapStyleOptions, name: string): StyleSpec {
+/** Build a full StyleSpec from any Palette and basemap options. */
+export function buildBasemap(base: Palette, options: BasemapStyleOptions, name: string): StyleSpec {
   const palette: Palette = { ...base, ...options.palette }
   if (options.mode === 'raster')
     return rasterStyle(palette, options, name)
@@ -741,12 +745,12 @@ function build(base: Palette, options: BasemapStyleOptions, name: string): Style
 
 /** The dark basemap. Pair it with `theme: 'dark'` so the chrome matches. */
 export function dark(options: BasemapStyleOptions): StyleSpec {
-  return build(DARK, options, options.name ?? 'ts-maps dark')
+  return buildBasemap(DARK, options, options.name ?? 'ts-maps dark')
 }
 
 /** The light basemap. The default `theme: 'light'` chrome already matches. */
 export function light(options: BasemapStyleOptions): StyleSpec {
-  return build(LIGHT, options, options.name ?? 'ts-maps light')
+  return buildBasemap(LIGHT, options, options.name ?? 'ts-maps light')
 }
 
 export interface DeliveryStyleOptions extends Omit<BasemapStyleOptions, 'emphasis'> {
@@ -762,5 +766,5 @@ export interface DeliveryStyleOptions extends Omit<BasemapStyleOptions, 'emphasi
 export function delivery(options: DeliveryStyleOptions): StyleSpec {
   const { theme = 'light', ...basemap } = options
   const base = theme === 'dark' ? DELIVERY_DARK : DELIVERY_LIGHT
-  return build(base, { ...basemap, emphasis: 'delivery' }, basemap.name ?? `ts-maps delivery ${theme}`)
+  return buildBasemap(base, { ...basemap, emphasis: 'delivery' }, basemap.name ?? `ts-maps delivery ${theme}`)
 }
