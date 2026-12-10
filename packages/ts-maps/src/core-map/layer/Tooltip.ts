@@ -8,6 +8,8 @@ import { FeatureGroup } from './FeatureGroup'
 import { Layer } from './Layer'
 
 export class Tooltip extends DivOverlay {
+  declare _lastDirection?: string
+
   onAdd(map: any): void {
     super.onAdd(map)
     const fadeAnimated = !!map._fadeAnimated
@@ -97,8 +99,11 @@ export class Tooltip extends DivOverlay {
     const integerZoom = Number.isInteger(map._zoom)
     pos = pos.subtract(new Point(subX, subY, integerZoom)).add(offset).add(anchor)
 
-    container.classList.remove('tsmap-tooltip-right', 'tsmap-tooltip-left', 'tsmap-tooltip-top', 'tsmap-tooltip-bottom')
-    container.classList.add(`tsmap-tooltip-${direction}`)
+    if (this._lastDirection !== direction) {
+      container.classList.remove('tsmap-tooltip-right', 'tsmap-tooltip-left', 'tsmap-tooltip-top', 'tsmap-tooltip-bottom')
+      container.classList.add(`tsmap-tooltip-${direction}`)
+      this._lastDirection = direction
+    }
     DomUtil.setPosition(container, pos)
   }
 

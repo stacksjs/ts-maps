@@ -136,6 +136,8 @@ export class Marker extends Layer {
     if (options.keyboard) {
       icon.tabIndex = 0
       icon.setAttribute('role', 'button')
+      if (icon.tagName !== 'IMG' && (options.alt || options.title) && !icon.getAttribute('aria-label'))
+        icon.setAttribute('aria-label', options.alt || options.title)
     }
 
     this._icon = icon
@@ -204,13 +206,16 @@ export class Marker extends Layer {
   }
 
   _updateZIndex(offset: number): void {
-    if (this._icon)
-    this._icon.style.zIndex = String((this._zIndex as number) + offset)
+    if (!this._icon)
+      return
+    const next = String((this._zIndex as number) + offset)
+    if (this._icon.style.zIndex !== next)
+      this._icon.style.zIndex = next
   }
 
   _animateZoom(opt: any): void {
-    const pos = this._map._latLngToNewLayerPoint(this._latlng, opt.zoom, opt.center).round()
-    this._setPos(pos)
+    const raw = this._map._latLngToNewLayerPoint(this._latlng, opt.zoom, opt.center)
+    this._setPos(Number.isInteger(opt.zoom) ? raw.round() : raw)
   }
 
   _initInteraction(): void {
@@ -240,11 +245,11 @@ export class Marker extends Layer {
   }
 
   _updateOpacity(): void {
-    const opacity = this.options!.opacity
-    if (this._icon)
-    this._icon.style.opacity = String(opacity)
-    if (this._shadow)
-    this._shadow.style.opacity = String(opacity)
+    const opacity = String(this.options!.opacity)
+    if (this._icon && this._icon.style.opacity !== opacity)
+      this._icon.style.opacity = opacity
+    if (this._shadow && this._shadow.style.opacity !== opacity)
+      this._shadow.style.opacity = opacity
   }
 
   _bringToFront(): void {

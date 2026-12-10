@@ -1,7 +1,7 @@
 import * as DomEvent from '../dom/DomEvent'
 import * as DomUtil from '../dom/DomUtil'
 import { Point } from '../geometry/Point'
-import { Map } from '../map/Map'
+import { Map, prefersReducedMotion } from '../map/Map'
 import { DivOverlay } from './DivOverlay'
 import { FeatureGroup } from './FeatureGroup'
 import { Layer } from './Layer'
@@ -74,12 +74,22 @@ export class Popup extends DivOverlay {
   _initLayout(): void {
     const prefix = 'tsmap-popup'
     const container = this._container = DomUtil.create('div', `${prefix} ${this.options!.className || ''} tsmap-zoom-animated`)
+    container.setAttribute('role', 'dialog')
     const wrapper = this._wrapper = DomUtil.create('div', `${prefix}-content-wrapper`, container)
     this._contentNode = DomUtil.create('div', `${prefix}-content`, wrapper)
 
     DomEvent.disableClickPropagation(container)
     DomEvent.disableScrollPropagation(this._contentNode)
     DomEvent.on(container, 'contextmenu', DomEvent.stopPropagation)
+    DomEvent.on(container, 'keydown', (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && this.options!.closeOnEscapeKey) {
+        ev.preventDefault()
+        ev.stopPropagation()
+        const sourceEl = typeof this._source?.getElement === 'function' ? this._source.getElement() : null
+        this.close()
+        sourceEl?.focus?.()
+      }
+    })
 
     this._tipContainer = DomUtil.create('div', `${prefix}-tip-container`, container)
     this._tip = DomUtil.create('div', `${prefix}-tip`, this._tipContainer)
@@ -169,7 +179,7 @@ export class Popup extends DivOverlay {
     if (dx || dy) {
       if (this.options!.keepInView)
         this._autopanning = true
-      map.fire('autopanstart').panBy([dx, dy], { duration: 0.28, easeLinearity: 0.25 })
+      map.fire('autopanstart').panBy([dx, dy], { animate: !prefersReducedMotion(), duration: 0.28, easeLinearity: 0.25 })
     }
   }
 

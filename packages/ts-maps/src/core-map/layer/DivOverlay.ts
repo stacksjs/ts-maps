@@ -18,6 +18,7 @@ export class DivOverlay extends Layer {
   declare _containerLeft?: number
   declare _containerBottom?: number
   declare _autopanning?: boolean
+  declare _lastContent?: string
 
   initialize(options?: any, source?: any): void {
     if (options instanceof LatLng || Array.isArray(options)) {
@@ -101,6 +102,7 @@ export class DivOverlay extends Layer {
     const fadeAnimated = !!map._fadeAnimated
       && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 
+    clearTimeout(this._removeTimeout as any)
     this._container!.classList.remove('tsmap-popup-open')
     if (fadeAnimated) {
       this._container!.style.opacity = '0'
@@ -226,9 +228,13 @@ export class DivOverlay extends Layer {
     const content = typeof this._content === 'function' ? this._content(this._source ?? this) : this._content
 
     if (typeof content === 'string') {
-      node.innerHTML = content
+      if (this._lastContent !== content) {
+        this._lastContent = content
+        node.innerHTML = content
+      }
     }
     else {
+      this._lastContent = undefined
       while (node.hasChildNodes())
       node.removeChild(node.firstChild as Node)
       node.appendChild(content)
