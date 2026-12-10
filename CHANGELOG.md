@@ -1,5 +1,22 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.6.0...v0.7.0)
+
+## ✨ Features
+
+- **styles**: improve water/shoreline contrast and add 20 curated + Snazzy Maps themes with defineTheme and JSON importer ([cf81552](https://github.com/stacksjs/ts-maps/commit/cf81552)) _(by Chris)_
+- **zoom**: improve zoom-out tile retention, tilted updates, level z-order, and globe pitch taper ([94c8914](https://github.com/stacksjs/ts-maps/commit/94c8914)) _(by Chris)_
+- **3d,symbols**: smooth 3D zoom rise/fade, GPU quadrant clip, tile-zoom draw, and label continuity ([99dd3f5](https://github.com/stacksjs/ts-maps/commit/99dd3f5)) _(by Chris)_
+- **styles**: balance road casings, street zoom ramps, and 2D building footprints ([20c5a16](https://github.com/stacksjs/ts-maps/commit/20c5a16)) _(by Chris)_
+
+## 📝 Documentation
+
+- default CDN examples to latest ts-maps release ([4738e21](https://github.com/stacksjs/ts-maps/commit/4738e21)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.23...v0.6.0)
 
 ## ✨ Features
