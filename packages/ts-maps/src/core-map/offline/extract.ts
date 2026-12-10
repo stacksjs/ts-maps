@@ -44,85 +44,108 @@ const PLACE_RANK: Record<string, number> = {
   isolated_dwelling: 10,
 }
 
-type Pt = [number, number]
+interface PtLike { x: number, y: number }
 
 function nameOf(props: Record<string, unknown>): string | undefined {
   const name = props['name:latin'] ?? props.name ?? props['name:en'] ?? props.name_en
-  return typeof name === 'string' && name.trim() ? name.trim() : undefined
+  if (typeof name !== 'string' || name.length === 0)
+    return undefined
+  const trimmed = name.trim()
+  return trimmed.length > 0 ? trimmed : undefined
 }
 
 /** Clip a polyline to the tile's own square, dropping the buffer beyond it. */
-function clipLine(line: Pt[], extent: number): Pt[][] {
-  const out: Pt[][] = []
-  let current: Pt[] = []
-  const inside = (p: Pt): boolean => p[0] >= 0 && p[0] <= extent && p[1] >= 0 && p[1] <= extent
+function clipLine(line: PtLike[], extent: number): PtLike[][] {
+  const len = line.length
+  if (len < 2)
+    return []
+  // Fast accept: whole polyline already inside [0, extent]^2.
+  let allInside = true
+  for (let i = 0; i < len; i++) {
+    const p = line[i]!
+    if (p.x < 0 || p.x > extent || p.y < 0 || p.y > extent) {
+      allInside = false
+      break
+    }
+  }
+  if (allInside)
+    return [line]
 
-  for (let i = 0; i < line.length - 1; i++) {
+  const out: PtLike[][] = []
+  let current: PtLike[] = []
+
+  for (let i = 0; i < len - 1; i++) {
     const a = line[i]!
     const b = line[i + 1]!
-    // Liang–Barsky against [0, extent]².
+    const dx = b.x - a.x
+    const dy = b.y - a.y
     let t0 = 0
     let t1 = 1
-    const dx = b[0] - a[0]
-    const dy = b[1] - a[1]
-    let visible = true
-    for (const [p, q] of [[-dx, a[0]], [dx, extent - a[0]], [-dy, a[1]], [dy, extent - a[1]]] as Array<[number, number]>) {
-      if (p === 0) {
-        if (q < 0) {
-          visible = false
-          break
-        }
+
+    // Unrolled Liang–Barsky against [0, extent]^2 (zero tuple allocations).
+    if (dx === 0) {
+      if (a.x < 0 || a.x > extent) {
+        if (current.length > 1) out.push(current)
+        current = []
         continue
       }
-      const r = q / p
-      if (p < 0) {
-        if (r > t1) {
-          visible = false
-          break
-        }
-        if (r > t0)
-          t0 = r
+    }
+    else {
+      const invDx = 1 / dx
+      let r1 = -a.x * invDx
+      let r2 = (extent - a.x) * invDx
+      if (r1 > r2) {
+        const tmp = r1
+        r1 = r2
+        r2 = tmp
       }
-      else {
-        if (r < t0) {
-          visible = false
-          break
-        }
-        if (r < t1)
-          t1 = r
+      if (r1 > t0) t0 = r1
+      if (r2 < t1) t1 = r2
+      if (t0 > t1) {
+        if (current.length > 1) out.push(current)
+        current = []
+        continue
       }
     }
-    if (!visible) {
-      if (current.length > 1)
-        out.push(current)
-      current = []
-      continue
+
+    if (dy === 0) {
+      if (a.y < 0 || a.y > extent) {
+        if (current.length > 1) out.push(current)
+        current = []
+        continue
+      }
     }
-    const start: Pt = t0 > 0 ? [a[0] + dx * t0, a[1] + dy * t0] : a
-    const end: Pt = t1 < 1 ? [a[0] + dx * t1, a[1] + dy * t1] : b
+    else {
+      const invDy = 1 / dy
+      let r1 = -a.y * invDy
+      let r2 = (extent - a.y) * invDy
+      if (r1 > r2) {
+        const tmp = r1
+        r1 = r2
+        r2 = tmp
+      }
+      if (r1 > t0) t0 = r1
+      if (r2 < t1) t1 = r2
+      if (t0 > t1) {
+        if (current.length > 1) out.push(current)
+        current = []
+        continue
+      }
+    }
+
+    const start: PtLike = t0 > 0 ? { x: a.x + dx * t0, y: a.y + dy * t0 } : a
+    const end: PtLike = t1 < 1 ? { x: a.x + dx * t1, y: a.y + dy * t1 } : b
     if (!current.length)
       current.push(start)
     current.push(end)
-    if (t1 < 1 || !inside(b)) {
-      if (current.length > 1)
-        out.push(current)
+    if (t1 < 1 || b.x < 0 || b.x > extent || b.y < 0 || b.y > extent) {
+      if (current.length > 1) out.push(current)
       current = []
     }
   }
   if (current.length > 1)
     out.push(current)
   return out
-}
-
-function distToSegmentSq(p: Pt, a: Pt, b: Pt): number {
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const len = dx * dx + dy * dy
-  let t = len ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len : 0
-  t = Math.max(0, Math.min(1, t))
-  const x = a[0] + dx * t - p[0]
-  const y = a[1] + dy * t - p[1]
-  return x * x + y * y
 }
 
 /**
@@ -149,49 +172,39 @@ export function extractTile(bytes: Uint8Array, x: number, y: number, z: number, 
     : 'roads' in schemaOrLayers && Array.isArray(schemaOrLayers.roads)
       ? schemaOrLayers as TileSchema
       : renamedOpenMapTiles(schemaOrLayers as Partial<ExtractLayers>)
-  const n = 2 ** z
-
-  const toLatLng = (p: Pt, extent: number): [number, number] => [
-    unitToLat((y + p[1] / extent) / n),
-    unitToLng((x + p[0] / extent) / n),
-  ]
-
-  const eachFeature = (layerNames: readonly string[], fn: (props: Record<string, unknown>, geometry: Pt[][], type: number, extent: number) => void): void => {
-    for (const layerName of layerNames) {
-      const layer = tile.layers[layerName]
-      if (!layer)
-        continue
-      for (let i = 0; i < layer.length; i++) {
-        const feature = layer.feature(i)
-        const geometry = feature.loadGeometry().map(line => line.map(p => [p.x, p.y] as Pt))
-        fn(feature.properties as Record<string, unknown>, geometry, feature.type, layer.extent)
-      }
-    }
-  }
+  const invN = 1 / (2 ** z)
 
   /** A point for a feature: itself, the middle of a line, or a polygon's centroid. */
-  const anchor = (geometry: Pt[][], type: number, extent: number): Pt | undefined => {
+  const anchor = (geometry: PtLike[][], type: number, extent: number): PtLike | undefined => {
     const ring = geometry[0]
     if (!ring?.length)
       return undefined
-    let p: Pt
+    let px: number
+    let py: number
     if (type === 1) {
-      p = ring[0]!
+      px = ring[0]!.x
+      py = ring[0]!.y
     }
     else if (type === 2) {
-      // Halfway along, by length.
       let total = 0
-      for (let i = 1; i < ring.length; i++)
-        total += Math.hypot(ring[i]![0] - ring[i - 1]![0], ring[i]![1] - ring[i - 1]![1])
-      let left = total / 2
-      p = ring[0]!
+      for (let i = 1; i < ring.length; i++) {
+        const dx = ring[i]!.x - ring[i - 1]!.x
+        const dy = ring[i]!.y - ring[i - 1]!.y
+        total += Math.sqrt(dx * dx + dy * dy)
+      }
+      let left = total * 0.5
+      px = ring[0]!.x
+      py = ring[0]!.y
       for (let i = 1; i < ring.length; i++) {
         const a = ring[i - 1]!
         const b = ring[i]!
-        const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const d = Math.sqrt(dx * dx + dy * dy)
         if (d >= left) {
           const t = d ? left / d : 0
-          p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+          px = a.x + dx * t
+          py = a.y + dy * t
           break
         }
         left -= d
@@ -200,109 +213,168 @@ export function extractTile(bytes: Uint8Array, x: number, y: number, z: number, 
     else {
       let sx = 0
       let sy = 0
-      for (const q of ring) {
-        sx += q[0]
-        sy += q[1]
+      for (let i = 0; i < ring.length; i++) {
+        sx += ring[i]!.x
+        sy += ring[i]!.y
       }
-      p = [sx / ring.length, sy / ring.length]
+      px = sx / ring.length
+      py = sy / ring.length
     }
     // Points in the buffer belong to the neighbouring tile.
-    return p[0] >= 0 && p[0] < extent && p[1] >= 0 && p[1] < extent ? p : undefined
+    return px >= 0 && px < extent && py >= 0 && py < extent ? { x: px, y: py } : undefined
   }
 
-  const addPlace = (props: Record<string, unknown>, geometry: Pt[][], type: number, extent: number, kind: string, rank: number): void => {
-    const name = nameOf(props)
+  const pushPlace = (name: string, geometry: PtLike[][], type: number, extent: number, kind: string, rank: number): void => {
     const p = anchor(geometry, type, extent)
-    if (!name || !p)
+    if (!p)
       return
-    const [lat, lng] = toLatLng(p, extent)
-    places.push({ name, lat, lng, kind, rank })
+    const invExt = 1 / extent
+    places.push({
+      name,
+      lat: unitToLat((y + p.y * invExt) * invN),
+      lng: unitToLng((x + p.x * invExt) * invN),
+      kind,
+      rank,
+    })
   }
 
-  eachFeature(schema.places, (props, g, type, extent) => {
+  // Decode geometry lazily: skip unnamed places before touching PBF geometry bytes!
+  const scanPlaceLayers = (layerNames: readonly string[], onNamed: (props: Record<string, unknown>, name: string, geometry: PtLike[][], type: number, extent: number) => void): void => {
+    for (let li = 0; li < layerNames.length; li++) {
+      const layer = tile.layers[layerNames[li]!]
+      if (!layer)
+        continue
+      const ext = layer.extent
+      for (let i = 0; i < layer.length; i++) {
+        const feature = layer.feature(i)
+        const props = feature.properties as Record<string, unknown>
+        const name = nameOf(props)
+        if (!name)
+          continue
+        onNamed(props, name, feature.loadGeometry(), feature.type, ext)
+      }
+    }
+  }
+
+  scanPlaceLayers(schema.places, (props, name, g, type, extent) => {
     const kind = schema.placeKind(props)
     const rank = schema.placeRank(props) ?? PLACE_RANK[kind] ?? 9
-    addPlace(props, g, type, extent, kind, Math.min(rank, PLACE_RANK[kind] ?? rank))
+    pushPlace(name, g, type, extent, kind, Math.min(rank, PLACE_RANK[kind] ?? rank))
   })
-  eachFeature(schema.pois, (props, g, type, extent) => {
+  scanPlaceLayers(schema.pois, (props, name, g, type, extent) => {
     const rank = schema.poiRank(props)
-    addPlace(props, g, type, extent, schema.poiKind(props), 12 + (rank !== undefined ? Math.min(rank, 60) / 10 : 3))
+    pushPlace(name, g, type, extent, schema.poiKind(props), 12 + (rank !== undefined ? Math.min(rank, 60) / 10 : 3))
   })
-  eachFeature(schema.waters, (props, g, type, extent) => addPlace(props, g, type, extent, schema.waterKind(props), 10))
-  eachFeature(schema.parks, (props, g, type, extent) => addPlace(props, g, type, extent, 'park', 11))
-  eachFeature(schema.peaks, (props, g, type, extent) => addPlace(props, g, type, extent, 'peak', 11))
-  eachFeature(schema.airports, (props, g, type, extent) => addPlace(props, g, type, extent, 'airport', 9))
+  scanPlaceLayers(schema.waters, (props, name, g, type, extent) => pushPlace(name, g, type, extent, schema.waterKind(props), 10))
+  scanPlaceLayers(schema.parks, (_props, name, g, type, extent) => pushPlace(name, g, type, extent, 'park', 11))
+  scanPlaceLayers(schema.peaks, (_props, name, g, type, extent) => pushPlace(name, g, type, extent, 'peak', 11))
+  scanPlaceLayers(schema.airports, (_props, name, g, type, extent) => pushPlace(name, g, type, extent, 'airport', 9))
 
   // Street names are drawn from their own layer, whose lines are merged for
   // labelling and do not match the road lines one for one. Each road takes
   // the name of the named line lying along it.
-  const named: Array<{ name: string, kind: string, line: Pt[] }> = []
-  eachFeature(schema.streetNames, (props, g, type, extent) => {
-    const name = nameOf(props) ?? (typeof props.ref === 'string' ? props.ref : undefined)
-    if (!name)
-      return
-    // A road layer doubling as the names: only roads name streets.
-    const roadKind = schema.namedRoads ? schema.roadKind(props) : String(props.class ?? '')
-    if (roadKind === undefined)
-      return
-    for (const line of g)
-      named.push({ name, kind: roadKind.split(':')[0]!, line })
-    // One entry per street per tile, for search.
-    if (type === 2)
-      addPlace({ name }, g, type, extent, 'street', 13)
-  })
-
-  // Named segments bucketed on a coarse grid, so each road looks only at the
-  // names near it rather than every name in the tile.
+  interface NamedSeg {
+    name: string
+    kind: string
+    ax: number
+    ay: number
+    bx: number
+    by: number
+    sx: number
+    sy: number
+    lenSq: number
+    invLen: number
+  }
   const CELL = 128
-  const buckets = new Map<number, Array<{ name: string, kind: string, a: Pt, b: Pt }>>()
-  const cellKey = (cx: number, cy: number): number => (cx + 64) * 4096 + (cy + 64)
-  for (const candidate of named) {
-    for (let i = 0; i < candidate.line.length - 1; i++) {
-      const a = candidate.line[i]!
-      const b = candidate.line[i + 1]!
-      const segment = { name: candidate.name, kind: candidate.kind, a, b }
-      for (let cx = Math.floor(Math.min(a[0], b[0]) / CELL); cx <= Math.floor(Math.max(a[0], b[0]) / CELL); cx++) {
-        for (let cy = Math.floor(Math.min(a[1], b[1]) / CELL); cy <= Math.floor(Math.max(a[1], b[1]) / CELL); cy++) {
-          const key = cellKey(cx, cy)
-          const list = buckets.get(key)
-          if (list)
-            list.push(segment)
-          else
-            buckets.set(key, [segment])
+  const INV_CELL = 1 / CELL
+  const buckets = new Map<number, NamedSeg[]>()
+  for (let li = 0; li < schema.streetNames.length; li++) {
+    const layer = tile.layers[schema.streetNames[li]!]
+    if (!layer)
+      continue
+    const ext = layer.extent
+    for (let fi = 0; fi < layer.length; fi++) {
+      const feature = layer.feature(fi)
+      const props = feature.properties as Record<string, unknown>
+      const name = nameOf(props) ?? (typeof props.ref === 'string' ? props.ref : undefined)
+      if (!name)
+        continue
+      const roadKind = schema.namedRoads ? schema.roadKind(props) : String(props.class ?? '')
+      if (roadKind === undefined)
+        continue
+      const colon = roadKind.indexOf(':')
+      const baseKind = colon >= 0 ? roadKind.slice(0, colon) : roadKind
+      const g = feature.loadGeometry()
+      for (let gi = 0; gi < g.length; gi++) {
+        const line = g[gi]!
+        for (let i = 0; i < line.length - 1; i++) {
+          const a = line[i]!
+          const b = line[i + 1]!
+          const sx = b.x - a.x
+          const sy = b.y - a.y
+          const lenSq = sx * sx + sy * sy
+          const invLen = lenSq > 0 ? 1 / Math.sqrt(lenSq) : 1
+          const segment: NamedSeg = { name, kind: baseKind, ax: a.x, ay: a.y, bx: b.x, by: b.y, sx, sy, lenSq, invLen }
+          const x0 = Math.floor((a.x < b.x ? a.x : b.x) * INV_CELL)
+          const x1 = Math.floor((a.x > b.x ? a.x : b.x) * INV_CELL)
+          const y0 = Math.floor((a.y < b.y ? a.y : b.y) * INV_CELL)
+          const y1 = Math.floor((a.y > b.y ? a.y : b.y) * INV_CELL)
+          for (let cx = x0; cx <= x1; cx++) {
+            for (let cy = y0; cy <= y1; cy++) {
+              const key = (cx + 64) * 4096 + (cy + 64)
+              const list = buckets.get(key)
+              if (list)
+                list.push(segment)
+              else
+                buckets.set(key, [segment])
+            }
+          }
         }
       }
+      // One entry per street per tile, for search.
+      if (feature.type === 2)
+        pushPlace(name, g, 2, ext, 'street', 13)
     }
   }
 
   /** The name of the street segment `a`–`b` lies along, probed at its middle. */
-  const nameFor = (a: Pt, b: Pt, kind: string, extent: number): string | undefined => {
-    // A sidewalk mapped on its own runs a few metres from its street, and
-    // takes its name: walking directions say "onto Market Street" too.
+  const hasBuckets = buckets.size > 0
+  const nameFor = (a: PtLike, b: PtLike, kind: string, extent: number): string | undefined => {
+    if (!hasBuckets)
+      return undefined
     const sidewalk = kind === 'path'
     const tolerance = (extent / 4096) * (sidewalk ? 40 : 24)
-    const probe: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-    const dir = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+    const px = (a.x + b.x) * 0.5
+    const py = (a.y + b.y) * 0.5
+    const rx = b.x - a.x
+    const ry = b.y - a.y
+    const dirInv = 1 / (Math.sqrt(rx * rx + ry * ry) || 1)
     let best: string | undefined
     let bestD = tolerance * tolerance
-    const cx = Math.floor(probe[0] / CELL)
-    const cy = Math.floor(probe[1] / CELL)
+    const cx = Math.floor(px * INV_CELL)
+    const cy = Math.floor(py * INV_CELL)
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const segment of buckets.get(cellKey(cx + dx, cy + dy)) ?? []) {
-          if (!sidewalk && segment.kind && kind && segment.kind !== kind && !kind.startsWith(segment.kind))
+        const list = buckets.get((cx + dx + 64) * 4096 + (cy + dy + 64))
+        if (!list)
+          continue
+        for (let si = 0; si < list.length; si++) {
+          const seg = list[si]!
+          if (!sidewalk && seg.kind && kind && seg.kind !== kind && !kind.startsWith(seg.kind))
             continue
-          // Running alongside, not across: at a junction the cross street's
-          // name is just as near.
-          const sx = segment.b[0] - segment.a[0]
-          const sy = segment.b[1] - segment.a[1]
-          const cos = Math.abs(((b[0] - a[0]) * sx + (b[1] - a[1]) * sy) / (dir * (Math.hypot(sx, sy) || 1)))
+          const cos = Math.abs((rx * seg.sx + ry * seg.sy) * dirInv * seg.invLen)
           if (cos < 0.8)
             continue
-          const d = distToSegmentSq(probe, segment.a, segment.b)
+          const lenSq = seg.lenSq
+          let t = lenSq ? ((px - seg.ax) * seg.sx + (py - seg.ay) * seg.sy) / lenSq : 0
+          if (t < 0) t = 0
+          else if (t > 1) t = 1
+          const ex = seg.ax + seg.sx * t - px
+          const ey = seg.ay + seg.sy * t - py
+          const d = ex * ex + ey * ey
           if (d < bestD) {
             bestD = d
-            best = segment.name
+            best = seg.name
           }
         }
       }
@@ -310,59 +382,95 @@ export function extractTile(bytes: Uint8Array, x: number, y: number, z: number, 
     return best
   }
 
-  eachFeature(schema.roads, (props, g, type, extent) => {
-    const roadKind = schema.roadKind(props)
-    if (type !== 2 || roadKind === undefined)
-      return
-    const kind = roadKind.split(':')[0]!
-    const oneway = schema.oneway(props)
-    const ramp = schema.ramp(props)
-    const level = schema.level(props)
-    const access = schema.access(props)
-    const service = schema.service(props)
-    // A schema whose roads carry their names needs no matching.
-    const own = schema.namedRoads ? nameOf(props) : undefined
-    for (const line of g) {
-      for (const piece of clipLine(line, extent)) {
-        // Lines are merged by class when tiles are made, not by name, so one
-        // line can run along several streets. Split it where the name
-        // changes; a stretch with no name found between two with the same
-        // one is taken to be that street too.
-        const names = piece.slice(1).map((p, i) => own ?? nameFor(piece[i]!, p, kind, extent))
-        for (let i = 1; i < names.length - 1; i++) {
-          if (names[i] === undefined && names[i - 1] !== undefined && names[i - 1] === names.slice(i + 1).find(n => n !== undefined))
-            names[i] = names[i - 1]
-        }
-        let start = 0
-        for (let i = 1; i <= names.length; i++) {
-          if (i < names.length && names[i] === names[start])
+  for (let li = 0; li < schema.roads.length; li++) {
+    const layer = tile.layers[schema.roads[li]!]
+    if (!layer)
+      continue
+    const extent = layer.extent
+    const invExt = 1 / extent
+    for (let fi = 0; fi < layer.length; fi++) {
+      const feature = layer.feature(fi)
+      if (feature.type !== 2)
+        continue
+      const props = feature.properties as Record<string, unknown>
+      const roadKind = schema.roadKind(props)
+      if (roadKind === undefined)
+        continue
+      const colon = roadKind.indexOf(':')
+      const kind = colon >= 0 ? roadKind.slice(0, colon) : roadKind
+      const oneway = schema.oneway(props)
+      const ramp = schema.ramp(props)
+      const level = schema.level(props)
+      const access = schema.access(props)
+      const service = schema.service(props)
+      const own = schema.namedRoads ? nameOf(props) : undefined
+      const g = feature.loadGeometry()
+
+      for (let gi = 0; gi < g.length; gi++) {
+        const pieces = clipLine(g[gi]!, extent)
+        for (let pi = 0; pi < pieces.length; pi++) {
+          const piece = pieces[pi]!
+          const segCount = piece.length - 1
+          if (own !== undefined) {
+            const coords: number[] = new Array(piece.length * 2)
+            for (let k = 0; k < piece.length; k++) {
+              const pt = piece[k]!
+              coords[k * 2] = unitToLat((y + pt.y * invExt) * invN)
+              coords[k * 2 + 1] = unitToLng((x + pt.x * invExt) * invN)
+            }
+            const road: OfflineRoad = { coords, kind: roadKind, oneway }
+            if (ramp) road.ramp = true
+            if (level) road.level = level
+            if (own) road.name = own
+            if (!access.car) road.noCar = true
+            if (!access.foot) road.noFoot = true
+            if (!access.bicycle) road.noBike = true
+            if (service) road.service = service
+            roads.push(road)
             continue
-          const coords: number[] = []
-          for (const p of piece.slice(start, i + 1)) {
-            const [lat, lng] = toLatLng(p, extent)
-            coords.push(lat, lng)
           }
-          const road: OfflineRoad = { coords, kind: roadKind, oneway }
-          if (ramp)
-            road.ramp = true
-          if (level)
-            road.level = level
-          if (names[start])
-            road.name = names[start]
-          if (!access.car)
-            road.noCar = true
-          if (!access.foot)
-            road.noFoot = true
-          if (!access.bicycle)
-            road.noBike = true
-          if (service)
-            road.service = service
-          roads.push(road)
-          start = i
+
+          const names: Array<string | undefined> = new Array(segCount)
+          for (let i = 0; i < segCount; i++)
+            names[i] = nameFor(piece[i]!, piece[i + 1]!, kind, extent)
+          for (let i = 1; i < segCount - 1; i++) {
+            const prevName = names[i - 1]
+            if (names[i] === undefined && prevName !== undefined) {
+              for (let j = i + 1; j < segCount; j++) {
+                if (names[j] !== undefined) {
+                  if (names[j] === prevName)
+                    names[i] = prevName
+                  break
+                }
+              }
+            }
+          }
+          let start = 0
+          for (let i = 1; i <= segCount; i++) {
+            if (i < segCount && names[i] === names[start])
+              continue
+            const ptCount = i - start + 1
+            const coords: number[] = new Array(ptCount * 2)
+            for (let k = 0; k < ptCount; k++) {
+              const pt = piece[start + k]!
+              coords[k * 2] = unitToLat((y + pt.y * invExt) * invN)
+              coords[k * 2 + 1] = unitToLng((x + pt.x * invExt) * invN)
+            }
+            const road: OfflineRoad = { coords, kind: roadKind, oneway }
+            if (ramp) road.ramp = true
+            if (level) road.level = level
+            if (names[start]) road.name = names[start]
+            if (!access.car) road.noCar = true
+            if (!access.foot) road.noFoot = true
+            if (!access.bicycle) road.noBike = true
+            if (service) road.service = service
+            roads.push(road)
+            start = i
+          }
         }
       }
     }
-  })
+  }
 
   return { places, roads }
 }
@@ -374,18 +482,34 @@ export function extractTile(bytes: Uint8Array, x: number, y: number, z: number, 
 export function mergePlaces(places: OfflinePlace[]): OfflinePlace[] {
   const out: OfflinePlace[] = []
   const byName = new Map<string, OfflinePlace[]>()
-  for (const place of places) {
-    const key = `${place.kind === 'street' ? 'street' : 'place'}|${place.name.toLowerCase()}`
-    const same = byName.get(key) ?? []
-    // Within about 1.5 km: the same street, or the same place labelled twice.
-    const near = same.find(p => Math.abs(p.lat - place.lat) < 0.014 && Math.abs(p.lng - place.lng) < 0.018)
-    if (near) {
-      near.rank = Math.min(near.rank, place.rank)
-      continue
+  for (let i = 0; i < places.length; i++) {
+    const place = places[i]!
+    const key = (place.kind === 'street' ? 's|' : 'p|') + place.name.toLowerCase()
+    const same = byName.get(key)
+    if (same) {
+      let merged = false
+      const lat = place.lat
+      const lng = place.lng
+      for (let j = 0; j < same.length; j++) {
+        const p = same[j]!
+        const dLat = p.lat - lat
+        const dLng = p.lng - lng
+        if ((dLat < 0 ? -dLat : dLat) < 0.014 && (dLng < 0 ? -dLng : dLng) < 0.018) {
+          if (place.rank < p.rank)
+            p.rank = place.rank
+          merged = true
+          break
+        }
+      }
+      if (merged)
+        continue
+      same.push(place)
+      out.push(place)
     }
-    same.push(place)
-    byName.set(key, same)
-    out.push(place)
+    else {
+      byName.set(key, [place])
+      out.push(place)
+    }
   }
   return out
 }
@@ -406,20 +530,32 @@ export function labelGlyphRanges(bytes: Uint8Array, keys: readonly string[], int
   catch {
     return into
   }
+  const keyCount = keys.length
   for (const name of Object.keys(tile.layers)) {
     const layer = tile.layers[name]!
     for (let i = 0; i < layer.length; i++) {
       const props = layer.feature(i).properties as Record<string, unknown>
-      for (const key of keys) {
-        const value = props[key]
+      for (let ki = 0; ki < keyCount; ki++) {
+        const value = props[keys[ki]!]
         if (typeof value !== 'string')
           continue
-        for (const ch of value) {
-          const cp = ch.codePointAt(0)!
-          // Latin and its punctuation are always downloaded.
-          if (cp < 512 || (cp >= 8192 && cp < 8448))
+        const vLen = value.length
+        for (let ci = 0; ci < vLen; ci++) {
+          let cp = value.charCodeAt(ci)
+          // Latin (< 512) and general punctuation (8192..8447) are always downloaded.
+          if (cp < 512)
             continue
-          into.add(Math.floor(cp / 256) * 256)
+          if (cp >= 0xD800 && cp <= 0xDBFF && ci + 1 < vLen) {
+            const lo = value.charCodeAt(ci + 1)
+            if (lo >= 0xDC00 && lo <= 0xDFFF) {
+              cp = ((cp - 0xD800) << 10) + (lo - 0xDC00) + 0x10000
+              ci++
+            }
+          }
+          else if (cp >= 8192 && cp < 8448) {
+            continue
+          }
+          into.add(cp & ~255)
         }
       }
     }

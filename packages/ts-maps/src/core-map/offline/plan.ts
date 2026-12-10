@@ -104,20 +104,27 @@ export function normalizeBounds(b: OfflineBounds): [number, number, number, numb
   ]
 }
 
+const DEG_TO_RAD = Math.PI / 180
+const RAD_TO_DEG = 180 / Math.PI
+const TWO_PI = Math.PI * 2
+const INV_4PI = 0.25 / Math.PI
+const INV_360 = 1 / 360
+
 /** Fraction of the world across, 0 at the antimeridian west. */
 export function lngToUnit(lng: number): number {
-  return (lng + 180) / 360
+  return (lng + 180) * INV_360
 }
 
 /** Fraction of the world down, 0 at the top of Web Mercator. */
 export function latToUnit(lat: number): number {
-  const s = Math.sin((Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180)
-  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)
+  const clamped = lat < -85.0511 ? -85.0511 : lat > 85.0511 ? 85.0511 : lat
+  const s = Math.sin(clamped * DEG_TO_RAD)
+  return 0.5 - Math.log((1 + s) / (1 - s)) * INV_4PI
 }
 
 export function unitToLat(y: number): number {
-  const n = Math.PI - 2 * Math.PI * y
-  return (180 / Math.PI) * Math.atan(Math.sinh(n))
+  const n = Math.PI - TWO_PI * y
+  return RAD_TO_DEG * Math.atan(Math.sinh(n))
 }
 
 export function unitToLng(x: number): number {
@@ -127,17 +134,18 @@ export function unitToLng(x: number): number {
 /** The tiles covering `bounds` in a grid `2^z` across. */
 export function tileRange(bounds: [number, number, number, number], z: number): { x0: number, x1: number, y0: number, y1: number } {
   const n = 2 ** z
-  const clamp = (v: number): number => Math.max(0, Math.min(n - 1, v))
-  const [w, s, e, north] = bounds
-  // The east and south edges are exclusive: an area ending exactly on a tile
-  // boundary does not need the tile beyond it.
-  const edge = (u: number): number => Math.ceil(u * n) - 1
-  return {
-    x0: clamp(Math.floor(lngToUnit(w) * n)),
-    x1: clamp(Math.max(Math.floor(lngToUnit(w) * n), edge(lngToUnit(e)))),
-    y0: clamp(Math.floor(latToUnit(north) * n)),
-    y1: clamp(Math.max(Math.floor(latToUnit(north) * n), edge(latToUnit(s)))),
-  }
+  const max = n - 1
+  const wFloor = Math.floor(lngToUnit(bounds[0]) * n)
+  const eEdge = Math.ceil(lngToUnit(bounds[2]) * n) - 1
+  const nFloor = Math.floor(latToUnit(bounds[3]) * n)
+  const sEdge = Math.ceil(latToUnit(bounds[1]) * n) - 1
+  const x0 = wFloor < 0 ? 0 : wFloor > max ? max : wFloor
+  const rawX1 = wFloor > eEdge ? wFloor : eEdge
+  const x1 = rawX1 < 0 ? 0 : rawX1 > max ? max : rawX1
+  const y0 = nFloor < 0 ? 0 : nFloor > max ? max : nFloor
+  const rawY1 = nFloor > sEdge ? nFloor : sEdge
+  const y1 = rawY1 < 0 ? 0 : rawY1 > max ? max : rawY1
+  return { x0, x1, y0, y1 }
 }
 
 function rangeCount(r: { x0: number, x1: number, y0: number, y1: number }): number {
@@ -159,8 +167,18 @@ function isVectorUrl(url: string): boolean {
   return /\.(?:pbf|mvt)(?:$|\?)/i.test(url)
 }
 
-function fill(template: string, x: number, y: number, z: number): string {
-  return template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
+function compileUrlTemplate(template: string): (x: number, y: number, z: number) => string {
+  const zi = template.indexOf('{z}')
+  const xi = template.indexOf('{x}')
+  const yi = template.indexOf('{y}')
+  if (zi >= 0 && xi > zi && yi > xi) {
+    const p0 = template.slice(0, zi)
+    const p1 = template.slice(zi + 3, xi)
+    const p2 = template.slice(xi + 3, yi)
+    const p3 = template.slice(yi + 3)
+    return (x, y, z) => `${p0}${z}${p1}${x}${p2}${y}${p3}`
+  }
+  return (x, y, z) => template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
 }
 
 function jobForSource(source: OfflineSource, minZoom: number, maxZoom: number | undefined): TileJob {
@@ -180,7 +198,7 @@ function jobForSource(source: OfflineSource, minZoom: number, maxZoom: number | 
     kind,
     template,
     zooms,
-    url: (x, y, z) => fill(template, x, y, z),
+    url: compileUrlTemplate(template),
     indexAt: kind === 'vector' ? top : undefined,
     server: (x, y, z) => ({ x, y, z }),
   }
@@ -324,7 +342,7 @@ function terrainJob(map: any, minZoom: number, maxZoom: number, cap: number): Ti
     kind: 'terrain',
     template,
     zooms,
-    url: (x, y, z) => fill(template, x, y, z),
+    url: compileUrlTemplate(template),
     server: (x, y, z) => ({ x, y, z }),
   }
 }
