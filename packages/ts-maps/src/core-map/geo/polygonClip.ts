@@ -123,29 +123,29 @@ function compareSegments(le1: SweepEvent, le2: SweepEvent): number {
   if (le1 === le2)
     return 0
 
-  if (
-    signedArea(le1.point, le1.otherEvent.point, le2.point) !== 0
-    || signedArea(le1.point, le1.otherEvent.point, le2.otherEvent.point) !== 0
-  ) {
-    // Not collinear.
-    if (equals(le1.point, le2.point))
-      return le1.isBelow(le2.otherEvent.point) ? -1 : 1
-    if (le1.point[0] === le2.point[0])
-      return le1.point[1] < le2.point[1] ? -1 : 1
+  const p1 = le1.point
+  const q1 = le1.otherEvent.point
+  const p2 = le2.point
+  const q2 = le2.otherEvent.point
+  const sa1 = signedArea(p1, q1, p2)
+  const sa2 = signedArea(p1, q1, q2)
+
+  if (sa1 !== 0 || sa2 !== 0) {
+    // Not collinear — reuse precomputed signed areas instead of recomputing.
+    if (p1[0] === p2[0] && p1[1] === p2[1])
+      return (le1.left ? sa2 > 0 : sa2 < 0) ? -1 : 1
+    if (p1[0] === p2[0])
+      return p1[1] < p2[1] ? -1 : 1
     // The one that starts first decides, judged from where the other starts.
     if (compareEvents(le1, le2) === 1)
-      return le2.isAbove(le1.point) ? -1 : 1
-    return le1.isBelow(le2.point) ? -1 : 1
+      return le2.isAbove(p1) ? -1 : 1
+    return (le1.left ? sa1 > 0 : sa1 < 0) ? -1 : 1
   }
 
   // Collinear.
   if (le1.isSubject === le2.isSubject) {
-    let p1 = le1.point
-    let p2 = le2.point
     if (p1[0] === p2[0] && p1[1] === p2[1]) {
-      p1 = le1.otherEvent.point
-      p2 = le2.otherEvent.point
-      if (p1[0] === p2[0] && p1[1] === p2[1])
+      if (q1[0] === q2[0] && q1[1] === q2[1])
         return 0
       return le1.contourId > le2.contourId ? 1 : -1
     }
@@ -165,41 +165,47 @@ class EventQueue {
 
   push(event: SweepEvent): void {
     const data = this._data
+    let pos = data.length
     data.push(event)
-    let pos = data.length - 1
     while (pos > 0) {
       const parent = (pos - 1) >> 1
-      if (compareEvents(data[pos], data[parent]) >= 0)
+      const parentEv = data[parent]!
+      if (compareEvents(event, parentEv) >= 0)
         break
-      const tmp = data[parent]
-      data[parent] = data[pos]
-      data[pos] = tmp
+      data[pos] = parentEv
       pos = parent
     }
+    data[pos] = event
   }
 
   pop(): SweepEvent | undefined {
     const data = this._data
     const top = data[0]
     const last = data.pop()
-    if (data.length === 0)
+    const len = data.length
+    if (len === 0)
       return top
-    data[0] = last as SweepEvent
+    const item = last as SweepEvent
 
     let pos = 0
-    const half = data.length >> 1
+    const half = len >> 1
     while (pos < half) {
-      let child = 2 * pos + 1
+      let child = (pos << 1) + 1
       const right = child + 1
-      if (right < data.length && compareEvents(data[right], data[child]) < 0)
-        child = right
-      if (compareEvents(data[child], data[pos]) >= 0)
+      let childEv = data[child]!
+      if (right < len) {
+        const rightEv = data[right]!
+        if (compareEvents(rightEv, childEv) < 0) {
+          child = right
+          childEv = rightEv
+        }
+      }
+      if (compareEvents(childEv, item) >= 0)
         break
-      const tmp = data[child]
-      data[child] = data[pos]
-      data[pos] = tmp
+      data[pos] = childEv
       pos = child
     }
+    data[pos] = item
 
     return top
   }
@@ -231,10 +237,8 @@ class SweepStatus {
     return low
   }
 
-  remove(event: SweepEvent): void {
-    const index = this._items.indexOf(event)
-    if (index !== -1)
-      this._items.splice(index, 1)
+  removeAt(index: number): void {
+    this._items.splice(index, 1)
   }
 
   indexOf(event: SweepEvent): number {
@@ -253,47 +257,70 @@ function segmentIntersection(
   b1: Position,
   b2: Position,
 ): Position[] | null {
-  const va = [a2[0] - a1[0], a2[1] - a1[1]]
-  const vb = [b2[0] - b1[0], b2[1] - b1[1]]
-  const e = [b1[0] - a1[0], b1[1] - a1[1]]
+  const a1x = a1[0]!
+  const a1y = a1[1]!
+  const a2x = a2[0]!
+  const a2y = a2[1]!
+  const b1x = b1[0]!
+  const b1y = b1[1]!
+  const b2x = b2[0]!
+  const b2y = b2[1]!
 
-  const cross = (u: number[], v: number[]): number => u[0] * v[1] - u[1] * v[0]
-  const dot = (u: number[], v: number[]): number => u[0] * v[0] + u[1] * v[1]
-  const at = (base: Position, s: number, v: number[]): Position => [base[0] + s * v[0], base[1] + s * v[1]]
+  // Fast 4-comparison bounding-box rejection avoids arithmetic & allocations.
+  if (
+    (a1x > a2x ? a1x : a2x) < (b1x < b2x ? b1x : b2x)
+    || (b1x > b2x ? b1x : b2x) < (a1x < a2x ? a1x : a2x)
+    || (a1y > a2y ? a1y : a2y) < (b1y < b2y ? b1y : b2y)
+    || (b1y > b2y ? b1y : b2y) < (a1y < a2y ? a1y : a2y)
+  ) {
+    return null
+  }
 
-  const kross = cross(va, vb)
+  const vax = a2x - a1x
+  const vay = a2y - a1y
+  const vbx = b2x - b1x
+  const vby = b2y - b1y
+  const ex = b1x - a1x
+  const ey = b1y - a1y
+
+  const kross = vax * vby - vay * vbx
   if (kross * kross > 0) {
-    const s = cross(e, vb) / kross
+    const invKross = 1 / kross
+    const s = (ex * vby - ey * vbx) * invKross
     if (s < 0 || s > 1)
       return null
-    const t = cross(e, va) / kross
+    const t = (ex * vay - ey * vax) * invKross
     if (t < 0 || t > 1)
       return null
     if (s === 0 || s === 1)
-      return [at(a1, s, va)]
+      return [[a1x + s * vax, a1y + s * vay]]
     if (t === 0 || t === 1)
-      return [at(b1, t, vb)]
-    return [at(a1, s, va)]
+      return [[b1x + t * vbx, b1y + t * vby]]
+    return [[a1x + s * vax, a1y + s * vay]]
   }
 
   // Parallel. Collinear only if the offset between them is parallel too.
-  if (cross(e, va) ** 2 > 0)
+  const eCrossVa = ex * vay - ey * vax
+  if (eCrossVa * eCrossVa > 0)
     return null
 
-  const sqrLenA = dot(va, va)
+  const sqrLenA = vax * vax + vay * vay
   if (sqrLenA === 0)
     return null
 
-  const sa = dot(e, va) / sqrLenA
-  const sb = sa + dot(vb, va) / sqrLenA
-  const s0 = Math.max(Math.min(sa, sb), 0)
-  const s1 = Math.min(Math.max(sa, sb), 1)
+  const invLenA = 1 / sqrLenA
+  const sa = (ex * vax + ey * vay) * invLenA
+  const sb = sa + (vbx * vax + vby * vay) * invLenA
+  const sMin = sa < sb ? sa : sb
+  const sMax = sa > sb ? sa : sb
+  const s0 = sMin > 0 ? sMin : 0
+  const s1 = sMax < 1 ? sMax : 1
 
   if (s0 > s1)
     return null
   if (s0 === s1)
-    return [at(a1, s0, va)]
-  return [at(a1, s0, va), at(a1, s1, va)]
+    return [[a1x + s0 * vax, a1y + s0 * vay]]
+  return [[a1x + s0 * vax, a1y + s0 * vay], [a1x + s1 * vax, a1y + s1 * vay]]
 }
 
 /** Split a segment at `p`, putting the two new events in the queue. */
@@ -508,7 +535,7 @@ function sweep(subject: MultiPolygon, clip: MultiPolygon, operation: Operation):
       if (position !== -1) {
         const prev = status.at(position - 1)
         const next = status.at(position + 1)
-        status.remove(left)
+        status.removeAt(position)
         if (prev && next)
           possibleIntersection(prev, next, queue)
       }
@@ -703,27 +730,60 @@ function interiorPoint(ring: Ring): Position {
  * having to track depth itself.
  */
 function assemblePolygons(rings: Ring[]): MultiPolygon {
-  const kept = rings.filter(ring => Math.abs(ringSignedArea(ring)) > 0)
+  const kept: Ring[] = []
+  const areas: number[] = []
+  const bboxes: Array<[number, number, number, number]> = []
+  for (let i = 0; i < rings.length; i++) {
+    const ring = rings[i]!
+    const a = Math.abs(ringSignedArea(ring))
+    if (a <= 0)
+      continue
+    kept.push(ring)
+    areas.push(a)
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (let k = 0; k < ring.length; k++) {
+      const p = ring[k]!
+      if (p[0]! < minX) minX = p[0]!
+      if (p[1]! < minY) minY = p[1]!
+      if (p[0]! > maxX) maxX = p[0]!
+      if (p[1]! > maxY) maxY = p[1]!
+    }
+    bboxes.push([minX, minY, maxX, maxY])
+  }
+  const n = kept.length
+  if (n === 0)
+    return []
+  if (n === 1)
+    return [[orient(kept[0]!, true)]]
+
   const samples = kept.map(interiorPoint)
+  const parents = new Int32Array(n).fill(-1)
+  const depths = new Int32Array(n)
 
-  const parents: number[] = kept.map(() => -1)
-  const depths: number[] = kept.map(() => 0)
-
-  for (let i = 0; i < kept.length; i++) {
+  for (let i = 0; i < n; i++) {
+    const sample = samples[i]!
+    const sx = sample[0]!
+    const sy = sample[1]!
     let bestParent = -1
     let bestArea = Infinity
-    for (let j = 0; j < kept.length; j++) {
+    for (let j = 0; j < n; j++) {
       if (i === j)
         continue
-      if (!pointInRing(samples[i], kept[j]))
+      const bb = bboxes[j]!
+      if (sx < bb[0] || sx > bb[2] || sy < bb[1] || sy > bb[3])
+        continue
+      if (!pointInRing(sample, kept[j]!))
         continue
       // The immediate parent is the smallest ring that contains this one.
-      const area = Math.abs(ringSignedArea(kept[j]))
+      const area = areas[j]!
       if (area < bestArea) {
         bestArea = area
         bestParent = j
       }
-      depths[i]++
+      depths[i]!++
     }
     parents[i] = bestParent
   }
@@ -765,6 +825,27 @@ function orient(ring: Ring, outer: boolean): Ring {
   return copy
 }
 
+function multiBBox(multi: MultiPolygon): [number, number, number, number] {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (let pi = 0; pi < multi.length; pi++) {
+    const poly = multi[pi]!
+    for (let ri = 0; ri < poly.length; ri++) {
+      const ring = poly[ri]!
+      for (let k = 0; k < ring.length; k++) {
+        const p = ring[k]!
+        if (p[0]! < minX) minX = p[0]!
+        if (p[1]! < minY) minY = p[1]!
+        if (p[0]! > maxX) maxX = p[0]!
+        if (p[1]! > maxY) maxY = p[1]!
+      }
+    }
+  }
+  return [minX, minY, maxX, maxY]
+}
+
 function run(subject: MultiPolygon, clip: MultiPolygon, operation: Operation): MultiPolygon {
   // Shortcuts that are also the common cases: a player's first capture has
   // nothing to union with, and most captures overlap nobody.
@@ -777,6 +858,17 @@ function run(subject: MultiPolygon, clip: MultiPolygon, operation: Operation): M
     if (operation === UNION || operation === DIFFERENCE || operation === XOR)
       return clone(subject)
     return []
+  }
+
+  // Disjoint bounding boxes: skip sweep entirely when subject and clip cannot touch.
+  const sb = multiBBox(subject)
+  const cb = multiBBox(clip)
+  if (sb[2] < cb[0] || cb[2] < sb[0] || sb[3] < cb[1] || cb[3] < sb[1]) {
+    if (operation === INTERSECTION)
+      return []
+    if (operation === DIFFERENCE)
+      return clone(subject)
+    return [...clone(subject), ...clone(clip)]
   }
 
   return assemblePolygons(buildRings(sweep(subject, clip, operation)))

@@ -43,39 +43,32 @@ const ZOOM_START: number[] = (() => {
   return starts
 })()
 
-// Rotate / flip a quadrant so the curve's sub-squares line up end to end.
-// This is the textbook `rot` from the Hilbert curve literature; `xy` is
-// mutated in place to avoid allocating per level.
-function rotate(n: number, xy: [number, number], rx: number, ry: number): void {
-  if (ry === 0) {
-    if (rx === 1) {
-      xy[0] = n - 1 - xy[0]
-      xy[1] = n - 1 - xy[1]
-    }
-    const t = xy[0]
-    xy[0] = xy[1]
-    xy[1] = t
-  }
-}
-
 /** Tile id of slippy-map tile `z/x/y`. Throws on coordinates outside the grid. */
 export function zxyToTileId(z: number, x: number, y: number): number {
   if (!Number.isInteger(z) || z < 0 || z > PMTILES_MAX_ZOOM)
     throw new RangeError(`PMTiles: zoom ${z} is outside 0..${PMTILES_MAX_ZOOM}`)
-  const n = 2 ** z
+  const n = 1 << z
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= n || y >= n)
     throw new RangeError(`PMTiles: tile ${z}/${x}/${y} is outside the ${n}×${n} grid`)
 
-  // Walk the curve from the coarsest quadrant to the finest. At each level `s`
-  // the pair of bits (rx, ry) picks one of four quadrants, which contributes
-  // s² × (its order along the curve: 0, 1, 2, 3 for (0,0), (0,1), (1,1), (1,0)).
-  const xy: [number, number] = [x, y]
+  // Scalar Hilbert curve walk (no per-call `[x, y]` tuple allocation).
+  let tx = x
+  let ty = y
   let d = 0
-  for (let s = n / 2; s >= 1; s /= 2) {
-    const rx = (xy[0] & s) > 0 ? 1 : 0
-    const ry = (xy[1] & s) > 0 ? 1 : 0
+  const nMinus1 = n - 1
+  for (let s = n >>> 1; s > 0; s >>>= 1) {
+    const rx = (tx & s) !== 0 ? 1 : 0
+    const ry = (ty & s) !== 0 ? 1 : 0
     d += s * s * ((3 * rx) ^ ry)
-    rotate(n, xy, rx, ry)
+    if (ry === 0) {
+      if (rx === 1) {
+        tx = nMinus1 - tx
+        ty = nMinus1 - ty
+      }
+      const tmp = tx
+      tx = ty
+      ty = tmp
+    }
   }
   return ZOOM_START[z]! + d
 }
@@ -88,22 +81,52 @@ export function tileIdToZxy(id: number): [z: number, x: number, y: number] {
   let z = 0
   while (ZOOM_START[z + 1]! <= id)
     z++
-  const n = 2 ** z
+  const n = 1 << z
 
-  // Undo the walk, finest level first. `t` holds the remaining curve position;
-  // its low two bits name the quadrant at level `s`. Arithmetic, not `&` / `>>`,
-  // because `t` can exceed 32 bits at high zooms.
   let t = id - ZOOM_START[z]!
-  const xy: [number, number] = [0, 0]
-  for (let s = 1; s < n; s *= 2) {
-    const rx = Math.floor(t / 2) % 2
-    const ry = (t % 2) ^ rx
-    rotate(s, xy, rx, ry)
-    xy[0] += s * rx
-    xy[1] += s * ry
-    t = Math.floor(t / 4)
+  let tx = 0
+  let ty = 0
+  if (z <= 16) {
+    // Fast 32-bit bitwise path for z <= 16 (t < 4^16 = 2^32).
+    let tu = t >>> 0
+    for (let s = 1; s < n; s <<= 1) {
+      const rx = (tu >>> 1) & 1
+      const ry = (tu ^ rx) & 1
+      if (ry === 0) {
+        if (rx === 1) {
+          const sm1 = s - 1
+          tx = sm1 - tx
+          ty = sm1 - ty
+        }
+        const tmp = tx
+        tx = ty
+        ty = tmp
+      }
+      if (rx) tx += s
+      if (ry) ty += s
+      tu >>>= 2
+    }
   }
-  return [z, xy[0], xy[1]]
+  else {
+    for (let s = 1; s < n; s <<= 1) {
+      const rx = Math.floor(t / 2) % 2
+      const ry = (t % 2) ^ rx
+      if (ry === 0) {
+        if (rx === 1) {
+          const sm1 = s - 1
+          tx = sm1 - tx
+          ty = sm1 - ty
+        }
+        const tmp = tx
+        tx = ty
+        ty = tmp
+      }
+      if (rx) tx += s
+      if (ry) ty += s
+      t = Math.floor(t / 4)
+    }
+  }
+  return [z, tx, ty]
 }
 
 /** WGS84 bounds of a slippy-map tile as `[west, south, east, north]`. */

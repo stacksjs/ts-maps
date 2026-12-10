@@ -58,30 +58,64 @@ export interface CompactDirectory {
   readonly runLengths: Uint32Array
 }
 
+let slowVarintPos = 0
+
+function readVarintSlow(bytes: Uint8Array, startPos: number): number {
+  const pbf = new Pbf(bytes)
+  pbf.pos = startPos
+  let value: number
+  try {
+    value = pbf.readVarint()
+  }
+  catch {
+    value = Number.NaN
+  }
+  slowVarintPos = pbf.pos
+  if (slowVarintPos > bytes.length || Number.isNaN(value))
+    throw new RangeError('PMTiles: directory is truncated')
+  return value
+}
+
 /** Decode an (already decompressed) directory into compact typed arrays. */
 export function decodeCompactDirectory(bytes: Uint8Array): CompactDirectory {
-  const pbf = new Pbf(bytes)
-  const read = (): number => {
-    if (pbf.pos >= bytes.length)
+  const len = bytes.length
+  let pos = 0
+
+  // Keep `pos` strictly uncaptured by closures so the JIT holds it in a register.
+  let count: number
+  if (pos >= len)
+    throw new RangeError('PMTiles: directory is truncated')
+  let b = bytes[pos++]!
+  if (b < 0x80) {
+    count = b
+  }
+  else {
+    let v = b & 0x7F
+    if (pos >= len)
       throw new RangeError('PMTiles: directory is truncated')
-    let value: number
-    try {
-      value = pbf.readVarint()
+    b = bytes[pos++]!
+    if (b < 0x80) {
+      count = v | (b << 7)
     }
-    catch {
-      value = Number.NaN
+    else {
+      v |= (b & 0x7F) << 7
+      if (pos >= len)
+        throw new RangeError('PMTiles: directory is truncated')
+      b = bytes[pos++]!
+      if (b < 0x80) {
+        count = v | (b << 14)
+      }
+      else {
+        count = readVarintSlow(bytes, pos - 3)
+        pos = slowVarintPos
+      }
     }
-    // A varint cut off mid-way reads past the end instead of stopping there.
-    if (pbf.pos > bytes.length || Number.isNaN(value))
-      throw new RangeError('PMTiles: directory is truncated')
-    return value
   }
 
-  const count = read()
   // Every entry costs at least four varint bytes; a count that cannot fit is
   // corruption, and refusing it here avoids a giant allocation.
-  if (count * 4 > bytes.length)
-    throw new RangeError(`PMTiles: directory claims ${count} entries in ${bytes.length} bytes`)
+  if (count * 4 > len)
+    throw new RangeError(`PMTiles: directory claims ${count} entries in ${len} bytes`)
 
   const tileIds = new Float64Array(count)
   const offsets = new Float64Array(count)
@@ -90,20 +124,141 @@ export function decodeCompactDirectory(bytes: Uint8Array): CompactDirectory {
 
   let lastId = 0
   for (let i = 0; i < count; i++) {
-    lastId += read()
+    if (pos >= len)
+      throw new RangeError('PMTiles: directory is truncated')
+    let delta: number
+    b = bytes[pos++]!
+    if (b < 0x80) {
+      delta = b
+    }
+    else {
+      let v = b & 0x7F
+      if (pos >= len)
+        throw new RangeError('PMTiles: directory is truncated')
+      b = bytes[pos++]!
+      if (b < 0x80) {
+        delta = v | (b << 7)
+      }
+      else {
+        v |= (b & 0x7F) << 7
+        if (pos >= len)
+          throw new RangeError('PMTiles: directory is truncated')
+        b = bytes[pos++]!
+        if (b < 0x80) {
+          delta = v | (b << 14)
+        }
+        else {
+          delta = readVarintSlow(bytes, pos - 3)
+          pos = slowVarintPos
+        }
+      }
+    }
+    lastId += delta
     tileIds[i] = lastId
   }
-  for (let i = 0; i < count; i++)
-    runLengths[i] = read()
-  for (let i = 0; i < count; i++)
-    lengths[i] = read()
+
   for (let i = 0; i < count; i++) {
-    const value = read()
+    if (pos >= len)
+      throw new RangeError('PMTiles: directory is truncated')
+    let val: number
+    b = bytes[pos++]!
+    if (b < 0x80) {
+      val = b
+    }
+    else {
+      let v = b & 0x7F
+      if (pos >= len)
+        throw new RangeError('PMTiles: directory is truncated')
+      b = bytes[pos++]!
+      if (b < 0x80) {
+        val = v | (b << 7)
+      }
+      else {
+        v |= (b & 0x7F) << 7
+        if (pos >= len)
+          throw new RangeError('PMTiles: directory is truncated')
+        b = bytes[pos++]!
+        if (b < 0x80) {
+          val = v | (b << 14)
+        }
+        else {
+          val = readVarintSlow(bytes, pos - 3)
+          pos = slowVarintPos
+        }
+      }
+    }
+    runLengths[i] = val
+  }
+
+  for (let i = 0; i < count; i++) {
+    if (pos >= len)
+      throw new RangeError('PMTiles: directory is truncated')
+    let val: number
+    b = bytes[pos++]!
+    if (b < 0x80) {
+      val = b
+    }
+    else {
+      let v = b & 0x7F
+      if (pos >= len)
+        throw new RangeError('PMTiles: directory is truncated')
+      b = bytes[pos++]!
+      if (b < 0x80) {
+        val = v | (b << 7)
+      }
+      else {
+        v |= (b & 0x7F) << 7
+        if (pos >= len)
+          throw new RangeError('PMTiles: directory is truncated')
+        b = bytes[pos++]!
+        if (b < 0x80) {
+          val = v | (b << 14)
+        }
+        else {
+          val = readVarintSlow(bytes, pos - 3)
+          pos = slowVarintPos
+        }
+      }
+    }
+    lengths[i] = val
+  }
+
+  for (let i = 0; i < count; i++) {
+    if (pos >= len)
+      throw new RangeError('PMTiles: directory is truncated')
+    let value: number
+    b = bytes[pos++]!
+    if (b < 0x80) {
+      value = b
+    }
+    else {
+      let v = b & 0x7F
+      if (pos >= len)
+        throw new RangeError('PMTiles: directory is truncated')
+      b = bytes[pos++]!
+      if (b < 0x80) {
+        value = v | (b << 7)
+      }
+      else {
+        v |= (b & 0x7F) << 7
+        if (pos >= len)
+          throw new RangeError('PMTiles: directory is truncated')
+        b = bytes[pos++]!
+        if (b < 0x80) {
+          value = v | (b << 14)
+        }
+        else {
+          value = readVarintSlow(bytes, pos - 3)
+          pos = slowVarintPos
+        }
+      }
+    }
     if (value === 0 && i > 0)
       offsets[i] = offsets[i - 1]! + lengths[i - 1]!
     else
       offsets[i] = value - 1
   }
+
   return { count, tileIds, offsets, lengths, runLengths }
 }
 
