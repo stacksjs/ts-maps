@@ -448,15 +448,17 @@ void main() {
   // u_gradient is fill-extrusion-vertical-gradient: off, a roof is the
   // layer's colour exactly and a wall one shade from foot to top — what a
   // map coloured by data wants, where the colour is read against a legend.
-  vec3 roof = mix(a_color.rgb, vec3(1.0), 0.18 * u_gradient);
-  float wall = level > 0.0001 ? (0.66 + 0.24 * (0.5 + 0.5 * dot(normalize(a_normal), u_light))) * mix(1.0, mix(0.84, 1.0, a_t), u_gradient) : 1.0;
-  vec3 rgb = mix(a_color.rgb * wall, roof, up);
-  float shade = 1.0;
+  vec3 roof = mix(a_color.rgb, vec3(1.0), 0.22 * u_gradient);
+  float sun = level > 0.0001 ? (0.5 + 0.5 * dot(normalize(a_normal), u_light)) : 1.0;
+  float wallShade = level > 0.0001 ? (0.62 + 0.30 * sun) * mix(1.0, mix(0.78, 1.03, a_t), u_gradient) : 1.0;
+  // Subtle warm sun key vs cool sky ambient bounce on shadowed facades.
+  vec3 wallTint = mix(vec3(1.0), mix(vec3(0.94, 0.97, 1.04), vec3(1.04, 1.02, 0.98), sun), u_gradient);
+  vec3 rgb = mix(a_color.rgb * wallShade * wallTint, roof, up);
   // Distant buildings fade into the haze at the horizon — unless the layer
   // has turned its fade off, with a range that is no range at all.
   float fog = u_fog.y > u_fog.x ? 1.0 - smoothstep(u_fog.x, u_fog.y, clip.w) : 1.0;
   float alpha = a_color.a * u_opacity * fog;
-  v_color = vec4(rgb * shade * alpha, alpha);
+  v_color = vec4(rgb * alpha, alpha);
 }
 `
 
@@ -646,6 +648,22 @@ export class BuildingOverlay {
       return draw.mesh.count
     }
 
+    const allOpaque = draws.every((d) => {
+      const fog = d.fog ?? options.fog
+      return d.opacity >= 0.999 && fog[1] <= fog[0]
+    })
+
+    if (allOpaque) {
+      // Single-pass fast path when no translucency or horizon fog fade is active.
+      gl.colorMask(true, true, true, true)
+      gl.depthMask(true)
+      gl.depthFunc(gl.LESS)
+      gl.disable(gl.BLEND)
+      for (const draw of draws)
+        gl.drawArrays(gl.TRIANGLES, 0, bind(draw))
+      return
+    }
+
     // Depth pass.
     gl.colorMask(false, false, false, false)
     gl.depthMask(true)
@@ -688,6 +706,7 @@ export class BuildingOverlay {
   }
 
   clear(): void {
+    this._lastRender = null
     const gl = this.gl
     if (!gl)
       return
@@ -753,6 +772,7 @@ export class BuildingOverlay {
       this.canvas.height = 0
       this.canvas.remove()
     }
+    this._lastRender = null
     this.canvas = null
     this.gl = null
     this.program = null

@@ -254,18 +254,17 @@ export class DragHandler extends Handler {
       }
       else {
         // Pitched, the glide continues from where the pointer let go, so it
-        // carries on at the speed the ground under it was moving.
+        // carries on at the speed the ground under it was moving. Launch
+        // immediately on release (avoiding a 1-frame stop hitch before glide).
         const around = map._groundCamera() ? this._groundCursor : undefined
         if (!around)
-        offset = map._limitOffset(offset, map.options.maxBounds)
-        requestAnimationFrame(() => {
-          map.panBy(offset, {
-            duration: decelerationDuration,
-            easeLinearity: ease,
-            noMoveStart: true,
-            animate: true,
-            around,
-          })
+          offset = map._limitOffset(offset, map.options.maxBounds)
+        map.panBy(offset, {
+          duration: decelerationDuration,
+          easeLinearity: ease,
+          noMoveStart: true,
+          animate: true,
+          around,
         })
       }
     }
