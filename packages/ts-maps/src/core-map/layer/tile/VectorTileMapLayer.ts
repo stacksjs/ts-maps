@@ -529,6 +529,8 @@ export class VectorTileMapLayer extends GridLayer {
     prisms: globalThis.Map<string, PrismRef[]>
     /** Features with an id that made no prism — no height — and might yet. */
     unraised: globalThis.Map<string, Array<{ styleLayer: VectorTileStyleLayer, feature: number }>>
+    /** Timestamp when this tile's buildings first appeared (0 once settled or handed off seamlessly). */
+    appearAt: number
   }>
 
   /**
@@ -558,6 +560,8 @@ export class VectorTileMapLayer extends GridLayer {
   declare _webglFallbackWarned?: boolean
   /** Cached visible symbol layers, invalidated whenever `_styleLayers` mutates. */
   declare _symbolLayersCache?: { src: VectorTileStyleLayer[], list: VectorTileStyleLayer[] }
+  /** Zoom level on the previous symbol pass, used to adapt identity matching during fast zooms. */
+  declare _lastSymbolZoom?: number
   /** Reused per-frame set of active symbol layer ids to avoid GC churn at 60fps. */
   declare _activeSymbolIds?: Set<string>
   /**
@@ -1579,14 +1583,29 @@ export class VectorTileMapLayer extends GridLayer {
     }
 
     const sub = this._subTile(entry.coords)
+    const subCoords = { x: sub.x, y: sub.y, z: sub.z }
+    const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Fade in genuinely new city blocks so they don't snap onto screen, but
+    // hand off instantly when rebuilding an existing tile or replacing a parent
+    // / child mesh that already covered this ground.
+    let hadOverlap = !!cached
+    if (!hadOverlap && !reducedMotion && meshes.length > 0) {
+      for (const other of this._buildingMeshes.values()) {
+        if (other.meshes.length > 0 && tilesOverlap(other.coords, subCoords)) {
+          hadOverlap = true
+          break
+        }
+      }
+    }
     this._buildingMeshes.set(key, {
       version: this._meshVersion,
       meshes,
       occluders: new OccluderIndex(occluders, this.getTileSize().x),
       tile: tile ?? null,
-      coords: { x: sub.x, y: sub.y, z: sub.z },
+      coords: subCoords,
       prisms,
       unraised,
+      appearAt: hadOverlap || reducedMotion || !meshes.length ? 0 : now(),
     })
     return meshes
   }
@@ -1919,18 +1938,33 @@ export class VectorTileMapLayer extends GridLayer {
     const treeOpacity = scene?.trees ? scene.trees.visibility(mapZoom, map._pitch ?? 0) : 0
     if (!active.length && !scene?.landmarks.size && !treeOpacity) {
       overlay.clear()
-      // Evict stale 3D meshes and GPU VBOs even when zoomed below minzoom.
-      if (this._buildingMeshes?.size) {
-        for (const cached of this._buildingMeshes.values()) {
-          for (const item of cached.meshes)
-            overlay.release(item)
+      // Evict only GPU buffers whose backing tiles have actually been unloaded,
+      // keeping live tiles' meshes warm so zooming briefly below minzoom and
+      // back in never stutters re-meshing the city.
+      if (this._buildingMeshes?.size || this._treeMeshes?.size) {
+        const held = new Set<string>()
+        const heldTrees = new Set<string>()
+        for (const entry of this._decodedTiles.values()) {
+          held.add(this._sourceKey(entry.coords))
+          heldTrees.add(treeKey(entry.coords))
         }
-        this._buildingMeshes.clear()
-      }
-      if (this._treeMeshes?.size) {
-        for (const cached of this._treeMeshes.values())
-          overlay.release(cached)
-        this._treeMeshes.clear()
+        if (this._buildingMeshes?.size) {
+          for (const [key, cached] of this._buildingMeshes) {
+            if (held.has(key))
+              continue
+            for (const item of cached.meshes)
+              overlay.release(item)
+            this._buildingMeshes.delete(key)
+          }
+        }
+        if (this._treeMeshes?.size) {
+          for (const [key, cached] of this._treeMeshes) {
+            if (heldTrees.has(key))
+              continue
+            overlay.release(cached)
+            this._treeMeshes.delete(key)
+          }
+        }
       }
       this._extrusionDrawn?.clear()
       return false
@@ -1938,19 +1972,23 @@ export class VectorTileMapLayer extends GridLayer {
 
     const { h } = map._cameraGeometry()
     const opacity = new globalThis.Map<string, number>()
-    // Each layer's own fade into the distance, and whether its shading runs
-    // down the walls; the furthest any of them reaches is how far tiles are
-    // worth building.
-    const look = new globalThis.Map<string, { fog: [number, number], gradient: boolean }>()
+    // Each layer's own fade into the distance, vertical gradient, and smooth
+    // zoom-coupled extrusion rise out of its 2D footprint.
+    const look = new globalThis.Map<string, { fog: [number, number], gradient: boolean, rise: number }>()
     let reach = 0
     for (const l of active) {
       const value = resolvePaintExpression(l.paint?.['fill-extrusion-opacity'], mapZoom, undefined, undefined)
       opacity.set(l.id, typeof value === 'number' ? Math.max(0, Math.min(1, value)) : 1)
       const [start, end] = fadeRange(l.paint?.['fill-extrusion-fade-range'])
       reach = Math.max(reach, end > start ? end : Infinity)
+      const riseT = l.minzoom !== undefined
+        ? Math.max(0, Math.min(1, (mapZoom - l.minzoom) / 1.1))
+        : 1
+      const rise = 0.06 + 0.94 * (riseT * riseT * (3 - 2 * riseT))
       look.set(l.id, {
         fog: [h * start, h * end],
         gradient: resolvePaintExpression(l.paint?.['fill-extrusion-vertical-gradient'], mapZoom, undefined, undefined) !== false,
+        rise,
       })
     }
 
@@ -1965,6 +2003,7 @@ export class VectorTileMapLayer extends GridLayer {
     // drawn. One scale is what `Map.latLngToContainerPoint(latlng, altitude)`
     // uses too, so a marker given a prism's height stands on its roof.
     const heightScale = map.getPixelsPerMetre()
+    const treeHeightScale = heightScale * (0.25 + 0.75 * treeOpacity)
 
     // Meshes are the one expensive step, and a zoom can land a dozen tiles at
     // once; spread them over frames, with stand-in tiles covering meanwhile.
@@ -1981,8 +2020,21 @@ export class VectorTileMapLayer extends GridLayer {
     const occlusionSources: OcclusionSource[] = []
     const meshes = this._buildingMeshes ??= new globalThis.Map()
     const drawn = new Set<string>()
+    // Finest source tiles first so coarser fallback tiles know which of their
+    // 4 quadrants are already drawn and clip them cleanly (zero z-fighting).
     const ready = (e: DecodedTileEntry): boolean => meshes.get(this._sourceKey(e.coords))?.version === this._meshVersion
-    const entries = this._labelEntries(ready)
+    const entries = this._labelEntries(ready).sort((a, b) => this._subTile(b.coords).z - this._subTile(a.coords).z)
+    const drawnCoords = new Set<string>()
+    const isCovered = (x: number, y: number, z: number, depth: number): boolean => {
+      if (drawnCoords.has(`${z}/${x}/${y}`))
+        return true
+      if (depth <= 0)
+        return false
+      return isCovered(x * 2, y * 2, z + 1, depth - 1)
+        && isCovered(x * 2 + 1, y * 2, z + 1, depth - 1)
+        && isCovered(x * 2, y * 2 + 1, z + 1, depth - 1)
+        && isCovered(x * 2 + 1, y * 2 + 1, z + 1, depth - 1)
+    }
     // The shown tiles of each source tile, for their trees.
     const shown = new globalThis.Map<string, DecodedTileEntry[]>()
     for (const entry of entries) {
@@ -2002,6 +2054,17 @@ export class VectorTileMapLayer extends GridLayer {
       drawn.add(key)
 
       const { x, y, z } = this._subTile(entry.coords)
+      // Check if finer already-drawn source tiles cover part or all of this tile.
+      const q00 = isCovered(x * 2, y * 2, z + 1, 1) ? 1 : 0
+      const q10 = isCovered(x * 2 + 1, y * 2, z + 1, 1) ? 1 : 0
+      const q01 = isCovered(x * 2, y * 2 + 1, z + 1, 1) ? 1 : 0
+      const q11 = isCovered(x * 2 + 1, y * 2 + 1, z + 1, 1) ? 1 : 0
+      if (q00 && q10 && q01 && q11)
+        continue
+      const skipQuads: [number, number, number, number] | undefined = (q00 || q10 || q01 || q11)
+        ? [q00, q10, q01, q11]
+        : undefined
+
       const k = map.getZoomScale(mapZoom, z)
       const matrix = buildingMatrix(camera, k, [x * tileSize * k - origin.x, y * tileSize * k - origin.y])
 
@@ -2027,22 +2090,54 @@ export class VectorTileMapLayer extends GridLayer {
       if (!tileMeshes.length && !treeMeshes.length)
         continue
 
+      const cached = meshes.get(key)
+      let tileFade = 1
+      if (cached && cached.appearAt > 0) {
+        const raw = Math.min(1, (started - cached.appearAt) / 220)
+        if (raw < 1) {
+          tileFade = raw * (2 - raw)
+          pending = true
+        }
+        else {
+          cached.appearAt = 0
+        }
+      }
+      const tileRise = 0.35 + 0.65 * tileFade
+
       let solid = false
+      let drewBuildings = false
+      let maxRise = 0
       for (const item of tileMeshes) {
         const layerOpacity = opacity.get(item.layer)
         if (layerOpacity === undefined || layerOpacity <= 0 || !item.mesh.count)
           continue
-        draws.push({ key: item, mesh: item.mesh, matrix, heightScale, opacity: layerOpacity, ...look.get(item.layer) })
-        if (layerOpacity >= 0.5)
+        const layerLook = look.get(item.layer)!
+        const effectiveOpacity = layerOpacity * tileFade
+        const effectiveRise = layerLook.rise * tileRise
+        draws.push({
+          key: item,
+          mesh: item.mesh,
+          matrix,
+          heightScale: heightScale * effectiveRise,
+          opacity: effectiveOpacity,
+          fog: layerLook.fog,
+          gradient: layerLook.gradient,
+          ...(skipQuads ? { tileHalf: tileSize / 2, skipQuads } : {}),
+        })
+        drewBuildings = true
+        if (effectiveRise > maxRise)
+          maxRise = effectiveRise
+        if (effectiveOpacity >= 0.5)
           solid = true
       }
+      if (drewBuildings)
+        drawnCoords.add(`${z}/${x}/${y}`)
       for (const trees of treeMeshes)
-        draws.push({ key: trees, mesh: trees.mesh, matrix, heightScale, opacity: treeOpacity })
+        draws.push({ key: trees, mesh: trees.mesh, matrix, heightScale: treeHeightScale, opacity: treeOpacity })
       // Buildings only hide what is behind them once they are mostly there;
       // while they fade in with the zoom, labels stay.
-      const cached = meshes.get(key)
       if (solid && cached)
-        occlusionSources.push({ index: cached.occluders, scale: k, origin: [x * tileSize * k - origin.x, y * tileSize * k - origin.y], pxPerMetre: heightScale })
+        occlusionSources.push({ index: cached.occluders, scale: k, origin: [x * tileSize * k - origin.x, y * tileSize * k - origin.y], pxPerMetre: heightScale * (maxRise || 1) })
     }
 
     if (scene?.landmarks.size) {
@@ -2240,6 +2335,9 @@ export class VectorTileMapLayer extends GridLayer {
     const ratio = this._symbolOverlay?._ratio ?? 1
     this._labelPlacer ??= new LabelPlacer()
     const occlusion = this._occlusion
+    const zoomStep = this._lastSymbolZoom !== undefined ? Math.abs(mapZoom - this._lastSymbolZoom) : 0
+    this._lastSymbolZoom = mapZoom
+    const identityRadius = Math.max(6, Math.min(40, 6 + zoomStep * 180))
     const fading = this._labelPlacer.drawFrame(ctx, groups, {
       width: size?.x ?? 0,
       height: size?.y ?? 0,
@@ -2247,6 +2345,7 @@ export class VectorTileMapLayer extends GridLayer {
       now: now(),
       snap: true,
       occluded: occlusion ? this._occlusionTest(occlusion) : undefined,
+      identityRadius,
     })
     return fading || pending
   }
@@ -2606,10 +2705,11 @@ export class VectorTileMapLayer extends GridLayer {
     // Which published tile backs this one. Beyond the source's top zoom the
     // ancestor's features are drawn magnified into this tile's own canvas, so
     // the result is native resolution rather than a scaled bitmap — and the
-    // style is evaluated at the real zoom, because that is what is being
-    // rendered.
+    // style is evaluated at the tile's own grid zoom (`coords.z`), never at the
+    // transient live `map.getZoom()`, so pre-warmed and mid-zoom tiles bake
+    // consistent street widths and minzoom layers with zero seam mismatches.
     const sub = this._subTile(coords)
-    const mapZoom = this._map?.getZoom?.() ?? coords.z
+    const tileZoom = coords.z
     const sourceId = this._sourceId ?? ''
     const lookup = this._featureStateLookup
 
@@ -2674,9 +2774,9 @@ export class VectorTileMapLayer extends GridLayer {
         continue
       if (styleLayer.type === 'fill-extrusion' && buildingsActive)
         continue
-      if (styleLayer.minzoom !== undefined && mapZoom < styleLayer.minzoom)
+      if (styleLayer.minzoom !== undefined && tileZoom < styleLayer.minzoom)
         continue
-      if (styleLayer.maxzoom !== undefined && mapZoom > styleLayer.maxzoom)
+      if (styleLayer.maxzoom !== undefined && tileZoom > styleLayer.maxzoom)
         continue
 
       const mvtLayer = tile.layers[styleLayer.sourceLayer]
@@ -2686,7 +2786,7 @@ export class VectorTileMapLayer extends GridLayer {
       // Per-zoom resolution of dasharray (interpolate expression → number[]).
       const paint = styleLayer.paint
       const dashResolved = paint && paint['line-dasharray']
-        ? resolvePaintExpression(paint['line-dasharray'], mapZoom, undefined, undefined) as number[] | undefined
+        ? resolvePaintExpression(paint['line-dasharray'], tileZoom, undefined, undefined) as number[] | undefined
         : undefined
 
       // Compile line-gradient once and cache by expression object.
@@ -2726,15 +2826,15 @@ export class VectorTileMapLayer extends GridLayer {
             && isFeatureIndependent(layout?.['line-cap'])
             && isFeatureIndependent(layout?.['line-join'])
           ) {
-            hoistedLineColor = (resolvePaintExpression(paint?.['line-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
-            hoistedLineWidth = (resolvePaintExpression(paint?.['line-width'], mapZoom, undefined, undefined) as number | undefined) ?? 1
-            hoistedLineOpacity = resolvePaintExpression(paint?.['line-opacity'], mapZoom, undefined, undefined) as number | undefined
+            hoistedLineColor = (resolvePaintExpression(paint?.['line-color'], tileZoom, undefined, undefined) as string | undefined) ?? '#000'
+            hoistedLineWidth = (resolvePaintExpression(paint?.['line-width'], tileZoom, undefined, undefined) as number | undefined) ?? 1
+            hoistedLineOpacity = resolvePaintExpression(paint?.['line-opacity'], tileZoom, undefined, undefined) as number | undefined
             if (hoistedLineWidth <= 0 || (hoistedLineOpacity !== undefined && hoistedLineOpacity <= 0)) {
               ctx.restore()
               continue
             }
-            hoistedLineCap = (resolveLayoutExpression(layout?.['line-cap'], mapZoom, undefined, undefined) as CanvasLineCap | undefined) ?? paint?.['line-cap']
-            hoistedLineJoin = (resolveLayoutExpression(layout?.['line-join'], mapZoom, undefined, undefined) as CanvasLineJoin | undefined) ?? paint?.['line-join']
+            hoistedLineCap = (resolveLayoutExpression(layout?.['line-cap'], tileZoom, undefined, undefined) as CanvasLineCap | undefined) ?? paint?.['line-cap']
+            hoistedLineJoin = (resolveLayoutExpression(layout?.['line-join'], tileZoom, undefined, undefined) as CanvasLineJoin | undefined) ?? paint?.['line-join']
             ctx.strokeStyle = hoistedLineColor
             ctx.lineWidth = hoistedLineWidth
             ctx.globalAlpha = hoistedLineOpacity ?? 1
@@ -2758,13 +2858,13 @@ export class VectorTileMapLayer extends GridLayer {
             && isFeatureIndependent(fillPaint?.['fill-opacity'])
             && isFeatureIndependent(fillPaint?.['fill-outline-color'])
           ) {
-            const fillOpacity = resolvePaintExpression(fillPaint?.['fill-opacity'], mapZoom, undefined, undefined) as number | undefined
+            const fillOpacity = resolvePaintExpression(fillPaint?.['fill-opacity'], tileZoom, undefined, undefined) as number | undefined
             if (fillOpacity !== undefined && fillOpacity <= 0) {
               ctx.restore()
               continue
             }
-            const fillColor = (resolvePaintExpression(fillPaint?.['fill-color'], mapZoom, undefined, undefined) as string | undefined) ?? '#000'
-            hoistedFillOutline = resolvePaintExpression(fillPaint?.['fill-outline-color'], mapZoom, undefined, undefined) as string | undefined
+            const fillColor = (resolvePaintExpression(fillPaint?.['fill-color'], tileZoom, undefined, undefined) as string | undefined) ?? '#000'
+            hoistedFillOutline = resolvePaintExpression(fillPaint?.['fill-outline-color'], tileZoom, undefined, undefined) as string | undefined
             ctx.fillStyle = fillColor
             ctx.globalAlpha = fillOpacity ?? 1
             if (hoistedFillOutline) {
@@ -2781,7 +2881,7 @@ export class VectorTileMapLayer extends GridLayer {
       for (let i = 0; i < mvtLayer.length; i++) {
         const feature = mvtLayer.feature(i)
 
-        if (!filterPasses(styleLayer, feature, mapZoom, coords))
+        if (!filterPasses(styleLayer, feature, tileZoom, coords))
           continue
 
         const rings = feature.loadGeometry()
@@ -2841,27 +2941,27 @@ export class VectorTileMapLayer extends GridLayer {
 
         if (styleLayer.type === 'fill') {
           if (glRenderer)
-            drawFillGL(glRenderer, rings, scale, paint, mapZoom, feature, featureState)
+            drawFillGL(glRenderer, rings, scale, paint, tileZoom, feature, featureState)
           else if (ctx)
-            drawFill(ctx, rings, scale, paint, mapZoom, feature, featureState)
+            drawFill(ctx, rings, scale, paint, tileZoom, feature, featureState)
         }
         else if (styleLayer.type === 'fill-extrusion') {
           if (glRenderer)
-            drawFillExtrusionGL(glRenderer, rings, scale, paint, mapZoom, feature, featureState)
+            drawFillExtrusionGL(glRenderer, rings, scale, paint, tileZoom, feature, featureState)
           else if (ctx)
-            drawFill(ctx, rings, scale, extrusionFlat, mapZoom, feature, featureState)
+            drawFill(ctx, rings, scale, extrusionFlat, tileZoom, feature, featureState)
         }
         else if (styleLayer.type === 'line') {
           if (glRenderer)
-            drawLineGL(glRenderer, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState)
+            drawLineGL(glRenderer, rings, scale, paint, styleLayer.layout, tileZoom, feature, featureState)
           else if (ctx)
-            drawLine(ctx, rings, scale, paint, styleLayer.layout, mapZoom, feature, featureState, gradientCompiled)
+            drawLine(ctx, rings, scale, paint, styleLayer.layout, tileZoom, feature, featureState, gradientCompiled)
         }
         else if (styleLayer.type === 'circle') {
           if (glRenderer)
-            drawCircleGL(glRenderer, rings, scale, paint, mapZoom, feature, featureState)
+            drawCircleGL(glRenderer, rings, scale, paint, tileZoom, feature, featureState)
           else if (ctx)
-            drawCircle(ctx, rings, scale, paint, mapZoom, feature, featureState)
+            drawCircle(ctx, rings, scale, paint, tileZoom, feature, featureState)
         }
       }
 
@@ -3465,6 +3565,7 @@ function buildSymbolCandidates(
           ...base,
           kind: 'line',
           key: `${styleLayer.id}\u0000${text}\u0000${context.spot(at.x, at.y, 18)}`,
+          identity: `${styleLayer.id}\u0000${text}`,
           order: context.next(),
           line,
           anchor,

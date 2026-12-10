@@ -159,6 +159,11 @@ export interface PlaceFrameOptions {
    * 3D building, say. A hidden label fades out and claims no space.
    */
   occluded?: (x: number, y: number, key: string) => boolean
+  /**
+   * Maximum CSS pixel travel between consecutive frames for a point label to
+   * keep its fade state under a new zoom-level key. Scales up during fast zooms.
+   */
+  identityRadius?: number
 }
 
 interface Sprite {
@@ -192,6 +197,11 @@ const CULL_MARGIN = 96
  * they would be drawn on top of each other anyway.
  */
 export const IDENTITY_RADIUS = 6
+/**
+ * Maximum CSS pixel shift for a street (line) label to carry its fade state
+ * across a zoom-level tile swap where repeat anchors slide along the street.
+ */
+export const LINE_IDENTITY_RADIUS = 64
 /**
  * Extra clearance, in CSS pixels, a label needs to take a slot it did not have
  * last frame. See the class notes.
@@ -267,16 +277,18 @@ export class LabelPlacer {
   }
 
   /**
-   * The fade state a label carries into this frame: its own, or — for a point
-   * label seen for the first time under this key — that of the label with the
-   * same identity that was in the same spot last frame.
+   * The fade state a label carries into this frame: its own, or — for a label
+   * seen for the first time under this key — that of the label with the same
+   * identity that was nearby last frame (keeps point & street names steady
+   * across zoom-level tile swaps).
    */
-  _stateFor(label: LabelCandidate, x: number, y: number): FadeState | undefined {
+  _stateFor(label: LabelCandidate, x: number, y: number, pointRadius: number): FadeState | undefined {
     const own = this._states.get(label.key)
-    if (own || label.kind !== 'point' || !label.identity)
+    if (own || !label.identity)
       return own
+    const radius = label.kind === 'line' ? Math.max(LINE_IDENTITY_RADIUS, pointRadius * 2) : pointRadius
     let best: FadeState | undefined
-    let bestDistance = IDENTITY_RADIUS * IDENTITY_RADIUS
+    let bestDistance = radius * radius
     for (const seen of this._lastSeen.get(label.identity) ?? []) {
       const dx = seen.x - x
       const dy = seen.y - y
@@ -314,6 +326,8 @@ export class LabelPlacer {
     const stepIn = reducedMotion || this.fadeDuration <= 0 ? 1 : elapsed / this.fadeDuration
     const stepOut = reducedMotion || this.fadeOutDuration <= 0 ? 1 : elapsed / this.fadeOutDuration
 
+    const pointRadius = options.identityRadius ?? IDENTITY_RADIUS
+
     // --- Project everything that could be on screen ------------------------
     const live = this._live
     live.length = 0
@@ -324,7 +338,7 @@ export class LabelPlacer {
           : projectLine(label, group.project, width, height, this._lineScreen)
         if (!entry)
           continue
-        const state = this._stateFor(label, entry.x, entry.y)
+        const state = this._stateFor(label, entry.x, entry.y, pointRadius)
         live.push({ label, x: entry.x, y: entry.y, glyphs: entry.glyphs, state: state ?? { opacity: 0, placed: false } })
       }
     }
@@ -365,9 +379,12 @@ export class LabelPlacer {
       seen.add(label.key)
       if (decided.has(item.state))
         continue
-      if (label.kind === 'point' && label.identity) {
+      if (label.identity) {
         const list = points.get(label.identity)
-        const twin = list?.find(p => (p.x - item.x) ** 2 + (p.y - item.y) ** 2 <= IDENTITY_RADIUS * IDENTITY_RADIUS)
+        const twinRadius = label.kind === 'line'
+          ? Math.min(label.repeatDistance || LINE_IDENTITY_RADIUS, LINE_IDENTITY_RADIUS)
+          : pointRadius
+        const twin = list?.find(p => (p.x - item.x) ** 2 + (p.y - item.y) ** 2 <= twinRadius * twinRadius)
         if (twin) {
           // The same label again: it shares the fate of the copy drawn.
           this._states.set(label.key, twin.state)

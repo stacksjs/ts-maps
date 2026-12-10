@@ -386,9 +386,10 @@ export function buildingMatrix(camera: BuildingCamera, scale: number, origin: [n
   const zw = r1t * st - h
 
   // Perspective: x_clip = x_cam·2h/W, y_clip = −y_cam·2h/H (screen y is
-  // down), w = −z_cam. Depth over [near, far] in camera distance.
-  const near = h * 0.05
-  const far = h * 400
+  // down), w = −z_cam. Depth over [near, far] in camera distance — tightened
+  // to the visible horizon range for ~20x better depth-buffer precision.
+  const near = h * 0.1
+  const far = h * 40
   const A = -(far + near) / (far - near)
   const B = (-2 * far * near) / (far - near)
   const px = (2 * h) / W
@@ -434,9 +435,11 @@ uniform float u_opacity;
 uniform vec2 u_fog;
 uniform float u_gradient;
 varying vec4 v_color;
+varying vec2 v_tilePos;
 void main() {
   vec4 clip = u_matrix * vec4(a_pos.xy, a_pos.z * u_heightScale, 1.0);
   gl_Position = clip;
+  v_tilePos = a_pos.xy;
   // Roofs are lifted a little above the base colour; walls are shaded by
   // how squarely they face the light, and darken towards their foot, which
   // is what makes a block of similar buildings read as separate boxes.
@@ -464,8 +467,17 @@ void main() {
 
 const FRAGMENT = `
 precision mediump float;
+uniform float u_tileHalf;
+uniform vec4 u_skipQuads;
 varying vec4 v_color;
+varying vec2 v_tilePos;
 void main() {
+  if (u_tileHalf > 0.0) {
+    float q = v_tilePos.x < u_tileHalf
+      ? (v_tilePos.y < u_tileHalf ? u_skipQuads.x : u_skipQuads.z)
+      : (v_tilePos.y < u_tileHalf ? u_skipQuads.y : u_skipQuads.w);
+    if (q > 0.5) discard;
+  }
   gl_FragColor = v_color;
 }
 `
@@ -485,6 +497,16 @@ export interface BuildingDraw {
   fog?: [number, number]
   /** `fill-extrusion-vertical-gradient`; on unless false. */
   gradient?: boolean
+  /**
+   * Half of the tile's pixel extent when quadrant masking is active on a
+   * fallback parent tile; `0` / omitted draws the full mesh.
+   */
+  tileHalf?: number
+  /**
+   * Quadrants `[nw, ne, sw, se]` (1 = already covered by a finer child mesh,
+   * discard to prevent z-fighting and double opacity; 0 = draw).
+   */
+  skipQuads?: [number, number, number, number]
 }
 
 interface Program {
@@ -499,6 +521,8 @@ interface Program {
   u_opacity: WebGLUniformLocation | null
   u_fog: WebGLUniformLocation | null
   u_gradient: WebGLUniformLocation | null
+  u_tileHalf: WebGLUniformLocation | null
+  u_skipQuads: WebGLUniformLocation | null
 }
 
 /**
@@ -617,6 +641,11 @@ export class BuildingOverlay {
     let lastFog0 = Number.NaN
     let lastFog1 = Number.NaN
     let lastGradient = Number.NaN
+    let lastTileHalf = Number.NaN
+    let lastSkip0 = Number.NaN
+    let lastSkip1 = Number.NaN
+    let lastSkip2 = Number.NaN
+    let lastSkip3 = Number.NaN
 
     const bind = (draw: BuildingDraw): number => {
       const buffer = this._buffer(draw)
@@ -644,6 +673,21 @@ export class BuildingOverlay {
       if (grad !== lastGradient) {
         gl.uniform1f(p.u_gradient, grad)
         lastGradient = grad
+      }
+      const tileHalf = draw.skipQuads ? (draw.tileHalf ?? 0) : 0
+      if (tileHalf !== lastTileHalf) {
+        gl.uniform1f(p.u_tileHalf, tileHalf)
+        lastTileHalf = tileHalf
+      }
+      if (tileHalf > 0 && draw.skipQuads) {
+        const [s0, s1, s2, s3] = draw.skipQuads
+        if (s0 !== lastSkip0 || s1 !== lastSkip1 || s2 !== lastSkip2 || s3 !== lastSkip3) {
+          gl.uniform4f(p.u_skipQuads, s0, s1, s2, s3)
+          lastSkip0 = s0
+          lastSkip1 = s1
+          lastSkip2 = s2
+          lastSkip3 = s3
+        }
       }
       return draw.mesh.count
     }
@@ -819,5 +863,7 @@ function compile(gl: WebGLRenderingContext): Program | null {
     u_opacity: gl.getUniformLocation(program, 'u_opacity'),
     u_fog: gl.getUniformLocation(program, 'u_fog'),
     u_gradient: gl.getUniformLocation(program, 'u_gradient'),
+    u_tileHalf: gl.getUniformLocation(program, 'u_tileHalf'),
+    u_skipQuads: gl.getUniformLocation(program, 'u_skipQuads'),
   }
 }

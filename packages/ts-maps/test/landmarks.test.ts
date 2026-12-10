@@ -300,8 +300,30 @@ describe('trees', () => {
     expect(forest.visibility(14, 60)).toBe(0)
     expect(forest.visibility(17, 25)).toBeCloseTo(0.6)
     expect(forest.visibility(17, 60)).toBe(1)
+    // Smooth zoom fade-in between minZoom and minZoom + 0.8 instead of popping.
+    const midZoom = forest.visibility(15.4, 60)
+    expect(midZoom).toBeGreaterThan(0.2)
+    expect(midZoom).toBeLessThan(0.8)
     forest.remove()
     expect(sceneOf(map).trees).toBeUndefined()
+  })
+
+  test('landmarks fade opacity and rise smoothly over their zoom entry range', async () => {
+    const map = makeMap(15.4)
+    const { json, bin } = wedge()
+    const tower = (await landmark({ model: glb(json, bin), position: SF, minZoom: 15 }).ready()).addTo(map)
+    const size = map.getSize()
+    const camera = { width: size.x, height: size.y, bearing: 0, pitch: 45, h: map._cameraGeometry().h, pos: [0, 0] as [number, number] }
+
+    const mid = landmarkDraws(map, sceneOf(map).landmarks, camera, Infinity).draws[0]!
+    expect(mid.opacity).toBeGreaterThan(0.2)
+    expect(mid.opacity).toBeLessThan(0.8)
+
+    map.setZoom(16)
+    const full = landmarkDraws(map, sceneOf(map).landmarks, camera, Infinity).draws[0]!
+    expect(full.opacity).toBe(1)
+    expect(full.heightScale).toBeGreaterThan(mid.heightScale)
+    tower.remove()
   })
 })
 

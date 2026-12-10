@@ -278,8 +278,12 @@ export class Trees {
     const minPitch = this.options.minPitch ?? 20
     if (zoom < minZoom || pitch < minPitch)
       return 0
-    // Faded in over the first ten degrees of tilt past the threshold.
-    return Math.min(1, (pitch - minPitch) / 10 + 0.1)
+    // Faded in smoothly across both the first ten degrees of tilt and the first
+    // 0.8 zoom levels above minZoom so trees never pop in or out on zoom.
+    const pitchFade = Math.min(1, (pitch - minPitch) / 10 + 0.1)
+    const zt = Math.min(1, (zoom - minZoom) / 0.8)
+    const zoomFade = zt * zt * (3 - 2 * zt)
+    return pitchFade * zoomFade
   }
 }
 

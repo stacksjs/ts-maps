@@ -256,4 +256,34 @@ describe('LabelPlacer', () => {
     expect(Number.isInteger(at[0]![0])).toBe(true)
     expect(Number.isInteger(at[0]![1])).toBe(true)
   })
+
+  test('street line labels carry their fade state across zoom-level key swaps', () => {
+    const placer = new LabelPlacer({ fadeDuration: 100 })
+    const id = 'roads\u0000Main'
+    let now = 0
+    for (let i = 0; i < 10; i++)
+      frame(placer, [street('main@15', 300, { identity: id, repeatDistance: 200 })], now += 16)
+    expect(placer._states.get('main@15')!.opacity).toBe(1)
+
+    // New zoom level shifts the street anchor by ~24px and changes the key.
+    frame(placer, [street('main@16', 324, { identity: id, repeatDistance: 200 })], now += 16)
+    expect(placer._states.get('main@16')!.opacity).toBe(1)
+    expect(placed(placer, 'main@16')).toBe(true)
+  })
+
+  test('adaptive identityRadius preserves point label continuity during fast zoom travel', () => {
+    const placer = new LabelPlacer({ fadeDuration: 100 })
+    const id = 'places\u0000Paris'
+    const ctx = context()
+    let now = 0
+    for (let i = 0; i < 10; i++) {
+      placer.drawFrame(ctx, [{ labels: [point('paris@14', 400, 300, { identity: id })], project: identity }], { width: 800, height: 600, ratio: 1, now: now += 16, snap: false })
+    }
+    expect(placer._states.get('paris@14')!.opacity).toBe(1)
+
+    // Fast zoom shifts the point 20px in one frame alongside a key change.
+    placer.drawFrame(ctx, [{ labels: [point('paris@15', 420, 305, { identity: id })], project: identity }], { width: 800, height: 600, ratio: 1, now: now += 16, snap: false, identityRadius: 30 })
+    expect(placer._states.get('paris@15')!.opacity).toBe(1)
+    expect(placed(placer, 'paris@15')).toBe(true)
+  })
 })

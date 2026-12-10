@@ -225,11 +225,17 @@ export function landmarkDraws(map: any, landmarks: Iterable<Landmark>, camera: B
   const crs = map.options?.crs
   const worldSize = crs?.scale ? crs.scale(zoom) : 256 * 2 ** zoom
   for (const item of landmarks) {
-    if (!item.mesh?.count || zoom < (item.options.minZoom ?? 15))
+    const minZoom = item.options.minZoom ?? 15
+    if (!item.mesh?.count || zoom < minZoom)
       continue
-    const opacity = Math.max(0, Math.min(1, item.options.opacity ?? 1))
+    // Smoothly fade in opacity and rise out of the ground across the first
+    // 0.8 zoom levels past minZoom so landmarks never pop abruptly.
+    const zt = Math.min(1, (zoom - minZoom) / 0.8)
+    const zoomEase = zt * zt * (3 - 2 * zt)
+    const opacity = Math.max(0, Math.min(1, (item.options.opacity ?? 1) * zoomEase))
     if (!opacity)
       continue
+    const rise = 0.08 + 0.92 * zoomEase
     // In double precision, as for tiles: layer pixels run to eight digits.
     const at = map.project(item.position, zoom)
     const anchor: [number, number] = [at.x - origin.x, at.y - origin.y]
@@ -238,10 +244,10 @@ export function landmarkDraws(map: any, landmarks: Iterable<Landmark>, camera: B
     // w at the model's origin: its distance from the camera.
     if (matrix[15]! > fogEnd)
       continue
-    draws.push({ key: item, mesh: item.mesh, matrix, heightScale: ppm, opacity })
+    draws.push({ key: item, mesh: item.mesh, matrix, heightScale: ppm * rise, opacity })
     if (item._occluders && opacity >= 0.5) {
       const { index, minX, minY } = item._occluders
-      occlusion.push({ index, scale: ppm, origin: [anchor[0] + minX * ppm, anchor[1] + minY * ppm], pxPerMetre: ppm })
+      occlusion.push({ index, scale: ppm, origin: [anchor[0] + minX * ppm, anchor[1] + minY * ppm], pxPerMetre: ppm * rise })
     }
   }
   return { draws, occlusion }
