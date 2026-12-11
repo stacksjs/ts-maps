@@ -2,7 +2,7 @@ import type { JSX, ParentProps } from 'solid-js'
 import type { MapEventProps } from './eventProps'
 import type { Applied } from './follow'
 import { createEffect, createSignal, on, onCleanup, onMount } from 'solid-js'
-import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
+import type { HQIntegrations, RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import { Map as MapInstance } from 'ts-maps'
 import { MapContext } from './context'
 import { syncEvents, unbindEvents } from './eventProps'
@@ -40,6 +40,8 @@ export interface MapProps extends MapEventProps {
    * alone. A new function is used from the next request on.
    */
   transformRequest?: RequestTransformFunction
+  /** HQ configuration, read once when the map mounts. */
+  integrations?: HQIntegrations | false
   /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
   requestHeaders?: RequestHeaders
   /** CSS for the container div. */
@@ -102,6 +104,9 @@ export function Map(props: ParentProps<MapProps>): JSX.Element {
       bearing: options.bearing,
       pitch: options.pitch,
     })
+    if (props.integrations !== undefined)
+      options.integrations = props.integrations
+
     const instance = new MapInstance(container, options)
     // Bound before anything else can run: a style given to the constructor
     // fires `style.load` a microtask later.

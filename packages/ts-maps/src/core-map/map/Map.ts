@@ -41,6 +41,8 @@ import { heatmapGradient, heatmapPoints, heatmapWeightKey } from './heatmapStyle
 import { TerrainSource } from '../geo/TerrainSource'
 import type { WebGLTileRenderer } from '../renderer/webgl/WebGLTileRenderer'
 import { TerrainView } from './TerrainView'
+import { attachHQIntegrations } from './hqIntegrations'
+import type { HQIntegrations, HQTelemetry } from './hqIntegrations'
 
 /**
  * Visibility ceiling for a layer built from a style source.
@@ -52,6 +54,7 @@ const STYLE_LAYER_MAX_ZOOM = 24
 const UPRIGHT_PANES = new Set(['buildingPane', 'symbolPane', 'markerPane', 'popupPane', 'tooltipPane'])
 
 export interface MapOptions {
+  integrations?: HQIntegrations | false
   /**
    * Change the requests the map makes for its resources: tiles, glyphs,
    * sprites, TileJSON and the style. Return `{ url, headers?, credentials? }`
@@ -462,6 +465,7 @@ export class Map extends Evented {
     : 0
 
     this._initContainer(id)
+    this._hqTelemetry = attachHQIntegrations(this, options.integrations)
     this._initLayout()
     this._initEvents()
     // The globe draws itself, where WebGL allows (GlobeView.ts).
@@ -1150,6 +1154,11 @@ export class Map extends Evented {
     return this
   }
 
+  declare _hqTelemetry?: HQTelemetry
+
+  /** Wait for this map's queued HQ events; rendering never waits for telemetry. */
+  async flushTelemetry(): Promise<void> { await this._hqTelemetry?.flush() }
+
   remove(): this {
     this._initEvents(true)
     if (this.options.maxBounds)
@@ -1157,6 +1166,8 @@ export class Map extends Evented {
 
     if (this._containerId !== this._container._tsmap_id)
     throw new Error('Map container is being reused by another instance')
+
+    this._hqTelemetry?.destroy()
 
     delete this._container._tsmap_id
     delete this._containerId
@@ -3043,6 +3054,8 @@ export class Map extends Evented {
 
     (layer as any)._mapToAdd = this
 
+    // Subscribe before setup: beforeAdd/onAdd can emit synchronous failures.
+    this._hqTelemetry?.watchLayer(layer)
     layer.beforeAdd(this)
     this.whenReady((layer as any)._layerAdd, layer)
     return this
@@ -3056,6 +3069,8 @@ export class Map extends Evented {
     if (this._loaded)
       layer.onRemove(this)
 
+    // A layer removed before the first setView never emits layerremove.
+    this._hqTelemetry?.unwatchLayer(layer)
     delete this._layers[id]
 
     if (this._loaded) {

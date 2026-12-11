@@ -1,5 +1,5 @@
 import type { GeocoderSpec } from 'ts-maps/services'
-import type { ControlSpec, IndoorSpec, LandmarkSpec, LookAroundSpec, MapRuntime, MapTypeSpec, MarkerSpec, OfflineMapsSpec, SearchSpec, TerritorySpec, TreesSpec, TurnByTurnSpec } from './types'
+import type { ControlSpec, IndoorSpec, LandmarkSpec, LookAroundSpec, MapRuntime, MapTypeSpec, MapViewProps, MarkerSpec, OfflineMapsSpec, SearchSpec, TerritorySpec, TreesSpec, TurnByTurnSpec } from './types'
 
 export interface BuildHtmlOptions {
   runtime: MapRuntime
@@ -17,6 +17,7 @@ export interface BuildHtmlOptions {
     locale?: string
     /** Headers to add to resource requests, by URL prefix. */
     requestHeaders?: Record<string, Record<string, string>>
+    integrations?: MapViewProps['integrations']
     /** The geocoder search and the geocoder control ask, as a spec. */
     geocoder?: GeocoderSpec
     controls?: ControlSpec[]
@@ -141,6 +142,7 @@ const RUNTIME_SCRIPT = [
   '  let locale = initial.locale == null ? undefined : initial.locale;',
   '  if (locale) opts.locale = locale;',
   '  if (initial.requestHeaders) opts.requestHeaders = initial.requestHeaders;',
+  '  if (initial.integrations !== undefined) opts.integrations = initial.integrations;',
   '  let map;',
   '  try { map = new Ctor(document.getElementById("map"), opts); }',
   '  catch (e) { fail((e && e.message) || e); return; }',

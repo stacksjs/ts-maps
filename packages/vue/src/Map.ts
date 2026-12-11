@@ -1,4 +1,4 @@
-import type { RequestHeaders, RequestTransformFunction } from 'ts-maps'
+import type { HQIntegrations, RequestHeaders, RequestTransformFunction } from 'ts-maps'
 import type { PropType, Ref } from 'vue'
 import { Map as MapInstance } from 'ts-maps'
 import { defineComponent, getCurrentInstance, h, onBeforeUnmount, onMounted, provide, shallowRef, watch } from 'vue'
@@ -137,6 +137,8 @@ export const Map = defineComponent({
     transformRequest: { type: Function as PropType<RequestTransformFunction>, default: undefined },
     /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
     requestHeaders: { type: Object as PropType<RequestHeaders>, default: undefined },
+    /** HQ configuration, read once when the map mounts. */
+    integrations: { type: [Object, Boolean] as PropType<HQIntegrations | false>, default: undefined },
     containerStyle: { type: Object as PropType<Record<string, string | number>>, default: undefined },
     containerClass: { type: [String, Array, Object] as PropType<unknown>, default: undefined },
   },
@@ -177,6 +179,9 @@ export const Map = defineComponent({
         options.transformRequest = props.transformRequest
       if (props.requestHeaders !== undefined)
         options.requestHeaders = props.requestHeaders
+
+      if (props.integrations !== undefined)
+        options.integrations = props.integrations
 
       const instance = new MapInstance(containerRef.value, options)
       mapRef.value = instance

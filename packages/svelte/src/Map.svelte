@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, setContext } from 'svelte'
-  import { Map as MapInstance, type RequestHeaders, type RequestTransformFunction } from 'ts-maps'
+  import { Map as MapInstance, type HQIntegrations, type RequestHeaders, type RequestTransformFunction } from 'ts-maps'
   import { MAP_CONTEXT_KEY, type MapContextValue } from './context'
   import { syncEvents, unbindEvents } from './eventProps'
   import { type Applied, followBearing, followCamera, followPitch, followStyle } from './follow'
@@ -36,6 +36,8 @@
    * alone. A new function is used from the next request on.
    */
   export let transformRequest: RequestTransformFunction | undefined = undefined
+  /** HQ configuration, read once when the map mounts. */
+  export let integrations: HQIntegrations | false | undefined = undefined
   /** Headers to add by URL prefix, as plain data: `{ 'https://tiles.example.com/': { 'X-Key': key } }`. */
   export let requestHeaders: RequestHeaders | undefined = undefined
   /** CSS for the container div, after its default `width:100%;height:100%`. */
@@ -116,6 +118,7 @@
     if (transformRequest !== undefined) options.transformRequest = transformRequest
     if (requestHeaders !== undefined) options.requestHeaders = requestHeaders
     Object.assign(applied, { center, zoom, bearing, pitch, style })
+    if (integrations !== undefined) options.integrations = integrations
     const instance = new MapInstance(container, options)
     // Bound before anything else can run: a style given to the constructor
     // fires `style.load` a microtask later.

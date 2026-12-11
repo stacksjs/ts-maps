@@ -1,4 +1,4 @@
-import type { IndoorMapOptions, LandmarkOptions, LookAroundOptions, Map as MapInstance, MapTypeControlOptions, MapTypeOption, MapTypesOptions, RequestTransformFunction, StreetImageryProvider } from 'ts-maps'
+import type { HQIntegrations, IndoorMapOptions, LandmarkOptions, LookAroundOptions, Map as MapInstance, MapTypeControlOptions, MapTypeOption, MapTypesOptions, RequestTransformFunction, StreetImageryProvider } from 'ts-maps'
 import type { PageTheme, ResolveTileJsonOptions, RouteLatLng, RouteMarker, RouteOptions } from './route'
 import { CircleMarker, control, divIcon, IndoorMap, Landmark, LookAround, MapillaryImagery, marker as makeMarker, MapTypeControl, mapTypes, OfflineMapsControl, PanoramaxImagery, Polyline, popup as makePopup, requestInitFor, RunTrailLayer, SearchControl, styles, TerritoryLayer, tileLayer, TomTomIncidents, TrafficLayer, trafficSources, transformRequestFor, Trees, TURN_BY_TURN_EVENTS, TurnByTurn } from 'ts-maps'
 import type { AddressAutocompleteOptions } from 'ts-maps/autocomplete'
@@ -120,6 +120,8 @@ export interface MapProps {
    * `map.setTransformRequest(fn)` on the published map.
    */
   requestHeaders?: Record<string, Record<string, string>>
+  /** Serializable HQ configuration, read once at mount. Hooks require the core Map API. */
+  integrations?: Omit<HQIntegrations, 'beforeSend' | 'fetch'> | false
   styleSpec?: unknown
   /** `'auto'` follows the page: a `dark` class on `<html>`, else the system setting. */
   basemap?: 'dark' | 'light' | 'delivery' | 'auto'
@@ -160,6 +162,7 @@ export function mapOptionsFrom(props: MapProps): Record<string, unknown> {
     theme: props.theme ?? (props.basemap === 'auto' ? pageTheme() : 'light'),
     locale: props.locale,
     requestHeaders: props.requestHeaders,
+    integrations: props.integrations,
     zoomControl: props.zoomControl ?? true,
     attributionControl: props.attributionControl ?? true,
     cooperativeGestures: props.cooperativeGestures,

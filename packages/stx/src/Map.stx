@@ -51,6 +51,8 @@ export const locale = $props.locale
  * `map.setTransformRequest(fn)` on the published map.
  */
 export const requestHeaders = $props.requestHeaders
+/** Serializable HQ configuration, read once at mount. */
+export const integrations = $props.integrations
 /** A StyleSpec object, or a URL to one. */
 export const styleSpec = $props.styleSpec
 /**
@@ -95,6 +97,7 @@ export const mapPropsJson = JSON.stringify({
   theme,
   locale,
   requestHeaders,
+  integrations,
   styleSpec,
   basemap,
   tiles,
