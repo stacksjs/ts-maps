@@ -62,9 +62,9 @@
     "release:minor": "bunx --bun @stacksjs/bumpx minor --files \"package.json,packages/ts-maps/package.json,packages/react/package.json,packages/react-native/package.json,packages/vue/package.json,packages/svelte/package.json,packages/solid/package.json,packages/stx/package.json,packages/nuxt/package.json,playground/core-map/package.json\" --commit --tag --push --yes"
   },
   "devDependencies": {
-    "@stacksjs/bunpress": "^0.2.38",
-    "@stacksjs/ts-cloud": "^0.16.47",
-    "better-dx": "^0.2.43"
+    "@stacksjs/bunpress": "^0.2.43",
+    "@stacksjs/ts-cloud": "^0.16.181",
+    "better-dx": "^0.2.47"
   },
   "git-hooks": {
     "pre-commit": {
