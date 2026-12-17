@@ -1,0 +1,26 @@
+<script server>
+import type { SvgMapArc, SvgMapMarker } from 'ts-maps'
+import { renderSvgWorldMap } from 'ts-maps'
+
+const width = Number($props.width ?? 1000)
+const height = Number($props.height ?? 480)
+const markers = ($props.markers ?? []) as SvgMapMarker[]
+const arcs = ($props.arcs ?? []) as SvgMapArc[]
+const showLabels = $props.showLabels !== false
+const showGrid = $props.showGrid !== false
+const title = String($props.title ?? 'Global Map')
+
+const mapSvg = renderSvgWorldMap({
+  width,
+  height,
+  markers,
+  arcs,
+  showLabels,
+  showGrid,
+  title,
+})
+</script>
+
+<div class="ts-maps-svg-wrapper w-full overflow-hidden">
+  {!! mapSvg !!}
+</div>
