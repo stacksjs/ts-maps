@@ -4,1085 +4,1085 @@
 
 ## ✨ Features
 
-- **svg-map,stx**: add zero-tile SSR SVG world map renderer and SvgWorldMap STX component ([7d53742](https://github.com/stacksjs/ts-maps/commit/7d53742)) _(by Chris)_
-- add config-driven HQ map integrations (#6304) ([d3c19b0](https://github.com/stacksjs/ts-maps/commit/d3c19b0)) _(by Glenn Michael Torregosa)_ ([#6304](https://github.com/stacksjs/ts-maps/issues/6304))
+- **svg-map,stx**: add zero-tile SSR SVG world map renderer and SvgWorldMap STX component ([7d53742](https://github.com/stacksjs/ts-maps/commit/7d53742)) _(by [Chris](https://github.com/chrisbbreuer))_
+- add config-driven HQ map integrations (#6304) ([d3c19b0](https://github.com/stacksjs/ts-maps/commit/d3c19b0)) _(by [Glenn Michael Torregosa](https://github.com/glennmichael123))_ ([#6304](https://github.com/stacksjs/ts-maps/issues/6304))
 
 ## 🐛 Bug Fixes
 
-- **geometry**: keep NaN-safe Point construction in Bounds, Polyline, and Polygon ([ce83622](https://github.com/stacksjs/ts-maps/commit/ce83622)) _(by Chris)_
+- **geometry**: keep NaN-safe Point construction in Bounds, Polyline, and Polygon ([ce83622](https://github.com/stacksjs/ts-maps/commit/ce83622)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ⚡ Performance Improvements
 
-- **vector,extrusion,sdf**: speed up hit-testing, segment clipping, Bounds, prism patching, and SDF blits ([df0ba6d](https://github.com/stacksjs/ts-maps/commit/df0ba6d)) _(by Chris)_
-- **expressions**: optimize legacy filter conversion, type assertions, and color coercion ([64d370e](https://github.com/stacksjs/ts-maps/commit/64d370e)) _(by Chris)_
-- **glyphs,tiles,mvt**: speed up glyph PBF decoding, tile URL templating, and flat MVT decoding ([b762402](https://github.com/stacksjs/ts-maps/commit/b762402)) _(by Chris)_
-- **bench**: add runtime benchmark suite and 7 CI latency budgets ([a552452](https://github.com/stacksjs/ts-maps/commit/a552452)) _(by Chris)_
-- **style,themes**: reduce allocations in style validation, string/format ops, and Snazzy theme import ([51c19e4](https://github.com/stacksjs/ts-maps/commit/51c19e4)) _(by Chris)_
-- **offline**: accelerate tile extraction, place deduplication, glyph scanning, and URL planning ([a4b0162](https://github.com/stacksjs/ts-maps/commit/a4b0162)) _(by Chris)_
-- **earcut,mvt,canvas**: add tri/quad earcut fast path and optimize MVT GeoJSON, Canvas bounds, and text sections ([1e022bb](https://github.com/stacksjs/ts-maps/commit/1e022bb)) _(by Chris)_
-- **bench**: add pipeline benchmark suite and 11 CI perf budgets ([22fb94d](https://github.com/stacksjs/ts-maps/commit/22fb94d)) _(by Chris)_
-- **symbols,geo,expressions**: accelerate grapheme/SDF shaping, geodesic math, sweep-line validation, and math ops ([aed47d8](https://github.com/stacksjs/ts-maps/commit/aed47d8)) _(by Chris)_
-- **router,nav**: accelerate offline road graph, A* search, and GPS route snapping ([894cacc](https://github.com/stacksjs/ts-maps/commit/894cacc)) _(by Chris)_
-- **terrain,roofs,heatmap**: accelerate hillshade shading, pitched 3D roofs, and heatmap rendering ([c75f007](https://github.com/stacksjs/ts-maps/commit/c75f007)) _(by Chris)_
-- **bench**: add compute hot-path benchmark suite and 12 CI perf budgets ([aa5b09b](https://github.com/stacksjs/ts-maps/commit/aa5b09b)) _(by Chris)_
-- **geojson,symbols,expressions**: accelerate GeoJSON clipping, clustering, label placement, and expression filters ([9de768a](https://github.com/stacksjs/ts-maps/commit/9de768a)) _(by Chris)_
-- **pmtiles,geo**: accelerate PMTiles decoding, Hilbert tile IDs, and boolean polygon clipping ([9d6db58](https://github.com/stacksjs/ts-maps/commit/9d6db58)) _(by Chris)_
-- **terrain,sdf,webgl**: accelerate SDF rasterization, DEM decoding, terrain meshing, and WebGL draws ([240570b](https://github.com/stacksjs/ts-maps/commit/240570b)) _(by Chris)_
-- **bench**: add rendering hot-path benchmark suite and CI perf budgets ([2466e44](https://github.com/stacksjs/ts-maps/commit/2466e44)) _(by Chris)_
-- **search**: speed up text folding and add benchmark suites with CI budgets ([e92046b](https://github.com/stacksjs/ts-maps/commit/e92046b)) _(by Chris)_
-- **core**: optimize polylabel, collision, spatial indexes, and expressions ([0bd9243](https://github.com/stacksjs/ts-maps/commit/0bd9243)) _(by Chris)_
-- **mvt**: inline varint decoding, direct tag decode, and lazy DataView ([adabace](https://github.com/stacksjs/ts-maps/commit/adabace)) _(by Chris)_
-- **webgl**: speed up 3D building meshing, paint evaluation, and occlusion picking ([d9af268](https://github.com/stacksjs/ts-maps/commit/d9af268)) _(by Chris)_
+- **vector,extrusion,sdf**: speed up hit-testing, segment clipping, Bounds, prism patching, and SDF blits ([df0ba6d](https://github.com/stacksjs/ts-maps/commit/df0ba6d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **expressions**: optimize legacy filter conversion, type assertions, and color coercion ([64d370e](https://github.com/stacksjs/ts-maps/commit/64d370e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **glyphs,tiles,mvt**: speed up glyph PBF decoding, tile URL templating, and flat MVT decoding ([b762402](https://github.com/stacksjs/ts-maps/commit/b762402)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bench**: add runtime benchmark suite and 7 CI latency budgets ([a552452](https://github.com/stacksjs/ts-maps/commit/a552452)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style,themes**: reduce allocations in style validation, string/format ops, and Snazzy theme import ([51c19e4](https://github.com/stacksjs/ts-maps/commit/51c19e4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: accelerate tile extraction, place deduplication, glyph scanning, and URL planning ([a4b0162](https://github.com/stacksjs/ts-maps/commit/a4b0162)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **earcut,mvt,canvas**: add tri/quad earcut fast path and optimize MVT GeoJSON, Canvas bounds, and text sections ([1e022bb](https://github.com/stacksjs/ts-maps/commit/1e022bb)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bench**: add pipeline benchmark suite and 11 CI perf budgets ([22fb94d](https://github.com/stacksjs/ts-maps/commit/22fb94d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols,geo,expressions**: accelerate grapheme/SDF shaping, geodesic math, sweep-line validation, and math ops ([aed47d8](https://github.com/stacksjs/ts-maps/commit/aed47d8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **router,nav**: accelerate offline road graph, A* search, and GPS route snapping ([894cacc](https://github.com/stacksjs/ts-maps/commit/894cacc)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **terrain,roofs,heatmap**: accelerate hillshade shading, pitched 3D roofs, and heatmap rendering ([c75f007](https://github.com/stacksjs/ts-maps/commit/c75f007)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bench**: add compute hot-path benchmark suite and 12 CI perf budgets ([aa5b09b](https://github.com/stacksjs/ts-maps/commit/aa5b09b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **geojson,symbols,expressions**: accelerate GeoJSON clipping, clustering, label placement, and expression filters ([9de768a](https://github.com/stacksjs/ts-maps/commit/9de768a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **pmtiles,geo**: accelerate PMTiles decoding, Hilbert tile IDs, and boolean polygon clipping ([9d6db58](https://github.com/stacksjs/ts-maps/commit/9d6db58)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **terrain,sdf,webgl**: accelerate SDF rasterization, DEM decoding, terrain meshing, and WebGL draws ([240570b](https://github.com/stacksjs/ts-maps/commit/240570b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bench**: add rendering hot-path benchmark suite and CI perf budgets ([2466e44](https://github.com/stacksjs/ts-maps/commit/2466e44)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **search**: speed up text folding and add benchmark suites with CI budgets ([e92046b](https://github.com/stacksjs/ts-maps/commit/e92046b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **core**: optimize polylabel, collision, spatial indexes, and expressions ([0bd9243](https://github.com/stacksjs/ts-maps/commit/0bd9243)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **mvt**: inline varint decoding, direct tag decode, and lazy DataView ([adabace](https://github.com/stacksjs/ts-maps/commit/adabace)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **webgl**: speed up 3D building meshing, paint evaluation, and occlusion picking ([d9af268](https://github.com/stacksjs/ts-maps/commit/d9af268)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
-- _Glenn Michael Torregosa_
+- _[Chris](https://github.com/chrisbbreuer)_
+- _[Glenn Michael Torregosa](https://github.com/glennmichael123)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.2...v0.7.3)
 
 ## 🐛 Bug Fixes
 
-- **zoom,3d**: inject structural core CSS fallback, retain world-anchor backdrop, and pre-warm tilted destination tiles/meshes during flyTo ([4b53b60](https://github.com/stacksjs/ts-maps/commit/4b53b60)) _(by Chris)_
+- **zoom,3d**: inject structural core CSS fallback, retain world-anchor backdrop, and pre-warm tilted destination tiles/meshes during flyTo ([4b53b60](https://github.com/stacksjs/ts-maps/commit/4b53b60)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.1...v0.7.2)
 
 ## 🐛 Bug Fixes
 
-- **attribution**: leave out the prefix when a source already credits the same name ([2b79687](https://github.com/stacksjs/ts-maps/commit/2b79687)) _(by Chris)_
+- **attribution**: leave out the prefix when a source already credits the same name ([2b79687](https://github.com/stacksjs/ts-maps/commit/2b79687)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.0...v0.7.1)
 
 ## 🐛 Bug Fixes
 
-- **3d**: keep tile heightScale exact during per-tile opacity dissolve so rooftop markers stay flush ([38a4919](https://github.com/stacksjs/ts-maps/commit/38a4919)) _(by Chris)_
+- **3d**: keep tile heightScale exact during per-tile opacity dissolve so rooftop markers stay flush ([38a4919](https://github.com/stacksjs/ts-maps/commit/38a4919)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.6.0...v0.7.0)
 
 ## ✨ Features
 
-- **styles**: improve water/shoreline contrast and add 20 curated + Snazzy Maps themes with defineTheme and JSON importer ([cf81552](https://github.com/stacksjs/ts-maps/commit/cf81552)) _(by Chris)_
-- **zoom**: improve zoom-out tile retention, tilted updates, level z-order, and globe pitch taper ([94c8914](https://github.com/stacksjs/ts-maps/commit/94c8914)) _(by Chris)_
-- **3d,symbols**: smooth 3D zoom rise/fade, GPU quadrant clip, tile-zoom draw, and label continuity ([99dd3f5](https://github.com/stacksjs/ts-maps/commit/99dd3f5)) _(by Chris)_
-- **styles**: balance road casings, street zoom ramps, and 2D building footprints ([20c5a16](https://github.com/stacksjs/ts-maps/commit/20c5a16)) _(by Chris)_
+- **styles**: improve water/shoreline contrast and add 20 curated + Snazzy Maps themes with defineTheme and JSON importer ([cf81552](https://github.com/stacksjs/ts-maps/commit/cf81552)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **zoom**: improve zoom-out tile retention, tilted updates, level z-order, and globe pitch taper ([94c8914](https://github.com/stacksjs/ts-maps/commit/94c8914)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **3d,symbols**: smooth 3D zoom rise/fade, GPU quadrant clip, tile-zoom draw, and label continuity ([99dd3f5](https://github.com/stacksjs/ts-maps/commit/99dd3f5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **styles**: balance road casings, street zoom ramps, and 2D building footprints ([20c5a16](https://github.com/stacksjs/ts-maps/commit/20c5a16)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📝 Documentation
 
-- default CDN examples to latest ts-maps release ([4738e21](https://github.com/stacksjs/ts-maps/commit/4738e21)) _(by Chris)_
+- default CDN examples to latest ts-maps release ([4738e21](https://github.com/stacksjs/ts-maps/commit/4738e21)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.23...v0.6.0)
 
 ## ✨ Features
 
-- **showcase**: add zero-dependency JS/TS syntax highlighting and copy button for code snippets ([571ccb1](https://github.com/stacksjs/ts-maps/commit/571ccb1)) _(by Chris)_
-- **ux,css**: polish popup/layers/zoom-box chrome, add showcase 'R' reset, and pause hidden tabs ([86761f4](https://github.com/stacksjs/ts-maps/commit/86761f4)) _(by Chris)_
-- **controls**: toggle Layers on click/Space, dedupe Fullscreen events, add Geocoder '/' shortcut, and refocus map ([c94aace](https://github.com/stacksjs/ts-maps/commit/c94aace)) _(by Chris)_
-- **overlays,perf**: improve Marker/Popup a11y, reduced-motion autoPan, and memoize overlay DOM writes ([90492a5](https://github.com/stacksjs/ts-maps/commit/90492a5)) _(by Chris)_
-- **gestures**: 4-corner rotated boxZoom, boxzoomcancel, no-op dblclick guard, and Escape rotate cancel ([dac1eaf](https://github.com/stacksjs/ts-maps/commit/dac1eaf)) _(by Chris)_
-- **ux**: prune empty tile containers on settle and add showcase shortcut hints + theme persistence ([f947b6c](https://github.com/stacksjs/ts-maps/commit/f947b6c)) _(by Chris)_
-- **controls,css**: add Search "/" shortcut, MapType arrow nav, attribution dedupe, and smooth CSS polish ([ffaf076](https://github.com/stacksjs/ts-maps/commit/ffaf076)) _(by Chris)_
-- **ux,gestures**: instant cooperative hint dismiss, Alt+Arrow keyboard rotate/pitch, and compass 3D tilt toggle ([73be0f2](https://github.com/stacksjs/ts-maps/commit/73be0f2)) _(by Chris)_
-- **styles**: add waterways, park landuse, rail/path layers, and motorway road hierarchy ([dc8d505](https://github.com/stacksjs/ts-maps/commit/dc8d505)) _(by Chris)_
-- **styles**: differentiate snow/glaciers, alpine rock, sand, and pine forest landcover in built-in palettes ([32ee613](https://github.com/stacksjs/ts-maps/commit/32ee613)) _(by Chris)_
-- **ux**: add SearchControl outside-click collapse + capped flights and showcase keyboard shortcuts ([759df3d](https://github.com/stacksjs/ts-maps/commit/759df3d)) _(by Chris)_
-- **3d,gestures**: richer 3D building lighting + single-pass fast path, and instant drag-release inertia ([becca37](https://github.com/stacksjs/ts-maps/commit/becca37)) _(by Chris)_
-- **attribution**: default attribution branding to MapsHQ and clean up showcase basemap credits ([95bbd35](https://github.com/stacksjs/ts-maps/commit/95bbd35)) _(by Chris)_
-- **terrain**: add 3D alpine relief lighting, aerial perspective haze, Horn hillshade, and eliminate depth readPixels stalls ([9e3d74a](https://github.com/stacksjs/ts-maps/commit/9e3d74a)) _(by Chris)_
-- **motion**: cross-fade theme and style switches, and settle drag inertia ([336206c](https://github.com/stacksjs/ts-maps/commit/336206c)) _(by Chris)_
-- **camera**: add parabolic flyTo pitch relaxation, descent tile prewarming, and frame-locked globe handoff ([c388db8](https://github.com/stacksjs/ts-maps/commit/c388db8)) _(by Chris)_
-- **ux**: add GeocoderControl padded flights + outside-click close and IndoorMap keyboard nav + live zoom reveal ([b0156e2](https://github.com/stacksjs/ts-maps/commit/b0156e2)) _(by Chris)_
-- **wheel-zoom**: instant direction reversal without momentum lag in ScrollWheelZoomHandler ([3a49a2c](https://github.com/stacksjs/ts-maps/commit/3a49a2c)) _(by Chris)_
-- **camera**: add persistent setPadding/getPadding, Mapbox camera helpers, and map ARIA roles ([251cfe4](https://github.com/stacksjs/ts-maps/commit/251cfe4)) _(by Chris)_
-- **overlays**: smooth tooltip fades, Space-key popup activation, focus return, and card transitions ([654e3d2](https://github.com/stacksjs/ts-maps/commit/654e3d2)) _(by Chris)_
-- **controls**: add hold-to-zoom, smooth locate flights, outside-click/Escape dismissal, and ARIA polish ([a9dba17](https://github.com/stacksjs/ts-maps/commit/a9dba17)) _(by Chris)_
-- **gestures**: add magnetic north-snap and bearing inertia to DragRotateHandler ([ff13ee2](https://github.com/stacksjs/ts-maps/commit/ff13ee2)) _(by Chris)_
-- **symbols**: asymmetric eased label fades and reduced-motion instant swap in LabelPlacer ([3e5396a](https://github.com/stacksjs/ts-maps/commit/3e5396a)) _(by Chris)_
-- **camera**: animate fitBounds smoothly, support padding in easeTo/flyTo, and prewarm target zoom tiles ([dde9155](https://github.com/stacksjs/ts-maps/commit/dde9155)) _(by Chris)_
-- **ux**: polish keyboard zoom/pan, box zoom, live control limits, and unified compass reset ([c9a504f](https://github.com/stacksjs/ts-maps/commit/c9a504f)) _(by Chris)_
-- **gestures**: add pinch momentum, rubber-band zoom limits, double-tap-drag zoom, and gesture polish ([ab71513](https://github.com/stacksjs/ts-maps/commit/ab71513)) _(by Chris)_
-- **wheel-zoom**: add trackpad smoothing, dynamic re-anchoring, center mode, and clean cancellation ([e1ec2dd](https://github.com/stacksjs/ts-maps/commit/e1ec2dd)) _(by Chris)_
+- **showcase**: add zero-dependency JS/TS syntax highlighting and copy button for code snippets ([571ccb1](https://github.com/stacksjs/ts-maps/commit/571ccb1)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux,css**: polish popup/layers/zoom-box chrome, add showcase 'R' reset, and pause hidden tabs ([86761f4](https://github.com/stacksjs/ts-maps/commit/86761f4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **controls**: toggle Layers on click/Space, dedupe Fullscreen events, add Geocoder '/' shortcut, and refocus map ([c94aace](https://github.com/stacksjs/ts-maps/commit/c94aace)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **overlays,perf**: improve Marker/Popup a11y, reduced-motion autoPan, and memoize overlay DOM writes ([90492a5](https://github.com/stacksjs/ts-maps/commit/90492a5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **gestures**: 4-corner rotated boxZoom, boxzoomcancel, no-op dblclick guard, and Escape rotate cancel ([dac1eaf](https://github.com/stacksjs/ts-maps/commit/dac1eaf)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux**: prune empty tile containers on settle and add showcase shortcut hints + theme persistence ([f947b6c](https://github.com/stacksjs/ts-maps/commit/f947b6c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **controls,css**: add Search "/" shortcut, MapType arrow nav, attribution dedupe, and smooth CSS polish ([ffaf076](https://github.com/stacksjs/ts-maps/commit/ffaf076)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux,gestures**: instant cooperative hint dismiss, Alt+Arrow keyboard rotate/pitch, and compass 3D tilt toggle ([73be0f2](https://github.com/stacksjs/ts-maps/commit/73be0f2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **styles**: add waterways, park landuse, rail/path layers, and motorway road hierarchy ([dc8d505](https://github.com/stacksjs/ts-maps/commit/dc8d505)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **styles**: differentiate snow/glaciers, alpine rock, sand, and pine forest landcover in built-in palettes ([32ee613](https://github.com/stacksjs/ts-maps/commit/32ee613)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux**: add SearchControl outside-click collapse + capped flights and showcase keyboard shortcuts ([759df3d](https://github.com/stacksjs/ts-maps/commit/759df3d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **3d,gestures**: richer 3D building lighting + single-pass fast path, and instant drag-release inertia ([becca37](https://github.com/stacksjs/ts-maps/commit/becca37)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **attribution**: default attribution branding to MapsHQ and clean up showcase basemap credits ([95bbd35](https://github.com/stacksjs/ts-maps/commit/95bbd35)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **terrain**: add 3D alpine relief lighting, aerial perspective haze, Horn hillshade, and eliminate depth readPixels stalls ([9e3d74a](https://github.com/stacksjs/ts-maps/commit/9e3d74a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **motion**: cross-fade theme and style switches, and settle drag inertia ([336206c](https://github.com/stacksjs/ts-maps/commit/336206c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: add parabolic flyTo pitch relaxation, descent tile prewarming, and frame-locked globe handoff ([c388db8](https://github.com/stacksjs/ts-maps/commit/c388db8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux**: add GeocoderControl padded flights + outside-click close and IndoorMap keyboard nav + live zoom reveal ([b0156e2](https://github.com/stacksjs/ts-maps/commit/b0156e2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **wheel-zoom**: instant direction reversal without momentum lag in ScrollWheelZoomHandler ([3a49a2c](https://github.com/stacksjs/ts-maps/commit/3a49a2c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: add persistent setPadding/getPadding, Mapbox camera helpers, and map ARIA roles ([251cfe4](https://github.com/stacksjs/ts-maps/commit/251cfe4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **overlays**: smooth tooltip fades, Space-key popup activation, focus return, and card transitions ([654e3d2](https://github.com/stacksjs/ts-maps/commit/654e3d2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **controls**: add hold-to-zoom, smooth locate flights, outside-click/Escape dismissal, and ARIA polish ([a9dba17](https://github.com/stacksjs/ts-maps/commit/a9dba17)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **gestures**: add magnetic north-snap and bearing inertia to DragRotateHandler ([ff13ee2](https://github.com/stacksjs/ts-maps/commit/ff13ee2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: asymmetric eased label fades and reduced-motion instant swap in LabelPlacer ([3e5396a](https://github.com/stacksjs/ts-maps/commit/3e5396a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: animate fitBounds smoothly, support padding in easeTo/flyTo, and prewarm target zoom tiles ([dde9155](https://github.com/stacksjs/ts-maps/commit/dde9155)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux**: polish keyboard zoom/pan, box zoom, live control limits, and unified compass reset ([c9a504f](https://github.com/stacksjs/ts-maps/commit/c9a504f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **gestures**: add pinch momentum, rubber-band zoom limits, double-tap-drag zoom, and gesture polish ([ab71513](https://github.com/stacksjs/ts-maps/commit/ab71513)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **wheel-zoom**: add trackpad smoothing, dynamic re-anchoring, center mode, and clean cancellation ([e1ec2dd](https://github.com/stacksjs/ts-maps/commit/e1ec2dd)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **ci**: verify packages/stx/dist/index.d.ts matching emitDeclarationOnly build ([f1b98a5](https://github.com/stacksjs/ts-maps/commit/f1b98a5)) _(by Chris)_
-- **camera,tiles**: normalize upright pane transform string and preserve worker fallback ([b62e298](https://github.com/stacksjs/ts-maps/commit/b62e298)) _(by Chris)_
-- **tiles**: skip decoding aborted tiles and avoid main-thread fallback on worker pool shutdown ([6470e71](https://github.com/stacksjs/ts-maps/commit/6470e71)) _(by Chris)_
-- **perf**: prevent 31M-iteration _coveringTiles CPU/RAM explosion during flyTo prewarm and release crossfade canvases ([bf7f1bd](https://github.com/stacksjs/ts-maps/commit/bf7f1bd)) _(by Chris)_
-- **ux**: decode safe attribution entities, prevent map overflow focus scroll, and polish showcase tour ([1bc1b7d](https://github.com/stacksjs/ts-maps/commit/1bc1b7d)) _(by Chris)_
-- **tiles**: prevent opacity-0 freeze, clean up aborted tiles, and throttle flyTo tile storms ([17ac88e](https://github.com/stacksjs/ts-maps/commit/17ac88e)) _(by Chris)_
-- **services**: harden MapsHQ, Valhalla, OSRM, Google, Chain, RouteBuilder, and session token handling ([3a4c44d](https://github.com/stacksjs/ts-maps/commit/3a4c44d)) _(by Chris)_
-- **core-map**: preserve class-field invariants and harden events, MVT, WebGL, expressions, symbols, and storage ([bbc182c](https://github.com/stacksjs/ts-maps/commit/bbc182c)) _(by Chris)_
-- **security**: sanitize AttributionControl HTML, harden RN WebView bridge, and lock down tile/gazetteer servers ([e9a4aad](https://github.com/stacksjs/ts-maps/commit/e9a4aad)) _(by Chris)_
+- **ci**: verify packages/stx/dist/index.d.ts matching emitDeclarationOnly build ([f1b98a5](https://github.com/stacksjs/ts-maps/commit/f1b98a5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera,tiles**: normalize upright pane transform string and preserve worker fallback ([b62e298](https://github.com/stacksjs/ts-maps/commit/b62e298)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **tiles**: skip decoding aborted tiles and avoid main-thread fallback on worker pool shutdown ([6470e71](https://github.com/stacksjs/ts-maps/commit/6470e71)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **perf**: prevent 31M-iteration _coveringTiles CPU/RAM explosion during flyTo prewarm and release crossfade canvases ([bf7f1bd](https://github.com/stacksjs/ts-maps/commit/bf7f1bd)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **ux**: decode safe attribution entities, prevent map overflow focus scroll, and polish showcase tour ([1bc1b7d](https://github.com/stacksjs/ts-maps/commit/1bc1b7d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **tiles**: prevent opacity-0 freeze, clean up aborted tiles, and throttle flyTo tile storms ([17ac88e](https://github.com/stacksjs/ts-maps/commit/17ac88e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: harden MapsHQ, Valhalla, OSRM, Google, Chain, RouteBuilder, and session token handling ([3a4c44d](https://github.com/stacksjs/ts-maps/commit/3a4c44d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **core-map**: preserve class-field invariants and harden events, MVT, WebGL, expressions, symbols, and storage ([bbc182c](https://github.com/stacksjs/ts-maps/commit/bbc182c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **security**: sanitize AttributionControl HTML, harden RN WebView bridge, and lock down tile/gazetteer servers ([e9a4aad](https://github.com/stacksjs/ts-maps/commit/e9a4aad)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ⚡ Performance Improvements
 
-- **layers,controls**: async tile decoding, blob URL cleanup, pause removed videos, center scale, round routes ([bdafab3](https://github.com/stacksjs/ts-maps/commit/bdafab3)) _(by Chris)_
-- **render**: cap Canvas DPR, memoize SVG/dash writes, and skip offscreen Heatmap readback ([0185d33](https://github.com/stacksjs/ts-maps/commit/0185d33)) _(by Chris)_
-- **dom,render**: skip redundant transform writes, zero-opacity tile layers, and hoist translucent line paint ([c173af9](https://github.com/stacksjs/ts-maps/commit/c173af9)) _(by Chris)_
-- **camera**: memoize pane transform writes, hoist upright pane set, and smooth tilted pan tail ([43b5006](https://github.com/stacksjs/ts-maps/commit/43b5006)) _(by Chris)_
-- **render**: hoist Canvas2D fill paint state per layer and clamp CollisionIndex.hits bounds ([322e737](https://github.com/stacksjs/ts-maps/commit/322e737)) _(by Chris)_
-- **render**: cap label sprite cache at 500, reuse symbol filters, and memoize atmosphere DOM updates ([dbcac20](https://github.com/stacksjs/ts-maps/commit/dbcac20)) _(by Chris)_
-- **globe,terrain**: coalesce globe renders per frame, cap 2048px atlas + 90ms throttle, and budget terrain patch builds ([620390f](https://github.com/stacksjs/ts-maps/commit/620390f)) _(by Chris)_
-- **core**: cut tile GPU RAM 50% with keepBuffer 1, cap worker pool & tilted LOD, and stop idle showcase rAF ([70929e0](https://github.com/stacksjs/ts-maps/commit/70929e0)) _(by Chris)_
-- **overlays**: use GPU transform scaling during zoom in ImageOverlay and avoid HTML parsing in ScaleControl ([cdb59a5](https://github.com/stacksjs/ts-maps/commit/cdb59a5)) _(by Chris)_
-- **vector-overlay**: remove fractional zoom jitter, prevent zoom-out edge clipping, and track rotate/pitch in BlanketOverlay ([fc488d7](https://github.com/stacksjs/ts-maps/commit/fc488d7)) _(by Chris)_
-- **tiles**: eliminate per-frame tile thrashing, ease tile fades, and remove marker jitter during zoom ([527b9d2](https://github.com/stacksjs/ts-maps/commit/527b9d2)) _(by Chris)_
+- **layers,controls**: async tile decoding, blob URL cleanup, pause removed videos, center scale, round routes ([bdafab3](https://github.com/stacksjs/ts-maps/commit/bdafab3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **render**: cap Canvas DPR, memoize SVG/dash writes, and skip offscreen Heatmap readback ([0185d33](https://github.com/stacksjs/ts-maps/commit/0185d33)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **dom,render**: skip redundant transform writes, zero-opacity tile layers, and hoist translucent line paint ([c173af9](https://github.com/stacksjs/ts-maps/commit/c173af9)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: memoize pane transform writes, hoist upright pane set, and smooth tilted pan tail ([43b5006](https://github.com/stacksjs/ts-maps/commit/43b5006)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **render**: hoist Canvas2D fill paint state per layer and clamp CollisionIndex.hits bounds ([322e737](https://github.com/stacksjs/ts-maps/commit/322e737)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **render**: cap label sprite cache at 500, reuse symbol filters, and memoize atmosphere DOM updates ([dbcac20](https://github.com/stacksjs/ts-maps/commit/dbcac20)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **globe,terrain**: coalesce globe renders per frame, cap 2048px atlas + 90ms throttle, and budget terrain patch builds ([620390f](https://github.com/stacksjs/ts-maps/commit/620390f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **core**: cut tile GPU RAM 50% with keepBuffer 1, cap worker pool & tilted LOD, and stop idle showcase rAF ([70929e0](https://github.com/stacksjs/ts-maps/commit/70929e0)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **overlays**: use GPU transform scaling during zoom in ImageOverlay and avoid HTML parsing in ScaleControl ([cdb59a5](https://github.com/stacksjs/ts-maps/commit/cdb59a5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **vector-overlay**: remove fractional zoom jitter, prevent zoom-out edge clipping, and track rotate/pitch in BlanketOverlay ([fc488d7](https://github.com/stacksjs/ts-maps/commit/fc488d7)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **tiles**: eliminate per-frame tile thrashing, ease tile fades, and remove marker jitter during zoom ([527b9d2](https://github.com/stacksjs/ts-maps/commit/527b9d2)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📝 Documentation
 
-- **readme**: document camera APIs, gestures, shortcuts, basemap hierarchy, 3D terrain lighting, and live routes ([fb1ffde](https://github.com/stacksjs/ts-maps/commit/fb1ffde)) _(by Chris)_
+- **readme**: document camera APIs, gestures, shortcuts, basemap hierarchy, 3D terrain lighting, and live routes ([fb1ffde](https://github.com/stacksjs/ts-maps/commit/fb1ffde)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 💄 Styles
 
-- **ux**: polish popup entrance transitions, zoom box, tactile controls, and reduced-motion styles ([89ccc27](https://github.com/stacksjs/ts-maps/commit/89ccc27)) _(by Chris)_
+- **ux**: polish popup entrance transitions, zoom box, tactile controls, and reduced-motion styles ([89ccc27](https://github.com/stacksjs/ts-maps/commit/89ccc27)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ✅ Tests
 
-- **wheel-zoom**: allow the whole-zoom pixel rounding in the re-anchor test ([9d3f784](https://github.com/stacksjs/ts-maps/commit/9d3f784)) _(by Chris)_
-- **bindings**: wait for a followed zoom to land in the Solid and Svelte parity tests ([6cfccab](https://github.com/stacksjs/ts-maps/commit/6cfccab)) _(by Chris)_
+- **wheel-zoom**: allow the whole-zoom pixel rounding in the re-anchor test ([9d3f784](https://github.com/stacksjs/ts-maps/commit/9d3f784)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: wait for a followed zoom to land in the Solid and Svelte parity tests ([6cfccab](https://github.com/stacksjs/ts-maps/commit/6cfccab)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🔧 Chores
 
-- **bindings,ci**: harden framework wrappers, include stx in build/publish, and enforce class-field check in CI ([d82d44d](https://github.com/stacksjs/ts-maps/commit/d82d44d)) _(by Chris)_
+- **bindings,ci**: harden framework wrappers, include stx in build/publish, and enforce class-field check in CI ([d82d44d](https://github.com/stacksjs/ts-maps/commit/d82d44d)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.22...v0.5.23)
 
 ## ✨ Features
 
-- **zoom**: add seamless zoom retargeting, zoom-compensated easeTo, adaptive duration, and reduced-motion ([cea3746](https://github.com/stacksjs/ts-maps/commit/cea3746)) _(by Chris)_
-- **animation**: add smooth easing curves, rAF timestamps in PosAnimation, and re-entrancy guards ([d775040](https://github.com/stacksjs/ts-maps/commit/d775040)) _(by Chris)_
-- **docs**: live showcase map on the homepage, Features mega menu and feature pages ([3954fce](https://github.com/stacksjs/ts-maps/commit/3954fce)) _(by Chris)_
+- **zoom**: add seamless zoom retargeting, zoom-compensated easeTo, adaptive duration, and reduced-motion ([cea3746](https://github.com/stacksjs/ts-maps/commit/cea3746)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **animation**: add smooth easing curves, rAF timestamps in PosAnimation, and re-entrancy guards ([d775040](https://github.com/stacksjs/ts-maps/commit/d775040)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: live showcase map on the homepage, Features mega menu and feature pages ([3954fce](https://github.com/stacksjs/ts-maps/commit/3954fce)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **atmosphere**: hang sky and fog from the horizon, not a share of the view ([1366e2a](https://github.com/stacksjs/ts-maps/commit/1366e2a)) _(by Chris)_
+- **atmosphere**: hang sky and fog from the horizon, not a share of the view ([1366e2a](https://github.com/stacksjs/ts-maps/commit/1366e2a)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.21...v0.5.22)
 
 ## ✨ Features
 
-- **navigation**: send one session token per trip, so a hosted router bills a trip once ([07a2b94](https://github.com/stacksjs/ts-maps/commit/07a2b94)) _(by Chris)_
-- **services**: MapsHQ directions, matrix, isochrone and elevation providers ([c5bf0d3](https://github.com/stacksjs/ts-maps/commit/c5bf0d3)) _(by Chris)_ ([#6298](https://github.com/stacksjs/ts-maps/issues/6298))
+- **navigation**: send one session token per trip, so a hosted router bills a trip once ([07a2b94](https://github.com/stacksjs/ts-maps/commit/07a2b94)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: MapsHQ directions, matrix, isochrone and elevation providers ([c5bf0d3](https://github.com/stacksjs/ts-maps/commit/c5bf0d3)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#6298](https://github.com/stacksjs/ts-maps/issues/6298))
 
 ## 🐛 Bug Fixes
 
-- **build**: build each entry point on its own so bundlers can tree-shake them ([d8a71b1](https://github.com/stacksjs/ts-maps/commit/d8a71b1)) _(by Chris)_
+- **build**: build each entry point on its own so bundlers can tree-shake them ([d8a71b1](https://github.com/stacksjs/ts-maps/commit/d8a71b1)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.20...v0.5.21)
 
 ## ✨ Features
 
-- **mvt**: export the vector tile decoder as ts-maps/mvt ([d7b0cd6](https://github.com/stacksjs/ts-maps/commit/d7b0cd6)) _(by Chris)_
+- **mvt**: export the vector tile decoder as ts-maps/mvt ([d7b0cd6](https://github.com/stacksjs/ts-maps/commit/d7b0cd6)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- map ts-maps/mvt to its source in the tsconfig paths ([45a1ed8](https://github.com/stacksjs/ts-maps/commit/45a1ed8)) _(by Chris)_
-- repair main's typecheck and lint, and the teardown and index bugs behind them ([6798c2a](https://github.com/stacksjs/ts-maps/commit/6798c2a)) _(by Chris)_
-- **memory**: plug Blob URL, canvas, WebGL VBO, and glyph cache leaks on teardown ([7b44cae](https://github.com/stacksjs/ts-maps/commit/7b44cae)) _(by Chris)_
-- **storage**: bound default TileCache and enforce O(1) LRU eviction on put ([c942c12](https://github.com/stacksjs/ts-maps/commit/c942c12)) _(by Chris)_
+- map ts-maps/mvt to its source in the tsconfig paths ([45a1ed8](https://github.com/stacksjs/ts-maps/commit/45a1ed8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- repair main's typecheck and lint, and the teardown and index bugs behind them ([6798c2a](https://github.com/stacksjs/ts-maps/commit/6798c2a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **memory**: plug Blob URL, canvas, WebGL VBO, and glyph cache leaks on teardown ([7b44cae](https://github.com/stacksjs/ts-maps/commit/7b44cae)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **storage**: bound default TileCache and enforce O(1) LRU eviction on put ([c942c12](https://github.com/stacksjs/ts-maps/commit/c942c12)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ⚡ Performance Improvements
 
-- **gazetteer,frameworks**: ASCII fast-path gazetteer text normalization and eliminate React/Vue wrapper render churn ([7b1b534](https://github.com/stacksjs/ts-maps/commit/7b1b534)) _(by Chris)_
-- **layers,3d**: reuse HeatmapLayer canvases, byte-budget TerrainSource, abort DEM fetches, and cut tree/roof/panorama RAM ([9eb62af](https://github.com/stacksjs/ts-maps/commit/9eb62af)) _(by Chris)_
-- **expressions,geo**: O(1) match/in tables, RTree GeoJSONTileSource, and zero-alloc projection/GridLayer/Canvas/SVG/KDBush ([948d7ce](https://github.com/stacksjs/ts-maps/commit/948d7ce)) _(by Chris)_
-- **symbols**: O(V+G) line placement, binary max-heap polylabel, cached SDF fields, and parallel loadSprite ([68cd256](https://github.com/stacksjs/ts-maps/commit/68cd256)) _(by Chris)_
-- **mvt**: lazy tile R-tree, direct FlatTileFeature property lookup, Pbf ASCII fast path, and canvas-free isFontAvailable ([e95bf3d](https://github.com/stacksjs/ts-maps/commit/e95bf3d)) _(by Chris)_
-- **vue**: ref-guard styleKey and subscribe only to listened map events ([82a72e5](https://github.com/stacksjs/ts-maps/commit/82a72e5)) _(by Chris)_
-- **worker**: push ETag preconditions to R2 via onlyIf in objectResponse ([ce6947e](https://github.com/stacksjs/ts-maps/commit/ce6947e)) _(by Chris)_
-- **3d**: cache MAX_TEXTURE_SIZE, reuse depth/patch buffers, hoist GlobeView basis, and zero-alloc buildingMatrix ([28d6893](https://github.com/stacksjs/ts-maps/commit/28d6893)) _(by Chris)_
-- **symbols**: eliminate per-frame GC churn, 3x SDF buffer waste, and uncapped atlas growth ([a8cbcb8](https://github.com/stacksjs/ts-maps/commit/a8cbcb8)) _(by Chris)_
-- **vector-layer**: hoist non-feature expressions, cache gradients, batch constant lines, and pre-parse interpolate stops ([802c1bc](https://github.com/stacksjs/ts-maps/commit/802c1bc)) _(by Chris)_
-- **mvt**: use growable typed arrays and cached DataView in decodeMvtFlat ([825497c](https://github.com/stacksjs/ts-maps/commit/825497c)) _(by Chris)_
-- **core-map**: cache color parses, eliminate hot-loop allocations, and memoize React MapContext ([ad3eb93](https://github.com/stacksjs/ts-maps/commit/ad3eb93)) _(by Chris)_
-- **webgl**: reuse persistent scratch VBOs/IBO, cache active program, and pre-allocate tessellateLine ([1c44bcf](https://github.com/stacksjs/ts-maps/commit/1c44bcf)) _(by Chris)_
-- **workers**: use fast transferable extractors, support input transfer, and speed up MVT decode ([4341212](https://github.com/stacksjs/ts-maps/commit/4341212)) _(by Chris)_
-- **gazetteer**: rank rowids by population, stream GeoNames build, and add grid reverse index ([91658ac](https://github.com/stacksjs/ts-maps/commit/91658ac)) _(by Chris)_
-- **server**: skip tile I/O on 304/HEAD, coalesce reads, memoize TileJSON, and cap zlib output ([d1ec02c](https://github.com/stacksjs/ts-maps/commit/d1ec02c)) _(by Chris)_
-- **worker**: cap archive directory memory, avoid tile clone copies, and stop caching store 404s ([2b79929](https://github.com/stacksjs/ts-maps/commit/2b79929)) _(by Chris)_
-- **pmtiles**: store directories in compact typed arrays and add locateTile ([0e47130](https://github.com/stacksjs/ts-maps/commit/0e47130)) _(by Chris)_
+- **gazetteer,frameworks**: ASCII fast-path gazetteer text normalization and eliminate React/Vue wrapper render churn ([7b1b534](https://github.com/stacksjs/ts-maps/commit/7b1b534)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layers,3d**: reuse HeatmapLayer canvases, byte-budget TerrainSource, abort DEM fetches, and cut tree/roof/panorama RAM ([9eb62af](https://github.com/stacksjs/ts-maps/commit/9eb62af)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **expressions,geo**: O(1) match/in tables, RTree GeoJSONTileSource, and zero-alloc projection/GridLayer/Canvas/SVG/KDBush ([948d7ce](https://github.com/stacksjs/ts-maps/commit/948d7ce)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: O(V+G) line placement, binary max-heap polylabel, cached SDF fields, and parallel loadSprite ([68cd256](https://github.com/stacksjs/ts-maps/commit/68cd256)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **mvt**: lazy tile R-tree, direct FlatTileFeature property lookup, Pbf ASCII fast path, and canvas-free isFontAvailable ([e95bf3d](https://github.com/stacksjs/ts-maps/commit/e95bf3d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **vue**: ref-guard styleKey and subscribe only to listened map events ([82a72e5](https://github.com/stacksjs/ts-maps/commit/82a72e5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: push ETag preconditions to R2 via onlyIf in objectResponse ([ce6947e](https://github.com/stacksjs/ts-maps/commit/ce6947e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **3d**: cache MAX_TEXTURE_SIZE, reuse depth/patch buffers, hoist GlobeView basis, and zero-alloc buildingMatrix ([28d6893](https://github.com/stacksjs/ts-maps/commit/28d6893)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: eliminate per-frame GC churn, 3x SDF buffer waste, and uncapped atlas growth ([a8cbcb8](https://github.com/stacksjs/ts-maps/commit/a8cbcb8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **vector-layer**: hoist non-feature expressions, cache gradients, batch constant lines, and pre-parse interpolate stops ([802c1bc](https://github.com/stacksjs/ts-maps/commit/802c1bc)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **mvt**: use growable typed arrays and cached DataView in decodeMvtFlat ([825497c](https://github.com/stacksjs/ts-maps/commit/825497c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **core-map**: cache color parses, eliminate hot-loop allocations, and memoize React MapContext ([ad3eb93](https://github.com/stacksjs/ts-maps/commit/ad3eb93)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **webgl**: reuse persistent scratch VBOs/IBO, cache active program, and pre-allocate tessellateLine ([1c44bcf](https://github.com/stacksjs/ts-maps/commit/1c44bcf)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **workers**: use fast transferable extractors, support input transfer, and speed up MVT decode ([4341212](https://github.com/stacksjs/ts-maps/commit/4341212)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **gazetteer**: rank rowids by population, stream GeoNames build, and add grid reverse index ([91658ac](https://github.com/stacksjs/ts-maps/commit/91658ac)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **server**: skip tile I/O on 304/HEAD, coalesce reads, memoize TileJSON, and cap zlib output ([d1ec02c](https://github.com/stacksjs/ts-maps/commit/d1ec02c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: cap archive directory memory, avoid tile clone copies, and stop caching store 404s ([2b79929](https://github.com/stacksjs/ts-maps/commit/2b79929)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **pmtiles**: store directories in compact typed arrays and add locateTile ([0e47130](https://github.com/stacksjs/ts-maps/commit/0e47130)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.19...v0.5.20)
 
 ## 🐛 Bug Fixes
 
-- **styles**: give the styles.css export types ([956e28c](https://github.com/stacksjs/ts-maps/commit/956e28c)) _(by Chris)_
+- **styles**: give the styles.css export types ([956e28c](https://github.com/stacksjs/ts-maps/commit/956e28c)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.18...v0.5.19)
 
 ## ✨ Features
 
-- **mapshq**: narrow suggest and search by result type ([cc9e011](https://github.com/stacksjs/ts-maps/commit/cc9e011)) _(by Chris)_
+- **mapshq**: narrow suggest and search by result type ([cc9e011](https://github.com/stacksjs/ts-maps/commit/cc9e011)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.17...v0.5.18)
 
 ## ✨ Features
 
-- **map**: deduplicate setStyle repaints, replace CJS require with ESM, add bindTheme and StyleSpec support ([ffda2fd](https://github.com/stacksjs/ts-maps/commit/ffda2fd)) _(by Chris)_
+- **map**: deduplicate setStyle repaints, replace CJS require with ESM, add bindTheme and StyleSpec support ([ffda2fd](https://github.com/stacksjs/ts-maps/commit/ffda2fd)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **services**: harden Nominatim, Photon, GeocoderChain, and offline-sw fetch handling ([8d830ba](https://github.com/stacksjs/ts-maps/commit/8d830ba)) _(by Chris)_
-- **symbols**: disconnect Popup ResizeObserver on remove and support grapheme/RTL ordering in GlyphAtlas ([a009ca8](https://github.com/stacksjs/ts-maps/commit/a009ca8)) _(by Chris)_
-- **webgl**: release WebGL contexts on destroy, handle context loss, and detect live DPR in SymbolOverlay ([d69c759](https://github.com/stacksjs/ts-maps/commit/d69c759)) _(by Chris)_
-- **workers**: handle WorkerPool onerror fallback, add ref-counting, and bounds-check decodeMvtFlat ([56f4238](https://github.com/stacksjs/ts-maps/commit/56f4238)) _(by Chris)_
-- **gestures**: fix PinchZoomHandler listener leaks, div-by-zero, and outside-container release ([dccae3d](https://github.com/stacksjs/ts-maps/commit/dccae3d)) _(by Chris)_
-- **mapshq**: drop the batch webhookUrl option MapsHQ refuses ([1ac9067](https://github.com/stacksjs/ts-maps/commit/1ac9067)) _(by Chris)_
+- **services**: harden Nominatim, Photon, GeocoderChain, and offline-sw fetch handling ([8d830ba](https://github.com/stacksjs/ts-maps/commit/8d830ba)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: disconnect Popup ResizeObserver on remove and support grapheme/RTL ordering in GlyphAtlas ([a009ca8](https://github.com/stacksjs/ts-maps/commit/a009ca8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **webgl**: release WebGL contexts on destroy, handle context loss, and detect live DPR in SymbolOverlay ([d69c759](https://github.com/stacksjs/ts-maps/commit/d69c759)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **workers**: handle WorkerPool onerror fallback, add ref-counting, and bounds-check decodeMvtFlat ([56f4238](https://github.com/stacksjs/ts-maps/commit/56f4238)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **gestures**: fix PinchZoomHandler listener leaks, div-by-zero, and outside-container release ([dccae3d](https://github.com/stacksjs/ts-maps/commit/dccae3d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **mapshq**: drop the batch webhookUrl option MapsHQ refuses ([1ac9067](https://github.com/stacksjs/ts-maps/commit/1ac9067)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.16...v0.5.17)
 
 ## 🐛 Bug Fixes
 
-- **mvt**: decode 64-bit uint64/int64 varints above MAX_SAFE_INTEGER without aborting tile rendering ([1e4f5e7](https://github.com/stacksjs/ts-maps/commit/1e4f5e7)) _(by Chris)_
+- **mvt**: decode 64-bit uint64/int64 varints above MAX_SAFE_INTEGER without aborting tile rendering ([1e4f5e7](https://github.com/stacksjs/ts-maps/commit/1e4f5e7)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.15...v0.5.16)
 
 ## 🔧 Chores
 
-- **release**: ensure release scripts bump all workspace packages ([a3e77e6](https://github.com/stacksjs/ts-maps/commit/a3e77e6)) _(by Chris)_
+- **release**: ensure release scripts bump all workspace packages ([a3e77e6](https://github.com/stacksjs/ts-maps/commit/a3e77e6)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.14...v0.5.15)
 
 ## ✨ Features
 
-- add delivery basemap style, pin/callout icons, recenter control, and line layout cap/join rendering ([25c1c29](https://github.com/stacksjs/ts-maps/commit/25c1c29)) _(by Chris)_
+- add delivery basemap style, pin/callout icons, recenter control, and line layout cap/join rendering ([25c1c29](https://github.com/stacksjs/ts-maps/commit/25c1c29)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.13...v0.5.14)
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.12...v0.5.13)
 
 ## ✨ Features
 
-- **services**: batch geocoding client for MapsHQ ([e38d199](https://github.com/stacksjs/ts-maps/commit/e38d199)) _(by Chris)_ ([#6300](https://github.com/stacksjs/ts-maps/issues/6300))
+- **services**: batch geocoding client for MapsHQ ([e38d199](https://github.com/stacksjs/ts-maps/commit/e38d199)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#6300](https://github.com/stacksjs/ts-maps/issues/6300))
 
 ## 🐛 Bug Fixes
 
-- **build**: publish declarations a strict standalone consumer accepts ([fe0f59d](https://github.com/stacksjs/ts-maps/commit/fe0f59d)) _(by Chris)_ ([#6280](https://github.com/stacksjs/ts-maps/issues/6280))
+- **build**: publish declarations a strict standalone consumer accepts ([fe0f59d](https://github.com/stacksjs/ts-maps/commit/fe0f59d)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#6280](https://github.com/stacksjs/ts-maps/issues/6280))
 
 ## 📝 Documentation
 
-- using MapsHQ, and migrating from Mapbox Search Box ([b1ba867](https://github.com/stacksjs/ts-maps/commit/b1ba867)) _(by Chris)_ ([#6299](https://github.com/stacksjs/ts-maps/issues/6299))
+- using MapsHQ, and migrating from Mapbox Search Box ([b1ba867](https://github.com/stacksjs/ts-maps/commit/b1ba867)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#6299](https://github.com/stacksjs/ts-maps/issues/6299))
 
 ## 💄 Styles
 
-- settle the lint findings pickier 0.1.98 reports ([662036b](https://github.com/stacksjs/ts-maps/commit/662036b)) _(by Chris)_
+- settle the lint findings pickier 0.1.98 reports ([662036b](https://github.com/stacksjs/ts-maps/commit/662036b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ✅ Tests
 
-- resolve the core from the checkout under test in every binding ([1abca00](https://github.com/stacksjs/ts-maps/commit/1abca00)) _(by Chris)_ ([#6301](https://github.com/stacksjs/ts-maps/issues/6301))
+- resolve the core from the checkout under test in every binding ([1abca00](https://github.com/stacksjs/ts-maps/commit/1abca00)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#6301](https://github.com/stacksjs/ts-maps/issues/6301))
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.11...v0.5.12)
 
 ## 🚀 Features
 
-- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.12 ([e1a6997](https://github.com/stacksjs/ts-maps/commit/e1a6997)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.12 ([e1a6997](https://github.com/stacksjs/ts-maps/commit/e1a6997)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.11...HEAD)
 
 ## 🚀 Features
 
-- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **styles**: add a MapsHQ basemap preset ([1554e53](https://github.com/stacksjs/ts-maps/commit/1554e53)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: shared cache-key origin and per-host TileJSON fields ([f3640ea](https://github.com/stacksjs/ts-maps/commit/f3640ea)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **worker**: request hooks for authorization and usage accounting ([e27612d](https://github.com/stacksjs/ts-maps/commit/e27612d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react-native**: named geocoder providers across the WebView bridge ([319d85c](https://github.com/stacksjs/ts-maps/commit/319d85c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: AddressAutocomplete in every framework binding, in parity ([8689866](https://github.com/stacksjs/ts-maps/commit/8689866)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **autocomplete**: standalone AddressAutocomplete with no map required ([85a8a76](https://github.com/stacksjs/ts-maps/commit/85a8a76)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: add a transformRequest hook for tiles, glyphs, sprites and TileJSON ([4852362](https://github.com/stacksjs/ts-maps/commit/4852362)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: MapsHQAddressVerifier; pass provider confidence through the verifier ([afeffb4](https://github.com/stacksjs/ts-maps/commit/afeffb4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: add a MapsHQGeocoder provider ([74975cb](https://github.com/stacksjs/ts-maps/commit/74975cb)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **testing**: export provider, server and address verifier conformance suites ([921bf77](https://github.com/stacksjs/ts-maps/commit/921bf77)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: optional suggest/retrieve with session tokens on GeocoderProvider ([6e837de](https://github.com/stacksjs/ts-maps/commit/6e837de)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.10...v0.5.11)
 
 ## ✨ Features
 
-- **services**: add pluggable delivery address verifiers and private OSRM guards ([47d16fe](https://github.com/stacksjs/ts-maps/commit/47d16fe)) _(by Chris)_
+- **services**: add pluggable delivery address verifiers and private OSRM guards ([47d16fe](https://github.com/stacksjs/ts-maps/commit/47d16fe)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📝 Documentation
 
-- pictures of the extruded choropleth example and demo for the galleries ([3fd7d01](https://github.com/stacksjs/ts-maps/commit/3fd7d01)) _(by Chris)_
+- pictures of the extruded choropleth example and demo for the galleries ([3fd7d01](https://github.com/stacksjs/ts-maps/commit/3fd7d01)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 💚 Continuous Integration
 
-- name the Pantry publish token PANTRY_TOKEN ([cb0c451](https://github.com/stacksjs/ts-maps/commit/cb0c451)) _(by Chris)_
+- name the Pantry publish token PANTRY_TOKEN ([cb0c451](https://github.com/stacksjs/ts-maps/commit/cb0c451)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.9...v0.5.10)
 
 ## 🚀 Features
 
-- **bindings**: pass dragRotate and pitchWithRotate through every binding ([dd6642d](https://github.com/stacksjs/ts-maps/commit/dd6642d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: turn and tilt the map with a mouse ([e7bad72](https://github.com/stacksjs/ts-maps/commit/e7bad72)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bindings**: pass dragRotate and pitchWithRotate through every binding ([dd6642d](https://github.com/stacksjs/ts-maps/commit/dd6642d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: turn and tilt the map with a mouse ([e7bad72](https://github.com/stacksjs/ts-maps/commit/e7bad72)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🤖 Continuous Integration
 
-- try the per-commit publish three times ([ec234e5](https://github.com/stacksjs/ts-maps/commit/ec234e5)) _(by Chris <chrisbreuer93@gmail.com>)_
-- run the package build from its own directory ([b0d5780](https://github.com/stacksjs/ts-maps/commit/b0d5780)) _(by Chris <chrisbreuer93@gmail.com>)_
+- try the per-commit publish three times ([ec234e5](https://github.com/stacksjs/ts-maps/commit/ec234e5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- run the package build from its own directory ([b0d5780](https://github.com/stacksjs/ts-maps/commit/b0d5780)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.10 ([c87ef31](https://github.com/stacksjs/ts-maps/commit/c87ef31)) _(by Chris <chrisbreuer93@gmail.com>)_
-- bring the lockfiles up to date with package.json ([d92bd0d](https://github.com/stacksjs/ts-maps/commit/d92bd0d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.10 ([c87ef31](https://github.com/stacksjs/ts-maps/commit/c87ef31)) _(by [Chris](https://github.com/chrisbbreuer))_
+- bring the lockfiles up to date with package.json ([d92bd0d](https://github.com/stacksjs/ts-maps/commit/d92bd0d)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.8...v0.5.9)
 
 ## 🚀 Features
 
-- **bindings**: pass maxPitch and minPitch through every binding ([e81fd09](https://github.com/stacksjs/ts-maps/commit/e81fd09)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **3d**: stand your own GeoJSON up as prisms, and pick, label and hover them ([f9645f1](https://github.com/stacksjs/ts-maps/commit/f9645f1)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bindings**: pass maxPitch and minPitch through every binding ([e81fd09](https://github.com/stacksjs/ts-maps/commit/e81fd09)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **3d**: stand your own GeoJSON up as prisms, and pick, label and hover them ([f9645f1](https://github.com/stacksjs/ts-maps/commit/f9645f1)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📚 Documentation
 
-- extruding your own data, with an example and a stress page ([8e77f3b](https://github.com/stacksjs/ts-maps/commit/8e77f3b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- extruding your own data, with an example and a stress page ([8e77f3b](https://github.com/stacksjs/ts-maps/commit/8e77f3b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🤖 Continuous Integration
 
-- build the package before the per-commit publish ([ca68c89](https://github.com/stacksjs/ts-maps/commit/ca68c89)) _(by Chris <chrisbreuer93@gmail.com>)_
+- build the package before the per-commit publish ([ca68c89](https://github.com/stacksjs/ts-maps/commit/ca68c89)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.9 ([62d5503](https://github.com/stacksjs/ts-maps/commit/62d5503)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.9 ([62d5503](https://github.com/stacksjs/ts-maps/commit/62d5503)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.7...v0.5.8)
 
 ## 🚀 Features
 
-- **services**: Valhalla costing options and a shape-only directions type ([542b763](https://github.com/stacksjs/ts-maps/commit/542b763)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: Valhalla costing options and a shape-only directions type ([542b763](https://github.com/stacksjs/ts-maps/commit/542b763)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📚 Documentation
 
-- format live route usage guidance ([f97f196](https://github.com/stacksjs/ts-maps/commit/f97f196)) _(by Chris <chrisbreuer93@gmail.com>)_
+- format live route usage guidance ([f97f196](https://github.com/stacksjs/ts-maps/commit/f97f196)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.8 ([b5eb989](https://github.com/stacksjs/ts-maps/commit/b5eb989)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.8 ([b5eb989](https://github.com/stacksjs/ts-maps/commit/b5eb989)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.6...v0.5.7)
 
 ## 🚀 Features
 
-- add live route layers with explicit gaps and position privacy ([13a3aef](https://github.com/stacksjs/ts-maps/commit/13a3aef)) _(by Chris <chrisbreuer93@gmail.com>)_
+- add live route layers with explicit gaps and position privacy ([13a3aef](https://github.com/stacksjs/ts-maps/commit/13a3aef)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.7 ([f622c17](https://github.com/stacksjs/ts-maps/commit/f622c17)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.7 ([f622c17](https://github.com/stacksjs/ts-maps/commit/f622c17)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.5...v0.5.6)
 
 ## 🐛 Bug Fixes
 
-- **stx**: forward map projection to the globe renderer ([f70c5b2](https://github.com/stacksjs/ts-maps/commit/f70c5b2)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: forward map projection to the globe renderer ([f70c5b2](https://github.com/stacksjs/ts-maps/commit/f70c5b2)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.6 ([3fb4f0f](https://github.com/stacksjs/ts-maps/commit/3fb4f0f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.6 ([3fb4f0f](https://github.com/stacksjs/ts-maps/commit/3fb4f0f)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.4...v0.5.5)
 
 ## 🐛 Bug Fixes
 
-- generate navigation links in native JavaScript runtimes ([947a1e3](https://github.com/stacksjs/ts-maps/commit/947a1e3)) _(by Chris <chrisbreuer93@gmail.com>)_
+- generate navigation links in native JavaScript runtimes ([947a1e3](https://github.com/stacksjs/ts-maps/commit/947a1e3)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.5 ([42f3cb5](https://github.com/stacksjs/ts-maps/commit/42f3cb5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.5 ([42f3cb5](https://github.com/stacksjs/ts-maps/commit/42f3cb5)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.3...v0.5.4)
 
 ## 🐛 Bug Fixes
 
-- inherit attribution link colors from map controls ([1620ebe](https://github.com/stacksjs/ts-maps/commit/1620ebe)) _(by Chris <chrisbreuer93@gmail.com>)_
+- inherit attribution link colors from map controls ([1620ebe](https://github.com/stacksjs/ts-maps/commit/1620ebe)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.4 ([365dc38](https://github.com/stacksjs/ts-maps/commit/365dc38)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.4 ([365dc38](https://github.com/stacksjs/ts-maps/commit/365dc38)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.2...v0.5.3)
 
 ## 🚀 Features
 
-- support outlined labels in static map exports ([fe470e5](https://github.com/stacksjs/ts-maps/commit/fe470e5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- support outlined labels in static map exports ([fe470e5](https://github.com/stacksjs/ts-maps/commit/fe470e5)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.3 ([59af909](https://github.com/stacksjs/ts-maps/commit/59af909)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.3 ([59af909](https://github.com/stacksjs/ts-maps/commit/59af909)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
-- _Chris Breuer <chris@stacksjs.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
+- _[Chris Breuer](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.1...v0.5.2)
 
 ## 🧹 Chores
 
-- release v0.5.2 ([4f8ca88](https://github.com/stacksjs/ts-maps/commit/4f8ca88)) _(by Chris Breuer <chris@stacksjs.com>)_
-- keep generated local artifacts out of source releases ([47e0247](https://github.com/stacksjs/ts-maps/commit/47e0247)) _(by Chris Breuer <chris@stacksjs.com>)_
+- release v0.5.2 ([4f8ca88](https://github.com/stacksjs/ts-maps/commit/4f8ca88)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
+- keep generated local artifacts out of source releases ([47e0247](https://github.com/stacksjs/ts-maps/commit/47e0247)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris Breuer <chris@stacksjs.com>_
+- _[Chris Breuer](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.5.0...v0.5.1)
 
 ## 🐛 Bug Fixes
 
-- refresh expired TileJSON archives and resolve relative tiles ([08aa79b](https://github.com/stacksjs/ts-maps/commit/08aa79b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- refresh expired TileJSON archives and resolve relative tiles ([08aa79b](https://github.com/stacksjs/ts-maps/commit/08aa79b)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## 🤖 Continuous Integration
 
-- **release**: the GitHub release comes from pantry's action ([083817c](https://github.com/stacksjs/ts-maps/commit/083817c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **release**: the GitHub release comes from pantry's action ([083817c](https://github.com/stacksjs/ts-maps/commit/083817c)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.1 ([42b6c0d](https://github.com/stacksjs/ts-maps/commit/42b6c0d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- release v0.5.1 ([42b6c0d](https://github.com/stacksjs/ts-maps/commit/42b6c0d)) _(by [Chris Breuer](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
-- _Chris Breuer <chris@stacksjs.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
+- _[Chris Breuer](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.4.0...v0.5.0)
 
 ## 🚀 Features
 
-- **terrain**: the ground stands up in 3D ([1f53e68](https://github.com/stacksjs/ts-maps/commit/1f53e68)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **svelte, solid**: the same map, props and events as React and Vue ([2c99946](https://github.com/stacksjs/ts-maps/commit/2c99946)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **expressions**: type assertions, and an error for an unknown operator ([ea1586f](https://github.com/stacksjs/ts-maps/commit/ea1586f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **terrain**: the ground stands up in 3D ([1f53e68](https://github.com/stacksjs/ts-maps/commit/1f53e68)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **svelte, solid**: the same map, props and events as React and Vue ([2c99946](https://github.com/stacksjs/ts-maps/commit/2c99946)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **expressions**: type assertions, and an error for an unknown operator ([ea1586f](https://github.com/stacksjs/ts-maps/commit/ea1586f)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- `version` reads the package's own version ([143ae69](https://github.com/stacksjs/ts-maps/commit/143ae69)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **build**: declarations the package builds can read ([eece79d](https://github.com/stacksjs/ts-maps/commit/eece79d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **editor**: examples that import a subpath run in the editor too ([cf09cfd](https://github.com/stacksjs/ts-maps/commit/cf09cfd)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react, vue**: follow the style prop, and stop re-binding events every render ([dfa568f](https://github.com/stacksjs/ts-maps/commit/dfa568f)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **style**: TileJSON in addSource, and raster layers that follow their style ([f4ec693](https://github.com/stacksjs/ts-maps/commit/f4ec693)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: bounds, queries and feature state as Mapbox code expects them ([9a591f7](https://github.com/stacksjs/ts-maps/commit/9a591f7)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **geocoder**: search Photon as you type, and Nominatim only on Enter ([1104bee](https://github.com/stacksjs/ts-maps/commit/1104bee)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **examples**: the terrain example does what it says ([3786e81](https://github.com/stacksjs/ts-maps/commit/3786e81)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **hillshade**: paint changes reach the hillshade being drawn ([aee7b9a](https://github.com/stacksjs/ts-maps/commit/aee7b9a)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: load and style.load reach React, Vue and React Native ([1039ef2](https://github.com/stacksjs/ts-maps/commit/1039ef2)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **style**: keep what a page adds while its style loads, and say when it's in ([8520b15](https://github.com/stacksjs/ts-maps/commit/8520b15)) _(by Chris <chrisbreuer93@gmail.com>)_
+- `version` reads the package's own version ([143ae69](https://github.com/stacksjs/ts-maps/commit/143ae69)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **build**: declarations the package builds can read ([eece79d](https://github.com/stacksjs/ts-maps/commit/eece79d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **editor**: examples that import a subpath run in the editor too ([cf09cfd](https://github.com/stacksjs/ts-maps/commit/cf09cfd)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react, vue**: follow the style prop, and stop re-binding events every render ([dfa568f](https://github.com/stacksjs/ts-maps/commit/dfa568f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style**: TileJSON in addSource, and raster layers that follow their style ([f4ec693](https://github.com/stacksjs/ts-maps/commit/f4ec693)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: bounds, queries and feature state as Mapbox code expects them ([9a591f7](https://github.com/stacksjs/ts-maps/commit/9a591f7)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **geocoder**: search Photon as you type, and Nominatim only on Enter ([1104bee](https://github.com/stacksjs/ts-maps/commit/1104bee)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **examples**: the terrain example does what it says ([3786e81](https://github.com/stacksjs/ts-maps/commit/3786e81)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **hillshade**: paint changes reach the hillshade being drawn ([aee7b9a](https://github.com/stacksjs/ts-maps/commit/aee7b9a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: load and style.load reach React, Vue and React Native ([1039ef2](https://github.com/stacksjs/ts-maps/commit/1039ef2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style**: keep what a page adds while its style loads, and say when it's in ([8520b15](https://github.com/stacksjs/ts-maps/commit/8520b15)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ♻️ Code Refactoring
 
-- **map**: the map is Map ([d260015](https://github.com/stacksjs/ts-maps/commit/d260015)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **map**: the map is Map ([d260015](https://github.com/stacksjs/ts-maps/commit/d260015)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📚 Documentation
 
-- **terrain**: the Matterhorn in 3D, as setTerrain now draws it ([76eefa3](https://github.com/stacksjs/ts-maps/commit/76eefa3)) _(by Chris <chrisbreuer93@gmail.com>)_
-- bounds, queries, feature state, TileJSON sources, raster layers and type assertions as they now work ([ffd5d8b](https://github.com/stacksjs/ts-maps/commit/ffd5d8b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **readme**: the README and the npm page, accurate and runnable ([01e6572](https://github.com/stacksjs/ts-maps/commit/01e6572)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **api**: the reference and migration guides, checked line by line ([1b009cb](https://github.com/stacksjs/ts-maps/commit/1b009cb)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **concepts**: every concept checked against the code, and four new pages ([e033fa3](https://github.com/stacksjs/ts-maps/commit/e033fa3)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **guide**: every framework binding, as it is ([fadab5b](https://github.com/stacksjs/ts-maps/commit/fadab5b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- one way in — introduction, installation, getting started ([380952e](https://github.com/stacksjs/ts-maps/commit/380952e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **terrain**: the Matterhorn in 3D, as setTerrain now draws it ([76eefa3](https://github.com/stacksjs/ts-maps/commit/76eefa3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- bounds, queries, feature state, TileJSON sources, raster layers and type assertions as they now work ([ffd5d8b](https://github.com/stacksjs/ts-maps/commit/ffd5d8b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **readme**: the README and the npm page, accurate and runnable ([01e6572](https://github.com/stacksjs/ts-maps/commit/01e6572)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **api**: the reference and migration guides, checked line by line ([1b009cb](https://github.com/stacksjs/ts-maps/commit/1b009cb)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **concepts**: every concept checked against the code, and four new pages ([e033fa3](https://github.com/stacksjs/ts-maps/commit/e033fa3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **guide**: every framework binding, as it is ([fadab5b](https://github.com/stacksjs/ts-maps/commit/fadab5b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- one way in — introduction, installation, getting started ([380952e](https://github.com/stacksjs/ts-maps/commit/380952e)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.5.0 ([031fa5b](https://github.com/stacksjs/ts-maps/commit/031fa5b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **release**: publish through pantry, not a script of our own ([f5a8de8](https://github.com/stacksjs/ts-maps/commit/f5a8de8)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **release**: publish the framework bindings too ([65bf670](https://github.com/stacksjs/ts-maps/commit/65bf670)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.5.0 ([031fa5b](https://github.com/stacksjs/ts-maps/commit/031fa5b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **release**: publish through pantry, not a script of our own ([f5a8de8](https://github.com/stacksjs/ts-maps/commit/f5a8de8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **release**: publish the framework bindings too ([65bf670](https://github.com/stacksjs/ts-maps/commit/65bf670)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.23...v0.4.0)
 
 ## 🚀 Features
 
-- **examples**: edit and run any example ([8f97003](https://github.com/stacksjs/ts-maps/commit/8f97003)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: the examples page is a gallery of them ([0191181](https://github.com/stacksjs/ts-maps/commit/0191181)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **examples**: every example on a real basemap, and five new ones ([5565b36](https://github.com/stacksjs/ts-maps/commit/5565b36)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: label polygons where they have the most room ([9878ee3](https://github.com/stacksjs/ts-maps/commit/9878ee3)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **globe**: draw the globe as a sphere ([e2d04dc](https://github.com/stacksjs/ts-maps/commit/e2d04dc)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **style**: read sources named by a TileJSON url ([b7d955c](https://github.com/stacksjs/ts-maps/commit/b7d955c)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: every playground demo opens inside the docs ([8a003d3](https://github.com/stacksjs/ts-maps/commit/8a003d3)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **playground**: demos that look like Mapbox's, and a sidebar that lists them ([0495b5d](https://github.com/stacksjs/ts-maps/commit/0495b5d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: send /page.md links on to their page ([5376156](https://github.com/stacksjs/ts-maps/commit/5376156)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: every example runs on its page, and the links between pages work ([2f11e37](https://github.com/stacksjs/ts-maps/commit/2f11e37)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: ship the docs and playground to ts-maps.stacksjs.com on the Stacks box ([1eb1b8d](https://github.com/stacksjs/ts-maps/commit/1eb1b8d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **lookaround**: street-level pictures to turn in and walk through ([ba781ea](https://github.com/stacksjs/ts-maps/commit/ba781ea)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **i18n**: the built-in UI and turn-by-turn in the reader's language ([6d89eb9](https://github.com/stacksjs/ts-maps/commit/6d89eb9)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react-native**: keep offline maps in the app's own files ([eb250ba](https://github.com/stacksjs/ts-maps/commit/eb250ba)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **3d**: landmarks, trees and pitched roofs, after Apple Maps ([41a56f4](https://github.com/stacksjs/ts-maps/commit/41a56f4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **indoor**: IMDF venues, a level picker, and the gates and shops in search ([114b948](https://github.com/stacksjs/ts-maps/commit/114b948)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **a11y**: search, Offline Maps and turn-by-turn for screen readers and keyboards ([2210798](https://github.com/stacksjs/ts-maps/commit/2210798)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **directions**: transit, planned by OpenTripPlanner or Google, and a Transit map ([1e2b3ea](https://github.com/stacksjs/ts-maps/commit/1e2b3ea)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **search**: Favorites and Guides, saved from the place card ([0129822](https://github.com/stacksjs/ts-maps/commit/0129822)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **maps**: Explore, Driving and Satellite with a map type picker, and live traffic ([d55d227](https://github.com/stacksjs/ts-maps/commit/d55d227)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **search**: hours, phone, website and Share on the place card ([f4d47d6](https://github.com/stacksjs/ts-maps/commit/f4d47d6)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **search**: gather overlapping result pins into numbered bubbles ([7fe45fc](https://github.com/stacksjs/ts-maps/commit/7fe45fc)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: routes that cost their turns, respect access, and say less on foot ([a109ff0](https://github.com/stacksjs/ts-maps/commit/a109ff0)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: search and route over Protomaps, Shortbread and Mapbox Streets tiles ([8075b29](https://github.com/stacksjs/ts-maps/commit/8075b29)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: ts-maps/offline-sw, and downloads that carry on with the tab closed ([098cca7](https://github.com/stacksjs/ts-maps/commit/098cca7)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: automatic updates, interrupted downloads that resume, persistent storage and quota ([b9a1f8d](https://github.com/stacksjs/ts-maps/commit/b9a1f8d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: download terrain with the map, and draw it from an ancestor past the DEM ([11cd523](https://github.com/stacksjs/ts-maps/commit/11cd523)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: OfflineMaps, Search and TurnByTurn follow every prop after mount ([fe5bb29](https://github.com/stacksjs/ts-maps/commit/fe5bb29)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: back off on 429s, chain geocoders, and say how to run search in production ([a694233](https://github.com/stacksjs/ts-maps/commit/a694233)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **styles**: resolveTileJSON, fonts and offlineCache, from what Wildloop works around ([a321951](https://github.com/stacksjs/ts-maps/commit/a321951)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **examples**: edit and run any example ([8f97003](https://github.com/stacksjs/ts-maps/commit/8f97003)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: the examples page is a gallery of them ([0191181](https://github.com/stacksjs/ts-maps/commit/0191181)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **examples**: every example on a real basemap, and five new ones ([5565b36](https://github.com/stacksjs/ts-maps/commit/5565b36)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: label polygons where they have the most room ([9878ee3](https://github.com/stacksjs/ts-maps/commit/9878ee3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **globe**: draw the globe as a sphere ([e2d04dc](https://github.com/stacksjs/ts-maps/commit/e2d04dc)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style**: read sources named by a TileJSON url ([b7d955c](https://github.com/stacksjs/ts-maps/commit/b7d955c)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: every playground demo opens inside the docs ([8a003d3](https://github.com/stacksjs/ts-maps/commit/8a003d3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **playground**: demos that look like Mapbox's, and a sidebar that lists them ([0495b5d](https://github.com/stacksjs/ts-maps/commit/0495b5d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: send /page.md links on to their page ([5376156](https://github.com/stacksjs/ts-maps/commit/5376156)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: every example runs on its page, and the links between pages work ([2f11e37](https://github.com/stacksjs/ts-maps/commit/2f11e37)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: ship the docs and playground to ts-maps.stacksjs.com on the Stacks box ([1eb1b8d](https://github.com/stacksjs/ts-maps/commit/1eb1b8d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **lookaround**: street-level pictures to turn in and walk through ([ba781ea](https://github.com/stacksjs/ts-maps/commit/ba781ea)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **i18n**: the built-in UI and turn-by-turn in the reader's language ([6d89eb9](https://github.com/stacksjs/ts-maps/commit/6d89eb9)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react-native**: keep offline maps in the app's own files ([eb250ba](https://github.com/stacksjs/ts-maps/commit/eb250ba)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **3d**: landmarks, trees and pitched roofs, after Apple Maps ([41a56f4](https://github.com/stacksjs/ts-maps/commit/41a56f4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **indoor**: IMDF venues, a level picker, and the gates and shops in search ([114b948](https://github.com/stacksjs/ts-maps/commit/114b948)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **a11y**: search, Offline Maps and turn-by-turn for screen readers and keyboards ([2210798](https://github.com/stacksjs/ts-maps/commit/2210798)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **directions**: transit, planned by OpenTripPlanner or Google, and a Transit map ([1e2b3ea](https://github.com/stacksjs/ts-maps/commit/1e2b3ea)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **search**: Favorites and Guides, saved from the place card ([0129822](https://github.com/stacksjs/ts-maps/commit/0129822)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **maps**: Explore, Driving and Satellite with a map type picker, and live traffic ([d55d227](https://github.com/stacksjs/ts-maps/commit/d55d227)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **search**: hours, phone, website and Share on the place card ([f4d47d6](https://github.com/stacksjs/ts-maps/commit/f4d47d6)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **search**: gather overlapping result pins into numbered bubbles ([7fe45fc](https://github.com/stacksjs/ts-maps/commit/7fe45fc)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: routes that cost their turns, respect access, and say less on foot ([a109ff0](https://github.com/stacksjs/ts-maps/commit/a109ff0)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: search and route over Protomaps, Shortbread and Mapbox Streets tiles ([8075b29](https://github.com/stacksjs/ts-maps/commit/8075b29)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: ts-maps/offline-sw, and downloads that carry on with the tab closed ([098cca7](https://github.com/stacksjs/ts-maps/commit/098cca7)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: automatic updates, interrupted downloads that resume, persistent storage and quota ([b9a1f8d](https://github.com/stacksjs/ts-maps/commit/b9a1f8d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: download terrain with the map, and draw it from an ancestor past the DEM ([11cd523](https://github.com/stacksjs/ts-maps/commit/11cd523)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: OfflineMaps, Search and TurnByTurn follow every prop after mount ([fe5bb29](https://github.com/stacksjs/ts-maps/commit/fe5bb29)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: back off on 429s, chain geocoders, and say how to run search in production ([a694233](https://github.com/stacksjs/ts-maps/commit/a694233)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **styles**: resolveTileJSON, fonts and offlineCache, from what Wildloop works around ([a321951](https://github.com/stacksjs/ts-maps/commit/a321951)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **indoor**: colour the rooms, and clear the building under the plan ([16ec62d](https://github.com/stacksjs/ts-maps/commit/16ec62d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **hillshade**: shade the slopes, not the whole ground ([a0572c1](https://github.com/stacksjs/ts-maps/commit/a0572c1)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **style**: draw GeoJSON sources added after the style ([7285054](https://github.com/stacksjs/ts-maps/commit/7285054)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **heatmap**: scale to the data, rather than one red blob ([6f99ce8](https://github.com/stacksjs/ts-maps/commit/6f99ce8)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **i18n**: read POSIX locales, and fall back to English for any Intl can't ([cace810](https://github.com/stacksjs/ts-maps/commit/cace810)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react-native**: type the offline store reply so the package typechecks on its own ([44a41fe](https://github.com/stacksjs/ts-maps/commit/44a41fe)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **lint**: do not ask for dist files before anything is built ([5e59d06](https://github.com/stacksjs/ts-maps/commit/5e59d06)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline-sw**: files kept as they load come from the network first ([921ff80](https://github.com/stacksjs/ts-maps/commit/921ff80)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: download the glyph ranges an area's names are written in ([e566eb3](https://github.com/stacksjs/ts-maps/commit/e566eb3)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **docs**: the site builds again, with the playground at /playground/ ([1caef2c](https://github.com/stacksjs/ts-maps/commit/1caef2c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **indoor**: colour the rooms, and clear the building under the plan ([16ec62d](https://github.com/stacksjs/ts-maps/commit/16ec62d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **hillshade**: shade the slopes, not the whole ground ([a0572c1](https://github.com/stacksjs/ts-maps/commit/a0572c1)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style**: draw GeoJSON sources added after the style ([7285054](https://github.com/stacksjs/ts-maps/commit/7285054)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **heatmap**: scale to the data, rather than one red blob ([6f99ce8](https://github.com/stacksjs/ts-maps/commit/6f99ce8)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **i18n**: read POSIX locales, and fall back to English for any Intl can't ([cace810](https://github.com/stacksjs/ts-maps/commit/cace810)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react-native**: type the offline store reply so the package typechecks on its own ([44a41fe](https://github.com/stacksjs/ts-maps/commit/44a41fe)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **lint**: do not ask for dist files before anything is built ([5e59d06](https://github.com/stacksjs/ts-maps/commit/5e59d06)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline-sw**: files kept as they load come from the network first ([921ff80](https://github.com/stacksjs/ts-maps/commit/921ff80)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: download the glyph ranges an area's names are written in ([e566eb3](https://github.com/stacksjs/ts-maps/commit/e566eb3)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **docs**: the site builds again, with the playground at /playground/ ([1caef2c](https://github.com/stacksjs/ts-maps/commit/1caef2c)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.4.0 ([197a4be](https://github.com/stacksjs/ts-maps/commit/197a4be)) _(by Chris <chrisbreuer93@gmail.com>)_
-- add release:minor beside release:patch ([61d9851](https://github.com/stacksjs/ts-maps/commit/61d9851)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **deps**: bunpress 0.2.18, which escapes titles once ([a797ebe](https://github.com/stacksjs/ts-maps/commit/a797ebe)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **deps**: very-happy-dom 0.4, where toggle(name, false) removes ([e3fd92f](https://github.com/stacksjs/ts-maps/commit/e3fd92f)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **lint**: clean lint, and keep it clean in CI ([85a9b3e](https://github.com/stacksjs/ts-maps/commit/85a9b3e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.4.0 ([197a4be](https://github.com/stacksjs/ts-maps/commit/197a4be)) _(by [Chris](https://github.com/chrisbbreuer))_
+- add release:minor beside release:patch ([61d9851](https://github.com/stacksjs/ts-maps/commit/61d9851)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **deps**: bunpress 0.2.18, which escapes titles once ([a797ebe](https://github.com/stacksjs/ts-maps/commit/a797ebe)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **deps**: very-happy-dom 0.4, where toggle(name, false) removes ([e3fd92f](https://github.com/stacksjs/ts-maps/commit/e3fd92f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **lint**: clean lint, and keep it clean in CI ([85a9b3e](https://github.com/stacksjs/ts-maps/commit/85a9b3e)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.22...v0.3.23)
 
 ## 🚀 Features
 
-- **stx**: a route map in a few lines - tiles that fall back, a route that redraws ([c97614c](https://github.com/stacksjs/ts-maps/commit/c97614c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: a route map in a few lines - tiles that fall back, a route that redraws ([c97614c](https://github.com/stacksjs/ts-maps/commit/c97614c)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧪 Tests
 
-- **worker**: type the tile tier's mocked origin ([48fd96f](https://github.com/stacksjs/ts-maps/commit/48fd96f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: type the tile tier's mocked origin ([48fd96f](https://github.com/stacksjs/ts-maps/commit/48fd96f)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.23 ([db922c4](https://github.com/stacksjs/ts-maps/commit/db922c4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.23 ([db922c4](https://github.com/stacksjs/ts-maps/commit/db922c4)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.21...v0.3.22)
 
 ## 🚀 Features
 
-- **worker**: a second cache tier every data center shares ([062542a](https://github.com/stacksjs/ts-maps/commit/062542a)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: a second cache tier every data center shares ([062542a](https://github.com/stacksjs/ts-maps/commit/062542a)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.22 ([1d6f52f](https://github.com/stacksjs/ts-maps/commit/1d6f52f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.22 ([1d6f52f](https://github.com/stacksjs/ts-maps/commit/1d6f52f)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.20...v0.3.21)
 
 ## 🐛 Bug Fixes
 
-- **worker**: the rewritten tiles.json has its own ETag ([4c47f5f](https://github.com/stacksjs/ts-maps/commit/4c47f5f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: the rewritten tiles.json has its own ETag ([4c47f5f](https://github.com/stacksjs/ts-maps/commit/4c47f5f)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.21 ([d0dc2f1](https://github.com/stacksjs/ts-maps/commit/d0dc2f1)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.21 ([d0dc2f1](https://github.com/stacksjs/ts-maps/commit/d0dc2f1)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.19...v0.3.20)
 
 ## 🐛 Bug Fixes
 
-- **worker**: a cached tile keeps its Content-Encoding ([063e061](https://github.com/stacksjs/ts-maps/commit/063e061)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: a cached tile keeps its Content-Encoding ([063e061](https://github.com/stacksjs/ts-maps/commit/063e061)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.20 ([e0411e0](https://github.com/stacksjs/ts-maps/commit/e0411e0)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.20 ([e0411e0](https://github.com/stacksjs/ts-maps/commit/e0411e0)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.18...v0.3.19)
 
 ## 🚀 Features
 
-- **worker**: edge-cached vector tiles from R2 on Cloudflare Workers ([684441b](https://github.com/stacksjs/ts-maps/commit/684441b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **worker**: edge-cached vector tiles from R2 on Cloudflare Workers ([684441b](https://github.com/stacksjs/ts-maps/commit/684441b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.19 ([5f20023](https://github.com/stacksjs/ts-maps/commit/5f20023)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.19 ([5f20023](https://github.com/stacksjs/ts-maps/commit/5f20023)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.17...v0.3.18)
 
 ## 🚀 Features
 
-- **pmtiles**: read pmtiles:// archives directly in the map, static renderer and offline caches ([4fd33dd](https://github.com/stacksjs/ts-maps/commit/4fd33dd)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **pmtiles**: read pmtiles:// archives directly in the map, static renderer and offline caches ([4fd33dd](https://github.com/stacksjs/ts-maps/commit/4fd33dd)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **pmtiles**: share one header reload, version the leaf cache, never download a whole archive ([9655a08](https://github.com/stacksjs/ts-maps/commit/9655a08)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **pmtiles**: share one header reload, version the leaf cache, never download a whole archive ([9655a08](https://github.com/stacksjs/ts-maps/commit/9655a08)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.18 ([546daf0](https://github.com/stacksjs/ts-maps/commit/546daf0)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.18 ([546daf0](https://github.com/stacksjs/ts-maps/commit/546daf0)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.16...v0.3.17)
 
 ## 🚀 Features
 
-- **scripts**: build OpenMapTiles-schema archives with planetiler ([efd5541](https://github.com/stacksjs/ts-maps/commit/efd5541)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **server**: self-hosted vector tile server over a PMTiles archive ([59e7c54](https://github.com/stacksjs/ts-maps/commit/59e7c54)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **pmtiles**: zero-dependency PMTiles v3 reader and writer ([9f0bb5d](https://github.com/stacksjs/ts-maps/commit/9f0bb5d)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **static**: reserved areas, and label widths that count capitals ([c151f01](https://github.com/stacksjs/ts-maps/commit/c151f01)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **static**: export the static renderer from the main entry ([acba761](https://github.com/stacksjs/ts-maps/commit/acba761)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **scripts**: build OpenMapTiles-schema archives with planetiler ([efd5541](https://github.com/stacksjs/ts-maps/commit/efd5541)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **server**: self-hosted vector tile server over a PMTiles archive ([59e7c54](https://github.com/stacksjs/ts-maps/commit/59e7c54)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **pmtiles**: zero-dependency PMTiles v3 reader and writer ([9f0bb5d](https://github.com/stacksjs/ts-maps/commit/9f0bb5d)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **static**: reserved areas, and label widths that count capitals ([c151f01](https://github.com/stacksjs/ts-maps/commit/c151f01)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **static**: export the static renderer from the main entry ([acba761](https://github.com/stacksjs/ts-maps/commit/acba761)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📚 Documentation
 
-- self-hosting vector tiles with ts-maps/server ([8d40b8b](https://github.com/stacksjs/ts-maps/commit/8d40b8b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- self-hosting vector tiles with ts-maps/server ([8d40b8b](https://github.com/stacksjs/ts-maps/commit/8d40b8b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.17 ([dabe78b](https://github.com/stacksjs/ts-maps/commit/dabe78b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.17 ([dabe78b](https://github.com/stacksjs/ts-maps/commit/dabe78b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.15...v0.3.16)
 
 ## 🚀 Features
 
-- **static**: draw a style to SVG from its vector tiles, with no browser ([5667a28](https://github.com/stacksjs/ts-maps/commit/5667a28)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **static**: draw a style to SVG from its vector tiles, with no browser ([5667a28](https://github.com/stacksjs/ts-maps/commit/5667a28)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.16 ([e5f0283](https://github.com/stacksjs/ts-maps/commit/e5f0283)) _(by Chris <chrisbreuer93@gmail.com>)_
-- run @stacksjs/logsmith, not the unrelated npm 'logsmith' ([bad5ecd](https://github.com/stacksjs/ts-maps/commit/bad5ecd)) _(by Chris <chrisbreuer93@gmail.com>)_
-- release through @stacksjs/bumpx, not the unrelated npm 'bumpx' ([d1e9711](https://github.com/stacksjs/ts-maps/commit/d1e9711)) _(by Chris <chrisbreuer93@gmail.com>)_
-- drop the duplicated v0.3.15 changelog entry ([efd3b57](https://github.com/stacksjs/ts-maps/commit/efd3b57)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.16 ([e5f0283](https://github.com/stacksjs/ts-maps/commit/e5f0283)) _(by [Chris](https://github.com/chrisbbreuer))_
+- run @stacksjs/logsmith, not the unrelated npm 'logsmith' ([bad5ecd](https://github.com/stacksjs/ts-maps/commit/bad5ecd)) _(by [Chris](https://github.com/chrisbbreuer))_
+- release through @stacksjs/bumpx, not the unrelated npm 'bumpx' ([d1e9711](https://github.com/stacksjs/ts-maps/commit/d1e9711)) _(by [Chris](https://github.com/chrisbbreuer))_
+- drop the duplicated v0.3.15 changelog entry ([efd3b57](https://github.com/stacksjs/ts-maps/commit/efd3b57)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.14...v0.3.15)
 
 ## 🐛 Bug Fixes
 
-- **map**: theme auto follows the host page, and hosts keep their background ([7cd114b](https://github.com/stacksjs/ts-maps/commit/7cd114b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **map**: theme auto follows the host page, and hosts keep their background ([7cd114b](https://github.com/stacksjs/ts-maps/commit/7cd114b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.15 ([1d27526](https://github.com/stacksjs/ts-maps/commit/1d27526)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.15 ([1d27526](https://github.com/stacksjs/ts-maps/commit/1d27526)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.13...v0.3.14)
 
 ## 🧹 Chores
 
-- release v0.3.14 ([87ae508](https://github.com/stacksjs/ts-maps/commit/87ae508)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.14 ([87ae508](https://github.com/stacksjs/ts-maps/commit/87ae508)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.12...v0.3.13)
 
 ## 🚀 Features
 
-- **routes**: drag a route into shape on the map ([a9b486d](https://github.com/stacksjs/ts-maps/commit/a9b486d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **routes**: drag a route into shape on the map ([a9b486d](https://github.com/stacksjs/ts-maps/commit/a9b486d)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.13 ([8be4ff5](https://github.com/stacksjs/ts-maps/commit/8be4ff5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.13 ([8be4ff5](https://github.com/stacksjs/ts-maps/commit/8be4ff5)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.11...v0.3.12)
 
 ## 💥 Breaking Changes
 
-- fix(camera)!: bearing is the direction at the top of the screen ([3476fd9](https://github.com/stacksjs/ts-maps/commit/3476fd9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- fix(camera)!: bearing is the direction at the top of the screen ([3476fd9](https://github.com/stacksjs/ts-maps/commit/3476fd9)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🚀 Features
 
-- **map**: cooperative gestures for maps embedded in a page ([2c38db5](https://github.com/stacksjs/ts-maps/commit/2c38db5)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: Search in every framework binding ([51a25c4](https://github.com/stacksjs/ts-maps/commit/51a25c4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **search**: search like Apple Maps ([4b69504](https://github.com/stacksjs/ts-maps/commit/4b69504)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: OfflineMaps in every framework binding ([ed9e82f](https://github.com/stacksjs/ts-maps/commit/ed9e82f)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **offline**: offline maps like Apple ([2764005](https://github.com/stacksjs/ts-maps/commit/2764005)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: TurnByTurn in every framework binding ([b2d0e18](https://github.com/stacksjs/ts-maps/commit/b2d0e18)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **navigation**: lane guidance like Apple Maps ([2963aba](https://github.com/stacksjs/ts-maps/commit/2963aba)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **navigation**: turn-by-turn directions like Apple Maps ([5981bbf](https://github.com/stacksjs/ts-maps/commit/5981bbf)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: POI icons like Apple Maps ([92056b2](https://github.com/stacksjs/ts-maps/commit/92056b2)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: hide labels behind 3D buildings like Apple Maps ([4c2b61a](https://github.com/stacksjs/ts-maps/commit/4c2b61a)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **buildings**: 3D buildings like Apple Maps ([7b57e76](https://github.com/stacksjs/ts-maps/commit/7b57e76)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **camera**: tilt to 85° like Apple Maps, with a sky at the horizon ([28b1366](https://github.com/stacksjs/ts-maps/commit/28b1366)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **tiles**: coarser tiles in the distance on a tilted map ([49c3bfc](https://github.com/stacksjs/ts-maps/commit/49c3bfc)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: place labels every frame, Apple Maps–style ([081bd8e](https://github.com/stacksjs/ts-maps/commit/081bd8e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **map**: cooperative gestures for maps embedded in a page ([2c38db5](https://github.com/stacksjs/ts-maps/commit/2c38db5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: Search in every framework binding ([51a25c4](https://github.com/stacksjs/ts-maps/commit/51a25c4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **search**: search like Apple Maps ([4b69504](https://github.com/stacksjs/ts-maps/commit/4b69504)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: OfflineMaps in every framework binding ([ed9e82f](https://github.com/stacksjs/ts-maps/commit/ed9e82f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **offline**: offline maps like Apple ([2764005](https://github.com/stacksjs/ts-maps/commit/2764005)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: TurnByTurn in every framework binding ([b2d0e18](https://github.com/stacksjs/ts-maps/commit/b2d0e18)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **navigation**: lane guidance like Apple Maps ([2963aba](https://github.com/stacksjs/ts-maps/commit/2963aba)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **navigation**: turn-by-turn directions like Apple Maps ([5981bbf](https://github.com/stacksjs/ts-maps/commit/5981bbf)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: POI icons like Apple Maps ([92056b2](https://github.com/stacksjs/ts-maps/commit/92056b2)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: hide labels behind 3D buildings like Apple Maps ([4c2b61a](https://github.com/stacksjs/ts-maps/commit/4c2b61a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **buildings**: 3D buildings like Apple Maps ([7b57e76](https://github.com/stacksjs/ts-maps/commit/7b57e76)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: tilt to 85° like Apple Maps, with a sky at the horizon ([28b1366](https://github.com/stacksjs/ts-maps/commit/28b1366)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **tiles**: coarser tiles in the distance on a tilted map ([49c3bfc](https://github.com/stacksjs/ts-maps/commit/49c3bfc)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: place labels every frame, Apple Maps–style ([081bd8e](https://github.com/stacksjs/ts-maps/commit/081bd8e)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **symbols**: keep labels still through a slow zoom ([7ef6b2f](https://github.com/stacksjs/ts-maps/commit/7ef6b2f)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **camera**: true perspective under pitch, with upright labels and markers ([087d557](https://github.com/stacksjs/ts-maps/commit/087d557)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **symbols**: keep labels still through a slow zoom ([7ef6b2f](https://github.com/stacksjs/ts-maps/commit/7ef6b2f)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **camera**: true perspective under pitch, with upright labels and markers ([087d557](https://github.com/stacksjs/ts-maps/commit/087d557)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.12 ([c9ebce7](https://github.com/stacksjs/ts-maps/commit/c9ebce7)) _(by Chris <chrisbreuer93@gmail.com>)_
-- wip ([1733ab5](https://github.com/stacksjs/ts-maps/commit/1733ab5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.12 ([c9ebce7](https://github.com/stacksjs/ts-maps/commit/c9ebce7)) _(by [Chris](https://github.com/chrisbbreuer))_
+- wip ([1733ab5](https://github.com/stacksjs/ts-maps/commit/1733ab5)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.10...v0.3.11)
 
 ## 🐛 Bug Fixes
 
-- **route-builder**: judge a loop by the drawn line, not the waypoints ([487f4df](https://github.com/stacksjs/ts-maps/commit/487f4df)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **route-builder**: judge a loop by the drawn line, not the waypoints ([487f4df](https://github.com/stacksjs/ts-maps/commit/487f4df)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.11 ([5377986](https://github.com/stacksjs/ts-maps/commit/5377986)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.11 ([5377986](https://github.com/stacksjs/ts-maps/commit/5377986)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.9...v0.3.10)
 
 ## 🚀 Features
 
-- **services**: draw routes by tapping, with elevation and climb ([3a87b94](https://github.com/stacksjs/ts-maps/commit/3a87b94)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **services**: draw routes by tapping, with elevation and climb ([3a87b94](https://github.com/stacksjs/ts-maps/commit/3a87b94)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.10 ([7fa8b5b](https://github.com/stacksjs/ts-maps/commit/7fa8b5b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.10 ([7fa8b5b](https://github.com/stacksjs/ts-maps/commit/7fa8b5b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.8...v0.3.9)
 
 ## 🐛 Bug Fixes
 
-- **package**: publish the source the bun export condition points at ([db5172b](https://github.com/stacksjs/ts-maps/commit/db5172b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **package**: publish the source the bun export condition points at ([db5172b](https://github.com/stacksjs/ts-maps/commit/db5172b)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.9 ([d1e7d90](https://github.com/stacksjs/ts-maps/commit/d1e7d90)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.9 ([d1e7d90](https://github.com/stacksjs/ts-maps/commit/d1e7d90)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.7...v0.3.8)
 
 ## 🚀 Features
 
-- **gazetteer**: self-hosted place search from GeoNames ([258d304](https://github.com/stacksjs/ts-maps/commit/258d304)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **services**: hand directions off to Apple Maps and Google Maps ([c85a43e](https://github.com/stacksjs/ts-maps/commit/c85a43e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **gazetteer**: self-hosted place search from GeoNames ([258d304](https://github.com/stacksjs/ts-maps/commit/258d304)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **services**: hand directions off to Apple Maps and Google Maps ([c85a43e](https://github.com/stacksjs/ts-maps/commit/c85a43e)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **stx**: annotate the plugin's components array for isolatedDeclarations ([a39a552](https://github.com/stacksjs/ts-maps/commit/a39a552)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **stx**: annotate the plugin's components array for isolatedDeclarations ([a39a552](https://github.com/stacksjs/ts-maps/commit/a39a552)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.8 ([ff81722](https://github.com/stacksjs/ts-maps/commit/ff81722)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.8 ([ff81722](https://github.com/stacksjs/ts-maps/commit/ff81722)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.6...v0.3.7)
 
 ## 🐛 Bug Fixes
 
-- **zoom**: make scroll-wheel zoom continuous instead of debounced steps ([653bcac](https://github.com/stacksjs/ts-maps/commit/653bcac)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **zoom**: make scroll-wheel zoom continuous instead of debounced steps ([653bcac](https://github.com/stacksjs/ts-maps/commit/653bcac)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.7 ([4adacf0](https://github.com/stacksjs/ts-maps/commit/4adacf0)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.7 ([4adacf0](https://github.com/stacksjs/ts-maps/commit/4adacf0)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.5...v0.3.6)
 
 ## 🐛 Bug Fixes
 
-- **style**: legacy filters compared the key, not the property ([eb05276](https://github.com/stacksjs/ts-maps/commit/eb05276)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **style**: legacy filters compared the key, not the property ([eb05276](https://github.com/stacksjs/ts-maps/commit/eb05276)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.6 ([e1e08d8](https://github.com/stacksjs/ts-maps/commit/e1e08d8)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.6 ([e1e08d8](https://github.com/stacksjs/ts-maps/commit/e1e08d8)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.4...v0.3.5)
 
 ## 🚀 Features
 
-- **symbols**: honour text-letter-spacing ([4f038b9](https://github.com/stacksjs/ts-maps/commit/4f038b9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **symbols**: honour text-letter-spacing ([4f038b9](https://github.com/stacksjs/ts-maps/commit/4f038b9)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.5 ([3dfade0](https://github.com/stacksjs/ts-maps/commit/3dfade0)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.5 ([3dfade0](https://github.com/stacksjs/ts-maps/commit/3dfade0)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.3...v0.3.4)
 
 ## 🐛 Bug Fixes
 
-- **expressions**: implement the modern form of `in` ([5296f65](https://github.com/stacksjs/ts-maps/commit/5296f65)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **expressions**: implement the modern form of `in` ([5296f65](https://github.com/stacksjs/ts-maps/commit/5296f65)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.4 ([71156f9](https://github.com/stacksjs/ts-maps/commit/71156f9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.4 ([71156f9](https://github.com/stacksjs/ts-maps/commit/71156f9)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.2...v0.3.3)
 
 ## 🚀 Features
 
-- **style**: let a style's sources use the offline tile cache ([fce5130](https://github.com/stacksjs/ts-maps/commit/fce5130)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **bindings**: territory components in every binding ([a005bb4](https://github.com/stacksjs/ts-maps/commit/a005bb4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **game**: converge on one map across clients ([e285bb4](https://github.com/stacksjs/ts-maps/commit/e285bb4)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: draw territories and the live run trail ([01a2a93](https://github.com/stacksjs/ts-maps/commit/01a2a93)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **game**: loop detection and territory ownership ([0e2b355](https://github.com/stacksjs/ts-maps/commit/0e2b355)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **geo**: geodesic area and polygon boolean operations ([900bbcd](https://github.com/stacksjs/ts-maps/commit/900bbcd)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: draw from the glyph server when a font is missing ([2c1668e](https://github.com/stacksjs/ts-maps/commit/2c1668e)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **style**: reach heatmap and hillshade from a style document ([6ec9e68](https://github.com/stacksjs/ts-maps/commit/6ec9e68)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: draw the sections of a format expression ([5303f95](https://github.com/stacksjs/ts-maps/commit/5303f95)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **sprite**: render SDF icons, and load styles that ship several sheets ([9e10ea9](https://github.com/stacksjs/ts-maps/commit/9e10ea9)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: draw labels on an overlay, in screen space ([722d013](https://github.com/stacksjs/ts-maps/commit/722d013)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **playground**: add label rendering and incident map demos ([9aac7f5](https://github.com/stacksjs/ts-maps/commit/9aac7f5)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **stx**: add the stx binding ([b4c90e0](https://github.com/stacksjs/ts-maps/commit/b4c90e0)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react-native**: declare controls and markers as props ([72ca2b9](https://github.com/stacksjs/ts-maps/commit/72ca2b9)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **nuxt**: auto-register the control components ([eb09f7b](https://github.com/stacksjs/ts-maps/commit/eb09f7b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **solid**: add control components and useMapEvent ([fcf94a1](https://github.com/stacksjs/ts-maps/commit/fcf94a1)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **svelte**: add control components and useMapEvent ([375b0f1](https://github.com/stacksjs/ts-maps/commit/375b0f1)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **vue**: add control components ([9d87241](https://github.com/stacksjs/ts-maps/commit/9d87241)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **react**: add control components ([daf0210](https://github.com/stacksjs/ts-maps/commit/daf0210)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: theme the chrome, load styles by URL, switch projection ([fe84975](https://github.com/stacksjs/ts-maps/commit/fe84975)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: load style sprites and glyph ranges ([a88a187](https://github.com/stacksjs/ts-maps/commit/a88a187)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: place labels along lines, with viewport-global collision ([b78ab05](https://github.com/stacksjs/ts-maps/commit/b78ab05)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: render geojson sources through the vector tile pipeline ([71e5445](https://github.com/stacksjs/ts-maps/commit/71e5445)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **expressions**: add within and distance ([3ab5793](https://github.com/stacksjs/ts-maps/commit/3ab5793)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **expressions**: add trigonometry, let/var and string operators ([5bf6ee0](https://github.com/stacksjs/ts-maps/commit/5bf6ee0)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **styles**: add dark and light basemap presets ([d49870e](https://github.com/stacksjs/ts-maps/commit/d49870e)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **control**: add geocoder, navigation and fullscreen controls ([aba4762](https://github.com/stacksjs/ts-maps/commit/aba4762)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **style**: let a style's sources use the offline tile cache ([fce5130](https://github.com/stacksjs/ts-maps/commit/fce5130)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **bindings**: territory components in every binding ([a005bb4](https://github.com/stacksjs/ts-maps/commit/a005bb4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **game**: converge on one map across clients ([e285bb4](https://github.com/stacksjs/ts-maps/commit/e285bb4)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: draw territories and the live run trail ([01a2a93](https://github.com/stacksjs/ts-maps/commit/01a2a93)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **game**: loop detection and territory ownership ([0e2b355](https://github.com/stacksjs/ts-maps/commit/0e2b355)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **geo**: geodesic area and polygon boolean operations ([900bbcd](https://github.com/stacksjs/ts-maps/commit/900bbcd)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: draw from the glyph server when a font is missing ([2c1668e](https://github.com/stacksjs/ts-maps/commit/2c1668e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **style**: reach heatmap and hillshade from a style document ([6ec9e68](https://github.com/stacksjs/ts-maps/commit/6ec9e68)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: draw the sections of a format expression ([5303f95](https://github.com/stacksjs/ts-maps/commit/5303f95)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **sprite**: render SDF icons, and load styles that ship several sheets ([9e10ea9](https://github.com/stacksjs/ts-maps/commit/9e10ea9)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: draw labels on an overlay, in screen space ([722d013](https://github.com/stacksjs/ts-maps/commit/722d013)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **playground**: add label rendering and incident map demos ([9aac7f5](https://github.com/stacksjs/ts-maps/commit/9aac7f5)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **stx**: add the stx binding ([b4c90e0](https://github.com/stacksjs/ts-maps/commit/b4c90e0)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react-native**: declare controls and markers as props ([72ca2b9](https://github.com/stacksjs/ts-maps/commit/72ca2b9)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **nuxt**: auto-register the control components ([eb09f7b](https://github.com/stacksjs/ts-maps/commit/eb09f7b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **solid**: add control components and useMapEvent ([fcf94a1](https://github.com/stacksjs/ts-maps/commit/fcf94a1)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **svelte**: add control components and useMapEvent ([375b0f1](https://github.com/stacksjs/ts-maps/commit/375b0f1)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **vue**: add control components ([9d87241](https://github.com/stacksjs/ts-maps/commit/9d87241)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **react**: add control components ([daf0210](https://github.com/stacksjs/ts-maps/commit/daf0210)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: theme the chrome, load styles by URL, switch projection ([fe84975](https://github.com/stacksjs/ts-maps/commit/fe84975)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: load style sprites and glyph ranges ([a88a187](https://github.com/stacksjs/ts-maps/commit/a88a187)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: place labels along lines, with viewport-global collision ([b78ab05](https://github.com/stacksjs/ts-maps/commit/b78ab05)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: render geojson sources through the vector tile pipeline ([71e5445](https://github.com/stacksjs/ts-maps/commit/71e5445)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **expressions**: add within and distance ([3ab5793](https://github.com/stacksjs/ts-maps/commit/3ab5793)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **expressions**: add trigonometry, let/var and string operators ([5bf6ee0](https://github.com/stacksjs/ts-maps/commit/5bf6ee0)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **styles**: add dark and light basemap presets ([d49870e](https://github.com/stacksjs/ts-maps/commit/d49870e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **control**: add geocoder, navigation and fullscreen controls ([aba4762](https://github.com/stacksjs/ts-maps/commit/aba4762)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **layers**: make a hillshade actually shade ([ad72b61](https://github.com/stacksjs/ts-maps/commit/ad72b61)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **game**: keep the log's store identity stable across replays ([60cfa6a](https://github.com/stacksjs/ts-maps/commit/60cfa6a)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **geo**: handle the geometry a real GPS receiver produces ([027395e](https://github.com/stacksjs/ts-maps/commit/027395e)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **scripts**: run each package's own test command ([0885f3b](https://github.com/stacksjs/ts-maps/commit/0885f3b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: cancel tile requests the map has zoomed past ([642b9fa](https://github.com/stacksjs/ts-maps/commit/642b9fa)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: overzoom past a source's top zoom instead of blanking the map ([1d7602b](https://github.com/stacksjs/ts-maps/commit/1d7602b)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **map**: paint the backdrop the colour the style paints its tiles ([9b0c0a0](https://github.com/stacksjs/ts-maps/commit/9b0c0a0)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **symbols**: render labels with the canvas text engine ([08b7b80](https://github.com/stacksjs/ts-maps/commit/08b7b80)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **control**: draw the locate control's position dot and accuracy halo ([74a1397](https://github.com/stacksjs/ts-maps/commit/74a1397)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **layers**: make a hillshade actually shade ([ad72b61](https://github.com/stacksjs/ts-maps/commit/ad72b61)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **game**: keep the log's store identity stable across replays ([60cfa6a](https://github.com/stacksjs/ts-maps/commit/60cfa6a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **geo**: handle the geometry a real GPS receiver produces ([027395e](https://github.com/stacksjs/ts-maps/commit/027395e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **scripts**: run each package's own test command ([0885f3b](https://github.com/stacksjs/ts-maps/commit/0885f3b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: cancel tile requests the map has zoomed past ([642b9fa](https://github.com/stacksjs/ts-maps/commit/642b9fa)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: overzoom past a source's top zoom instead of blanking the map ([1d7602b](https://github.com/stacksjs/ts-maps/commit/1d7602b)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **map**: paint the backdrop the colour the style paints its tiles ([9b0c0a0](https://github.com/stacksjs/ts-maps/commit/9b0c0a0)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **symbols**: render labels with the canvas text engine ([08b7b80](https://github.com/stacksjs/ts-maps/commit/08b7b80)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **control**: draw the locate control's position dot and accuracy halo ([74a1397](https://github.com/stacksjs/ts-maps/commit/74a1397)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ⚡ Performance Improvements
 
-- **workers**: decode tiles off the main thread ([90d157e](https://github.com/stacksjs/ts-maps/commit/90d157e)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: decode a shared ancestor once, not once per child ([f7c3303](https://github.com/stacksjs/ts-maps/commit/f7c3303)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: render overzoomed tiles at native resolution ([c5c3071](https://github.com/stacksjs/ts-maps/commit/c5c3071)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **layer**: rasterise vector tiles at the device pixel ratio ([6f3d4a8](https://github.com/stacksjs/ts-maps/commit/6f3d4a8)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **workers**: decode tiles off the main thread ([90d157e](https://github.com/stacksjs/ts-maps/commit/90d157e)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: decode a shared ancestor once, not once per child ([f7c3303](https://github.com/stacksjs/ts-maps/commit/f7c3303)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: render overzoomed tiles at native resolution ([c5c3071](https://github.com/stacksjs/ts-maps/commit/c5c3071)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **layer**: rasterise vector tiles at the device pixel ratio ([6f3d4a8](https://github.com/stacksjs/ts-maps/commit/6f3d4a8)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## ♻️ Code Refactoring
 
-- **mvt**: describe a decoded tile by interface, not by decoder ([12602cd](https://github.com/stacksjs/ts-maps/commit/12602cd)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **mvt**: describe a decoded tile by interface, not by decoder ([12602cd](https://github.com/stacksjs/ts-maps/commit/12602cd)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 📚 Documentation
 
-- **territory**: document and demo the capture loop ([06a1102](https://github.com/stacksjs/ts-maps/commit/06a1102)) _(by Chris <chrisbreuer93@gmail.com>)_
-- cover controls, theming, bindings and the new operators ([bafbe58](https://github.com/stacksjs/ts-maps/commit/bafbe58)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **territory**: document and demo the capture loop ([06a1102](https://github.com/stacksjs/ts-maps/commit/06a1102)) _(by [Chris](https://github.com/chrisbbreuer))_
+- cover controls, theming, bindings and the new operators ([bafbe58](https://github.com/stacksjs/ts-maps/commit/bafbe58)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧪 Tests
 
-- **layers**: cover the hillshade and offline-cache fixes ([839ea10](https://github.com/stacksjs/ts-maps/commit/839ea10)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **nuxt**: exercise the module's registrations ([2630745](https://github.com/stacksjs/ts-maps/commit/2630745)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **svelte**: compile and run the components ([196e38a](https://github.com/stacksjs/ts-maps/commit/196e38a)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **solid**: run the components, and fix the bug that surfaced ([8b9d811](https://github.com/stacksjs/ts-maps/commit/8b9d811)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **layers**: cover the hillshade and offline-cache fixes ([839ea10](https://github.com/stacksjs/ts-maps/commit/839ea10)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **nuxt**: exercise the module's registrations ([2630745](https://github.com/stacksjs/ts-maps/commit/2630745)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **svelte**: compile and run the components ([196e38a](https://github.com/stacksjs/ts-maps/commit/196e38a)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **solid**: run the components, and fix the bug that surfaced ([8b9d811](https://github.com/stacksjs/ts-maps/commit/8b9d811)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.3 ([5c7b859](https://github.com/stacksjs/ts-maps/commit/5c7b859)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.3 ([5c7b859](https://github.com/stacksjs/ts-maps/commit/5c7b859)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.3.1...v0.3.2)
 
 ## 🚀 Features
 
-- **control**: add LocateControl, and modernise the map chrome ([532a9d2](https://github.com/stacksjs/ts-maps/commit/532a9d2)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **control**: add LocateControl, and modernise the map chrome ([532a9d2](https://github.com/stacksjs/ts-maps/commit/532a9d2)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🐛 Bug Fixes
 
-- **docs**: use the config keys bunpress actually has ([2b7498e](https://github.com/stacksjs/ts-maps/commit/2b7498e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **docs**: use the config keys bunpress actually has ([2b7498e](https://github.com/stacksjs/ts-maps/commit/2b7498e)) _(by [Chris](https://github.com/chrisbbreuer))_
 
 ## 🧹 Chores
 
-- release v0.3.2 ([f942923](https://github.com/stacksjs/ts-maps/commit/f942923)) _(by Chris <chrisbreuer93@gmail.com>)_
-- **deps**: move the whole workspace to TypeScript 7 ([0c3d714](https://github.com/stacksjs/ts-maps/commit/0c3d714)) _(by Chris <chrisbreuer93@gmail.com>)_
+- release v0.3.2 ([f942923](https://github.com/stacksjs/ts-maps/commit/f942923)) _(by [Chris](https://github.com/chrisbbreuer))_
+- **deps**: move the whole workspace to TypeScript 7 ([0c3d714](https://github.com/stacksjs/ts-maps/commit/0c3d714)) _(by [Chris](https://github.com/chrisbbreuer))_
 - **deps**: update shivammathur/setup-php action to v2.37.1 [security] (#6210) ([284d0b5](https://github.com/stacksjs/ts-maps/commit/284d0b5)) _(by [renovate[bot] <29139614+renovate[bot]@users.noreply.github.com>](https://github.com/renovate[bot]))_ ([#6210](https://github.com/stacksjs/ts-maps/issues/6210), [#6210](https://github.com/stacksjs/ts-maps/issues/6210))
 
 ## Contributors
 
-- _Chris <chrisbreuer93@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
 - _[renovate[bot] <29139614+renovate[bot]@users.noreply.github.com>](https://github.com/renovate[bot])_
 
 ## v0.2.7
@@ -1091,18 +1091,18 @@
 
 ### 🧹 Chores (v0.2.7)
 
-- release v0.2.7 ([82a8a28](https://github.com/stacksjs/ts-maps/commit/82a8a28)) _(by glennmichael123 <gtorregosa@gmail.com>)_
-- wip ([5d4b080](https://github.com/stacksjs/ts-maps/commit/5d4b080)) _(by glennmichael123 <gtorregosa@gmail.com>)_
-- wip ([9b05087](https://github.com/stacksjs/ts-maps/commit/9b05087)) _(by glennmichael123 <gtorregosa@gmail.com>)_
-- **deps**: update dependency @happy-dom/global-registrator to 20.0.8 (#410) ([758638e](https://github.com/stacksjs/ts-maps/commit/758638e)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#410](https://github.com/stacksjs/ts-maps/issues/410), [#410](https://github.com/stacksjs/ts-maps/issues/410))
-- **deps**: update all non-major dependencies (#411) ([eccc828](https://github.com/stacksjs/ts-maps/commit/eccc828)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#411](https://github.com/stacksjs/ts-maps/issues/411), [#411](https://github.com/stacksjs/ts-maps/issues/411))
-- **deps**: update dependency actions/checkout to v5.0.0 (#406) ([75de3c3](https://github.com/stacksjs/ts-maps/commit/75de3c3)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#406](https://github.com/stacksjs/ts-maps/issues/406), [#406](https://github.com/stacksjs/ts-maps/issues/406))
-- wip ([33f2888](https://github.com/stacksjs/ts-maps/commit/33f2888)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- release v0.2.7 ([82a8a28](https://github.com/stacksjs/ts-maps/commit/82a8a28)) _(by [glennmichael123](https://github.com/glennmichael123))_
+- wip ([5d4b080](https://github.com/stacksjs/ts-maps/commit/5d4b080)) _(by [glennmichael123](https://github.com/glennmichael123))_
+- wip ([9b05087](https://github.com/stacksjs/ts-maps/commit/9b05087)) _(by [glennmichael123](https://github.com/glennmichael123))_
+- **deps**: update dependency @happy-dom/global-registrator to 20.0.8 (#410) ([758638e](https://github.com/stacksjs/ts-maps/commit/758638e)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#410](https://github.com/stacksjs/ts-maps/issues/410), [#410](https://github.com/stacksjs/ts-maps/issues/410))
+- **deps**: update all non-major dependencies (#411) ([eccc828](https://github.com/stacksjs/ts-maps/commit/eccc828)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#411](https://github.com/stacksjs/ts-maps/issues/411), [#411](https://github.com/stacksjs/ts-maps/issues/411))
+- **deps**: update dependency actions/checkout to v5.0.0 (#406) ([75de3c3](https://github.com/stacksjs/ts-maps/commit/75de3c3)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#406](https://github.com/stacksjs/ts-maps/issues/406), [#406](https://github.com/stacksjs/ts-maps/issues/406))
+- wip ([33f2888](https://github.com/stacksjs/ts-maps/commit/33f2888)) _(by [glennmichael123](https://github.com/glennmichael123))_
 
 ### Contributors (v0.2.7)
 
-- _Chris <chrisbreuer93@gmail.com>_
-- _glennmichael123 <gtorregosa@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
+- _[glennmichael123](https://github.com/glennmichael123)_
 
 ## v0.2.6...HEAD
 
@@ -1110,17 +1110,17 @@
 
 ### 🧹 Chores (v0.2.6...HEAD)
 
-- wip ([5d4b080](https://github.com/stacksjs/ts-maps/commit/5d4b080)) _(by glennmichael123 <gtorregosa@gmail.com>)_
-- wip ([9b05087](https://github.com/stacksjs/ts-maps/commit/9b05087)) _(by glennmichael123 <gtorregosa@gmail.com>)_
-- **deps**: update dependency @happy-dom/global-registrator to 20.0.8 (#410) ([758638e](https://github.com/stacksjs/ts-maps/commit/758638e)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#410](https://github.com/stacksjs/ts-maps/issues/410), [#410](https://github.com/stacksjs/ts-maps/issues/410))
-- **deps**: update all non-major dependencies (#411) ([eccc828](https://github.com/stacksjs/ts-maps/commit/eccc828)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#411](https://github.com/stacksjs/ts-maps/issues/411), [#411](https://github.com/stacksjs/ts-maps/issues/411))
-- **deps**: update dependency actions/checkout to v5.0.0 (#406) ([75de3c3](https://github.com/stacksjs/ts-maps/commit/75de3c3)) _(by Chris <chrisbreuer93@gmail.com>)_ ([#406](https://github.com/stacksjs/ts-maps/issues/406), [#406](https://github.com/stacksjs/ts-maps/issues/406))
-- wip ([33f2888](https://github.com/stacksjs/ts-maps/commit/33f2888)) _(by glennmichael123 <gtorregosa@gmail.com>)_
+- wip ([5d4b080](https://github.com/stacksjs/ts-maps/commit/5d4b080)) _(by [glennmichael123](https://github.com/glennmichael123))_
+- wip ([9b05087](https://github.com/stacksjs/ts-maps/commit/9b05087)) _(by [glennmichael123](https://github.com/glennmichael123))_
+- **deps**: update dependency @happy-dom/global-registrator to 20.0.8 (#410) ([758638e](https://github.com/stacksjs/ts-maps/commit/758638e)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#410](https://github.com/stacksjs/ts-maps/issues/410), [#410](https://github.com/stacksjs/ts-maps/issues/410))
+- **deps**: update all non-major dependencies (#411) ([eccc828](https://github.com/stacksjs/ts-maps/commit/eccc828)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#411](https://github.com/stacksjs/ts-maps/issues/411), [#411](https://github.com/stacksjs/ts-maps/issues/411))
+- **deps**: update dependency actions/checkout to v5.0.0 (#406) ([75de3c3](https://github.com/stacksjs/ts-maps/commit/75de3c3)) _(by [Chris](https://github.com/chrisbbreuer))_ ([#406](https://github.com/stacksjs/ts-maps/issues/406), [#406](https://github.com/stacksjs/ts-maps/issues/406))
+- wip ([33f2888](https://github.com/stacksjs/ts-maps/commit/33f2888)) _(by [glennmichael123](https://github.com/glennmichael123))_
 
 ### Contributors (v0.2.6...HEAD)
 
-- _Chris <chrisbreuer93@gmail.com>_
-- _glennmichael123 <gtorregosa@gmail.com>_
+- _[Chris](https://github.com/chrisbbreuer)_
+- _[glennmichael123](https://github.com/glennmichael123)_
 
 ## v0.2.5...v0.2.6
 
