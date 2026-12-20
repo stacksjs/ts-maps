@@ -1,5 +1,6 @@
-// A Cloudflare Worker that serves vector tiles out of a PMTiles archive in R2,
-// cached at the edge one tile at a time.
+// A Cloudflare Worker that serves tiles out of a PMTiles archive in R2,
+// cached at the edge one tile at a time: vector tiles (MVT) and raster tiles
+// (PNG, JPEG, WebP, AVIF; elevation as Terrarium or Mapbox RGB PNG, say).
 //
 // Reading an archive straight from a bucket works (`pmtiles://` in the
 // browser), but every tile is then a ranged GET that goes all the way to R2:
@@ -10,7 +11,9 @@
 //   GET /tiles.json                    the bucket's `tiles.json`, its
 //                                      `pmtiles://` archive rewritten into
 //                                      tile URLs on this host
-//   GET /<archive>/{z}/{x}/{y}.pbf     one tile from `<archive>.pmtiles`
+//   GET /<archive>/{z}/{x}/{y}.pbf     one tile from `<archive>.pmtiles`;
+//                                      `.png`, `.jpg`, `.webp` or `.avif`
+//                                      for a raster archive, as its header says
 //   GET|HEAD anything else             the R2 object of that key, with Range,
 //                                      so `pmtiles://` clients and any other
 //                                      file in the bucket keep working
@@ -28,6 +31,7 @@
 
 import type { ExecutionContext, R2Bucket, R2Object, R2ObjectBody, R2Range, WorkerCache } from './types'
 import { compressionName } from '../core-map/pmtiles/compression'
+import type { TileTypeCode } from '../core-map/pmtiles/header'
 import { Compression, TileType, tileTypeContentType } from '../core-map/pmtiles/header'
 import { acceptsEncoding, matchesEtag, tileInArchive } from '../core-map/pmtiles/http'
 import { PMTiles } from '../core-map/pmtiles/PMTiles'
@@ -174,8 +178,23 @@ const NO_STORE = 'no-store'
 const MAX_OPEN_ARCHIVES = 3
 const DIRECTORY_CACHE_SIZE = 20
 
-/** `/<archive key>/{z}/{x}/{y}.pbf`; the key may itself contain slashes. */
-const TILE_PATH = /^\/(.+)\/(\d{1,2})\/(\d{1,8})\/(\d{1,8})\.pbf$/
+/**
+ * The path extension of each tile type served. Vector tiles keep `.pbf`, so
+ * existing tile URLs are unchanged; a raster archive answers on its own.
+ */
+const TILE_EXTENSIONS: Partial<Record<TileTypeCode, string>> = {
+  [TileType.Mvt]: 'pbf',
+  [TileType.Png]: 'png',
+  [TileType.Jpeg]: 'jpg',
+  [TileType.Webp]: 'webp',
+  [TileType.Avif]: 'avif',
+}
+const EXTENSION_TYPES: Record<string, TileTypeCode> = Object.fromEntries(
+  Object.entries(TILE_EXTENSIONS).map(([type, extension]) => [extension, Number(type) as TileTypeCode]),
+)
+
+/** `/<archive key>/{z}/{x}/{y}.<extension>`; the key may itself contain slashes. */
+const TILE_PATH = /^\/(.+)\/(\d{1,2})\/(\d{1,8})\/(\d{1,8})\.(pbf|png|jpg|webp|avif)$/
 
 const CORS_ORIGIN = '*'
 const CORS_EXPOSE = 'ETag, Content-Range, Content-Length, Accept-Ranges, Content-Encoding'
@@ -471,13 +490,17 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     return opened
   }
 
-  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number, rawBody?: Uint8Array | null, encoding?: string }> {
+  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, extension: string, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number, rawBody?: Uint8Array | null, encoding?: string }> {
     const { archive, source } = openArchive(bucket, archiveKey, origin)
     try {
       const [header, version] = await Promise.all([archive.getHeader(), archive.getVersion()])
 
-      if (header.tileType !== TileType.Mvt)
-        return { response: text(404, 'This archive does not hold vector tiles', tileCacheControl), cacheable: true, bytes: 0 }
+      // One URL per tile: the archive's own extension, never another's.
+      const served = TILE_EXTENSIONS[header.tileType as TileTypeCode]
+      if (!served)
+        return { response: text(404, 'This archive holds a tile type this Worker does not serve', tileCacheControl), cacheable: true, bytes: 0 }
+      if (served !== extension)
+        return { response: text(404, `This archive holds .${served} tiles`, tileCacheControl), cacheable: true, bytes: 0 }
       if (!tileInArchive(header, z, x, y))
         return { response: text(404, 'Tile outside archive bounds', tileCacheControl), cacheable: true, bytes: 0 }
 
@@ -528,7 +551,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
    * unreachable: the caller cuts it from the archive, as before. A zero-byte
    * object is a tile the archive does not have.
    */
-  async function fromTileStore(key: string): Promise<{ response: Response, bytes: number } | undefined> {
+  async function fromTileStore(key: string, contentType: string): Promise<{ response: Response, bytes: number } | undefined> {
     let stored: Response
     try {
       stored = await fetch(`${tileStoreOrigin}/${key.split('/').map(encodeURIComponent).join('/')}`, {
@@ -545,7 +568,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       return undefined
     }
     const headers = new Headers({
-      'Content-Type': 'application/vnd.mapbox-vector-tile',
+      'Content-Type': contentType,
       'Cache-Control': tileCacheControl,
       ...CORS,
     })
@@ -563,10 +586,10 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   }
 
   /** Write a tile cut from the archive back to the bucket for every other data center. */
-  async function storeTile(bucket: R2Bucket, key: string, bytes: Uint8Array, encoding?: string): Promise<void> {
+  async function storeTile(bucket: R2Bucket, key: string, bytes: Uint8Array, contentType: string, encoding?: string): Promise<void> {
     await bucket.put!(key, bytes, {
       httpMetadata: {
-        contentType: 'application/vnd.mapbox-vector-tile',
+        contentType,
         cacheControl: tileCacheControl,
         ...(encoding ? { contentEncoding: encoding } : {}),
       },
@@ -574,7 +597,8 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   }
 
   async function serveTile(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext, match: RegExpExecArray): Promise<Served> {
-    const [, rawKey, zs, xs, ys] = match
+    const [, rawKey, zs, xs, ys, extension] = match
+    const contentType = tileTypeContentType(EXTENSION_TYPES[extension!]!)
     const z = Number(zs)
     const x = Number(xs)
     const y = Number(ys)
@@ -596,7 +620,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     // percent-encoding must not bypass the cache and reach R2. On `cacheOrigin`
     // where one is set, so every hostname of the tileset shares the tile.
     const cache = defaultCache()
-    const canonicalPath = `${keyPath(decodedKey)}/${z}/${x}/${y}.pbf`
+    const canonicalPath = `${keyPath(decodedKey)}/${z}/${x}/${y}.${extension}`
     const cacheKey = cacheKeyFor(url, tileCacheOrigin ?? url.origin, canonicalPath)
     const cached = await cache?.match(cacheKey)
     if (cached) {
@@ -604,8 +628,8 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       return { response: finish(request, fromCache(request, hit)), event: event('edge', bytes) }
     }
 
-    const storedKey = `${tileStorePrefix}${archiveKey.slice(0, -'.pmtiles'.length)}/${z}/${x}/${y}.pbf`
-    const tiered = tileStore ? await fromTileStore(storedKey) : undefined
+    const storedKey = `${tileStorePrefix}${archiveKey.slice(0, -'.pmtiles'.length)}/${z}/${x}/${y}.${extension}`
+    const tiered = tileStore ? await fromTileStore(storedKey, contentType) : undefined
     if (tiered) {
       const { response, bytes } = tiered
       if (cache)
@@ -613,7 +637,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       return { response: finish(request, response), event: event('store', bytes) }
     }
 
-    const { response, cacheable, bytes, rawBody, encoding } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, ctx)
+    const { response, cacheable, bytes, rawBody, encoding } = await tileResponse(bucket, archiveKey, url.origin, z, x, y, extension!, ctx)
     if (cache && cacheable) {
       const cacheCopy = rawBody !== undefined
         ? forCache(response, metered(bytes), rawBody)
@@ -621,8 +645,28 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
       ctx.waitUntil(cache.put(cacheKey, cacheCopy).catch(() => {}))
     }
     if (tileStore && cacheable && bucket.put && (response.status === 200 || response.status === 204))
-      ctx.waitUntil(storeTile(bucket, storedKey, rawBody ?? EMPTY_BYTES, encoding).catch(() => {}))
+      ctx.waitUntil(storeTile(bucket, storedKey, rawBody ?? EMPTY_BYTES, contentType, encoding).catch(() => {}))
     return { response: finish(request, response), event: event('origin', bytes) }
+  }
+
+  /**
+   * The tile URL extension of an archive, from its header. `pbf` when the
+   * header cannot be read (the archive not uploaded yet, say), as before.
+   */
+  async function archiveExtension(bucket: R2Bucket, archiveKey: string, origin: string, ctx: ExecutionContext): Promise<string> {
+    const { archive, source } = openArchive(bucket, archiveKey, origin)
+    try {
+      return TILE_EXTENSIONS[(await archive.getHeader()).tileType as TileTypeCode] ?? 'pbf'
+    }
+    catch (error) {
+      if (error instanceof ArchiveNotFoundError)
+        archives.delete(archiveKey)
+      return 'pbf'
+    }
+    finally {
+      for (const write of source.takePending())
+        ctx.waitUntil(write)
+    }
   }
 
   async function serveTileJSON(request: Request, url: URL, bucket: R2Bucket, ctx: ExecutionContext): Promise<Served> {
@@ -649,12 +693,15 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
 
     // `pmtiles://https://<host>/planet/20261006.pmtiles` becomes
     // `https://<this host>/planet/20261006/{z}/{x}/{y}.pbf`: the build stays in
-    // the path, so every tile URL is immutable. Everything else is kept.
+    // the path, so every tile URL is immutable. A raster archive's URLs end in
+    // its own extension (`.png` for a Terrarium elevation archive). Everything
+    // else is kept, a raster-dem `encoding` included.
     const tiles = Array.isArray(document.tiles) ? document.tiles : []
     const archiveKey = archiveKeyFromTileUrl(tiles[0])
     if (archiveKey) {
       const suffix = queryKey ? `?key=${encodeURIComponent(queryKey)}` : ''
-      document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.pbf${suffix}`]
+      const extension = await archiveExtension(bucket, archiveKey, url.origin, ctx)
+      document.tiles = [`${url.origin}${keyPath(archiveKey.slice(0, -'.pmtiles'.length))}/{z}/{x}/{y}.${extension}${suffix}`]
     }
 
     // This host's name and credit. The TileJSON is cached per host (its key
