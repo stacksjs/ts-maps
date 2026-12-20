@@ -771,3 +771,78 @@ describe('several hostnames', () => {
     expect(((await (await on(OTHER, '/tiles.json')).json()) as Record<string, unknown>).attribution).toBe('Only mine')
   })
 })
+
+describe('raster archives', () => {
+  // A Terrarium elevation archive: PNG tiles, stored uncompressed.
+  const TERRAIN_KEY = 'terrain/20261201.pmtiles'
+  const png = (z: number): Uint8Array<ArrayBuffer> => new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, z, 1, 2, 3])
+  const terrainJson = {
+    tilejson: '3.0.0',
+    tiles: [`pmtiles://${HOST}/${TERRAIN_KEY}`],
+    encoding: 'terrarium',
+    minzoom: 0,
+    maxzoom: 5,
+  }
+  const terrainPath = (z: number, x: number, y: number, extension = 'png'): string => `/terrain/20261201/${z}/${x}/${y}.${extension}`
+
+  beforeEach(async () => {
+    const tiles = []
+    for (let z = 0; z <= 5; z++) {
+      const [x, y] = lonLatToTile(z)
+      tiles.push({ z, x, y, data: png(z) })
+    }
+    bucket.put(TERRAIN_KEY, await writePMTiles(tiles, { tileType: TileType.Png, bounds: [-130, 30, -110, 45] }))
+    bucket.put('terrain.json', JSON.stringify(terrainJson), 'application/json')
+    worker = createTileWorker({ tilejsonKey: 'terrain.json' })
+  })
+
+  test('the TileJSON points at .png tiles and keeps the raster-dem encoding', async () => {
+    const doc = await (await get('/terrain.json')).json() as typeof terrainJson
+    expect(doc.tiles).toEqual([`${HOST}/terrain/20261201/{z}/{x}/{y}.png`])
+    expect(doc.encoding).toBe('terrarium')
+  })
+
+  test('serves a PNG tile as image/png, its bytes untouched, cached forever', async () => {
+    const res = await get(terrainPath(5, x5, y5))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Content-Type')).toBe('image/png')
+    expect(res.headers.get('Content-Encoding')).toBeNull()
+    expect(res.headers.get('Cache-Control')).toContain('immutable')
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(png(5))
+    // The repeat is an edge hit with the same type.
+    const again = await get(terrainPath(5, x5, y5))
+    expect(again.headers.get('Content-Type')).toBe('image/png')
+    expect(new Uint8Array(await again.arrayBuffer())).toEqual(png(5))
+  })
+
+  test('each archive answers on its own extension only', async () => {
+    const wrong = await get(terrainPath(5, x5, y5, 'pbf'))
+    expect(wrong.status).toBe(404)
+    expect(await wrong.text()).toBe('This archive holds .png tiles')
+    const vectorAsPng = await get(tilePath(5, x5, y5).replace(/\.pbf$/, '.png'))
+    expect(vectorAsPng.status).toBe(404)
+    expect(await vectorAsPng.text()).toBe('This archive holds .pbf tiles')
+  })
+
+  test('a stored raster tile keeps its type in the tile store and from it', async () => {
+    const realFetch = globalThis.fetch
+    try {
+      globalThis.fetch = (async () => new Response('not found', { status: 404 })) as unknown as typeof fetch
+      worker = createTileWorker({ tilejsonKey: 'terrain.json', tileStore: { origin: 'https://origin.test' } })
+      expect((await get(terrainPath(5, x5, y5))).status).toBe(200)
+      const write = bucket.writes.find(w => w.key === `_tiles/terrain/20261201/5/${x5}/${y5}.png`)
+      expect(write?.options?.httpMetadata?.contentType).toBe('image/png')
+      expect(write?.options?.httpMetadata?.contentEncoding).toBeUndefined()
+
+      // Another data center, with an empty edge cache, reads it from the store.
+      cache.entries.clear()
+      globalThis.fetch = (async () => new Response(png(5), { status: 200, headers: { 'Content-Length': String(png(5).byteLength) } })) as unknown as typeof fetch
+      const tiered = await get(terrainPath(5, x5, y5))
+      expect(tiered.headers.get('Content-Type')).toBe('image/png')
+      expect(new Uint8Array(await tiered.arrayBuffer())).toEqual(png(5))
+    }
+    finally {
+      globalThis.fetch = realFetch
+    }
+  })
+})

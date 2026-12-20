@@ -21,6 +21,6 @@ const mapSvg = renderSvgWorldMap({
 })
 </script>
 
-<div class="ts-maps-svg-wrapper w-full overflow-hidden">
+<div class="overflow-hidden w-full ts-maps-svg-wrapper">
   {!! mapSvg !!}
 </div>

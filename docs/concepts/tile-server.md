@@ -284,6 +284,7 @@ The bundle is plain ESM for the Web platform: no `node:*`, no Bun APIs, no depen
 | ------- | ------ |
 | `GET /tiles.json` | The bucket's own `tiles.json`, with its `pmtiles://https://<host>/planet/20261006.pmtiles` rewritten to `https://<this host>/planet/20261006/{z}/{x}/{y}.pbf`. Every other field is kept. `Cache-Control: public, max-age=60` |
 | `GET /planet/20261006/{z}/{x}/{y}.pbf` | A tile from `planet/20261006.pmtiles`: the stored gzip bytes as-is (`Content-Encoding: gzip`), `application/vnd.mapbox-vector-tile`, `ETag`, `Cache-Control: public, max-age=31536000, immutable` |
+| `GET /terrain/20261201/{z}/{x}/{y}.png` | A tile from a raster archive, on the extension its header gives: `.png`, `.jpg`, `.webp` or `.avif`, with the matching `Content-Type` and its bytes untouched. Any other extension is a 404. TileJSON hands out the right one, and keeps a `raster-dem` source's `encoding` |
 | An empty tile inside the bounds / outside the bounds or zoom range / off the grid | `204` / `404` / `400`, the same as `createTileServer` |
 | `GET` or `HEAD` any other key | The R2 object, as the bucket served it: `Range` (`206` + `Content-Range`), `ETag` / `If-None-Match`, its stored `Content-Type` |
 | `OPTIONS` | CORS preflight. Every answer carries `Access-Control-Allow-Origin: *` and exposes `ETag`, `Content-Range`, `Content-Length`, `Content-Encoding` and `Accept-Ranges` |
