@@ -14,6 +14,8 @@ import * as Projection from './projection/index'
 
 export { Projection }
 export * from './crs/index'
+export { createGraticuleGeoJSON, createWorldSphereGeoJSON } from './graticule'
+export type { GraticuleOptions, WorldSphereOptions } from './graticule'
 export type { FormatAreaOptions } from './area'
 // Renamed on the way out: `Polygon` and `Position` are already taken at the
 // package root by the vector layer and the screen-space point, and a game's

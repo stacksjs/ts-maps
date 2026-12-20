@@ -28,4 +28,19 @@ describe('ts-maps SSR SVG world map', () => {
     expect(svg).toContain('data-arc-id="repl"')
     expect(svg).toContain('class="ts-maps-land"')
   })
+
+  it('supports natural-earth projection with curved ocean sphere and graticules', () => {
+    const svg = renderSvgWorldMap({
+      projection: 'natural-earth',
+      oceanFill: '#0b1016',
+      markers: [
+        { id: 'sg', label: 'Singapore', lat: 1.35, lon: 103.82 },
+      ],
+    })
+    expect(svg).toContain('class="ts-maps-sphere"')
+    expect(svg).toContain('data-marker-id="sg"')
+    const eqEdge = projectLatLon(0, 180, 1000, 500, 'natural-earth')
+    const polarEdge = projectLatLon(80, 180, 1000, 500, 'natural-earth')
+    expect(eqEdge.x).toBeGreaterThan(polarEdge.x)
+  })
 })

@@ -97,7 +97,7 @@ import { AttributionControl, Control, FullscreenControl, GeocoderControl, Layers
 import { LookAround as LookAroundControl } from './lookaround/LookAround'
 import { Browser, Class, Evented, Handler, Util } from './core/index'
 import { Animation, Draggable, PosAnimation } from './dom/index'
-import { CRS, EPSG3395, EPSG3857, EPSG4326, LatLng, LatLngBounds, Projection, SimpleCRS, toLatLng, toLatLngBounds } from './geo/index'
+import { createGraticuleGeoJSON, createWorldSphereGeoJSON, CRS, EPSG3395, EPSG3857, EPSG4326, LatLng, LatLngBounds, NaturalEarthCRS, Projection, SimpleCRS, toLatLng, toLatLngBounds } from './geo/index'
 import { Bounds, LineUtil, Point, PolyUtil, toBounds, toPoint, Transformation, toTransformation } from './geometry/index'
 import {
   CalloutIcon,
@@ -234,7 +234,10 @@ const tsMap: Record<string, unknown> = {
   EPSG3395,
   EPSG3857,
   EPSG4326,
+  NaturalEarthCRS,
   SimpleCRS,
+  createGraticuleGeoJSON,
+  createWorldSphereGeoJSON,
   LatLng,
   LatLngBounds,
   Projection,

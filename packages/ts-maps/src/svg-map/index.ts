@@ -39,6 +39,8 @@ export interface SvgWorldMapOptions {
   showGrid?: boolean
   showLabels?: boolean
   title?: string
+  /** Map projection: 'equirectangular' (default) or 'natural-earth' (curved pseudocylindrical). */
+  projection?: 'equirectangular' | 'natural-earth'
 }
 
 function escapeXml(value: string): string {
@@ -59,9 +61,34 @@ function round(n: number): number {
  * using a clean Robinson-inspired clamped equirectangular projection
  * (lat range -58..82 so Antarctica dead-space doesn't dwarf continents).
  */
-export function projectLatLon(lat: number, lon: number, width = 1000, height = 500): { x: number, y: number } {
+export function projectLatLon(
+  lat: number,
+  lon: number,
+  width = 1000,
+  height = 500,
+  projection: 'equirectangular' | 'natural-earth' = 'equirectangular',
+): { x: number, y: number } {
   const clampedLat = Math.max(-58, Math.min(82, lat))
   const clampedLon = Math.max(-180, Math.min(180, lon))
+  if (projection === 'natural-earth') {
+    const rad = Math.PI / 180
+    const phi = clampedLat * rad
+    const lam = clampedLon * rad
+    const phi2 = phi * phi
+    const phi4 = phi2 * phi2
+    const nx = lam * (0.8707 + phi2 * (-0.131979 + phi2 * (-0.013791 + phi4 * phi2 * (0.003971 + phi2 * -0.001529))))
+    const ny = phi * (1.007226 + phi2 * (0.015085 + phi4 * (-0.044475 + phi2 * (0.028874 + phi2 * -0.005916))))
+    const maxX = 0.8707 * Math.PI
+    const yNorth = 1.35147 // y(82 deg)
+    const ySouth = -0.99642 // y(-58 deg)
+    const padX = width * 0.02
+    const padY = height * 0.03
+    const usableW = width - padX * 2
+    const usableH = height - padY * 2
+    const x = padX + ((nx + maxX) / (2 * maxX)) * usableW
+    const y = padY + ((yNorth - ny) / (yNorth - ySouth)) * usableH
+    return { x: round(x), y: round(y) }
+  }
   const x = ((clampedLon + 180) / 360) * width
   const y = ((82 - clampedLat) / 140) * height
   return { x: round(x), y: round(y) }
@@ -100,19 +127,41 @@ const CONTINENT_POLYGONS: ReadonlyArray<ReadonlyArray<readonly [number, number]>
   [[167, -46], [174, -41], [178, -37], [174, -36], [172, -43]],
 ]
 
-function continentPaths(width: number, height: number): string[] {
+function continentPaths(width: number, height: number, projection: 'equirectangular' | 'natural-earth'): string[] {
   return CONTINENT_POLYGONS.map((ring) => {
     const coords = ring.map(([lon, lat]) => {
-      const p = projectLatLon(lat, lon, width, height)
+      const p = projectLatLon(lat, lon, width, height, projection)
       return `${p.x},${p.y}`
     })
     return `M${coords.join(' L')} Z`
   })
 }
 
+function naturalEarthSpherePath(width: number, height: number): string {
+  const pts: string[] = []
+  for (let lon = -180; lon <= 180; lon += 12) {
+    const p = projectLatLon(82, lon, width, height, 'natural-earth')
+    pts.push(`${p.x},${p.y}`)
+  }
+  for (let lat = 78; lat >= -58; lat -= 4) {
+    const p = projectLatLon(lat, 180, width, height, 'natural-earth')
+    pts.push(`${p.x},${p.y}`)
+  }
+  for (let lon = 168; lon >= -180; lon -= 12) {
+    const p = projectLatLon(-58, lon, width, height, 'natural-earth')
+    pts.push(`${p.x},${p.y}`)
+  }
+  for (let lat = -54; lat <= 82; lat += 4) {
+    const p = projectLatLon(lat, -180, width, height, 'natural-earth')
+    pts.push(`${p.x},${p.y}`)
+  }
+  return `M${pts.join(' L')} Z`
+}
+
 export function renderSvgWorldMap(options: SvgWorldMapOptions = {}): string {
   const width = options.width ?? 1000
   const height = options.height ?? 480
+  const projection = options.projection ?? 'equirectangular'
   const landFill = options.landFill ?? 'var(--stx-surface-raised, rgba(148, 163, 184, 0.22))'
   const landStroke = options.landStroke ?? 'var(--stx-line-strong, rgba(148, 163, 184, 0.38))'
   const oceanFill = options.oceanFill ?? 'transparent'
@@ -121,23 +170,43 @@ export function renderSvgWorldMap(options: SvgWorldMapOptions = {}): string {
 
   const gridLines: string[] = []
   if (options.showGrid !== false) {
-    for (const lat of [-30, 0, 30, 60]) {
-      const { y } = projectLatLon(lat, 0, width, height)
-      gridLines.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+    if (projection === 'natural-earth') {
+      for (const lat of [-30, 0, 30, 60]) {
+        const pts: string[] = []
+        for (let lon = -180; lon <= 180; lon += 10) {
+          const p = projectLatLon(lat, lon, width, height, projection)
+          pts.push(`${p.x},${p.y}`)
+        }
+        gridLines.push(`<path d="M${pts.join(' L')}" fill="none" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+      }
+      for (const lon of [-120, -60, 0, 60, 120]) {
+        const pts: string[] = []
+        for (let lat = -58; lat <= 82; lat += 5) {
+          const p = projectLatLon(lat, lon, width, height, projection)
+          pts.push(`${p.x},${p.y}`)
+        }
+        gridLines.push(`<path d="M${pts.join(' L')}" fill="none" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+      }
     }
-    for (const lon of [-120, -60, 0, 60, 120]) {
-      const { x } = projectLatLon(0, lon, width, height)
-      gridLines.push(`<line x1="${x}" x2="${x}" y1="0" y2="${height}" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+    else {
+      for (const lat of [-30, 0, 30, 60]) {
+        const { y } = projectLatLon(lat, 0, width, height, projection)
+        gridLines.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+      }
+      for (const lon of [-120, -60, 0, 60, 120]) {
+        const { x } = projectLatLon(0, lon, width, height, projection)
+        gridLines.push(`<line x1="${x}" x2="${x}" y1="0" y2="${height}" stroke="${escapeXml(gridColor)}" stroke-opacity="0.08" stroke-dasharray="3 5"/>`)
+      }
     }
   }
 
-  const landSvg = continentPaths(width, height)
+  const landSvg = continentPaths(width, height, projection)
     .map(d => `<path d="${d}" fill="${escapeXml(landFill)}" stroke="${escapeXml(landStroke)}" stroke-width="1" stroke-linejoin="round"/>`)
     .join('')
 
   const arcSvg = (options.arcs || []).map((arc, idx) => {
-    const p1 = projectLatLon(arc.from.lat, arc.from.lon, width, height)
-    const p2 = projectLatLon(arc.to.lat, arc.to.lon, width, height)
+    const p1 = projectLatLon(arc.from.lat, arc.from.lon, width, height, projection)
+    const p2 = projectLatLon(arc.to.lat, arc.to.lon, width, height, projection)
     const mx = round((p1.x + p2.x) / 2)
     const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
     const lift = Math.min(110, Math.max(24, dist * 0.28))
@@ -149,7 +218,7 @@ export function renderSvgWorldMap(options: SvgWorldMapOptions = {}): string {
   }).join('')
 
   const markerSvg = (options.markers || []).map((m) => {
-    const p = projectLatLon(m.lat, m.lon, width, height)
+    const p = projectLatLon(m.lat, m.lon, width, height, projection)
     const color = m.color ?? (
       m.status === 'offline'
         ? '#ef4444'
@@ -170,9 +239,15 @@ export function renderSvgWorldMap(options: SvgWorldMapOptions = {}): string {
       + `</g>`
   }).join('')
 
+  const oceanSvg = oceanFill !== 'transparent'
+    ? (projection === 'natural-earth'
+        ? `<path class="ts-maps-sphere" d="${naturalEarthSpherePath(width, height)}" fill="${escapeXml(oceanFill)}" stroke="${escapeXml(landStroke)}" stroke-opacity="0.35" stroke-width="1"/>`
+        : `<rect width="${width}" height="${height}" fill="${escapeXml(oceanFill)}"/>`)
+    : ''
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}" style="display:block;width:100%;height:auto">`
     + `<title>${title}</title>`
-    + (oceanFill !== 'transparent' ? `<rect width="${width}" height="${height}" fill="${escapeXml(oceanFill)}"/>` : '')
+    + oceanSvg
     + gridLines.join('')
     + `<g class="ts-maps-land">${landSvg}</g>`
     + `<g class="ts-maps-arcs">${arcSvg}</g>`

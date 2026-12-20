@@ -586,9 +586,8 @@ export class Map extends Evented {
       return { center: bounds.getCenter(), zoom }
 
     const paddingOffset = paddingBR.subtract(paddingTL).divideBy(2)
-    const swPoint = this.project(bounds.getSouthWest(), zoom)
-    const nePoint = this.project(bounds.getNorthEast(), zoom)
-    const center = this.unproject(swPoint.add(nePoint).divideBy(2).add(paddingOffset), zoom)
+    const projectedBounds = this._projectBounds(bounds, zoom)
+    const center = this.unproject(projectedBounds.getCenter().add(paddingOffset), zoom)
     return { center, zoom }
   }
 
@@ -1727,6 +1726,27 @@ export class Map extends Evented {
     return this.options.maxZoom ?? this._layersMaxZoom ?? Infinity
   }
 
+  /**
+   * Projects all corners of a geographic bounding box (plus equatorial edge
+   * points when the box crosses the equator) so pseudocylindrical projections
+   * such as NaturalEarthCRS measure their true widest pixel extent.
+   */
+  _projectBounds(bounds: LatLngBounds, zoom: number): Bounds {
+    const sw = bounds.getSouthWest()
+    const ne = bounds.getNorthEast()
+    const projected = new Bounds(
+      this.project(bounds.getSouthEast(), zoom),
+      this.project(bounds.getNorthWest(), zoom),
+    )
+    projected.extend(this.project(sw, zoom))
+    projected.extend(this.project(ne, zoom))
+    if (sw.lat < 0 && ne.lat > 0) {
+      projected.extend(this.project([0, sw.lng], zoom))
+      projected.extend(this.project([0, ne.lng], zoom))
+    }
+    return projected
+  }
+
   getBoundsZoom(bounds: any, inside?: boolean, padding?: any): number {
     const b = new LatLngBounds(bounds)
     const pad = new Point(padding ?? [0, 0])
@@ -1734,10 +1754,8 @@ export class Map extends Evented {
     let zoom = this.getZoom() ?? 0
     const min = this.getMinZoom()
     const max = this.getMaxZoom()
-    const nw = b.getNorthWest()
-    const se = b.getSouthEast()
     const size = this.getSize().subtract(pad)
-    const boundsSize = new Bounds(this.project(se, zoom), this.project(nw, zoom)).getSize()
+    const boundsSize = this._projectBounds(b, zoom).getSize()
     const snap = this.options.zoomSnap!
     const scalex = size.x / boundsSize.x
     const scaley = size.y / boundsSize.y
