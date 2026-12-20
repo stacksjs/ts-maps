@@ -97,7 +97,37 @@ export class Tooltip extends DivOverlay {
     }
 
     const integerZoom = Number.isInteger(map._zoom)
+    const basePos = pos
     pos = pos.subtract(new Point(subX, subY, integerZoom)).add(offset).add(anchor)
+
+    // Keep tooltips inside the visible map frame so edge features (e.g. high
+    // latitudes or coastlines near container borders) are never clipped.
+    const mapSize = typeof map.getSize === 'function' ? map.getSize() : null
+    if (
+      mapSize
+      && mapSize.x > 0
+      && mapSize.y > 0
+      && tooltipWidth > 0
+      && tooltipHeight > 0
+      && !map._bearing
+      && !map._pitch
+    ) {
+      const pad = 8
+      const containerX = tooltipPoint.x + (pos.x - basePos.x)
+      const containerY = tooltipPoint.y + (pos.y - basePos.y)
+      let dx = 0
+      let dy = 0
+      if (tooltipWidth + pad * 2 <= mapSize.x) {
+        const clampedX = Math.max(pad, Math.min(mapSize.x - tooltipWidth - pad, containerX))
+        dx = clampedX - containerX
+      }
+      if (tooltipHeight + pad * 2 <= mapSize.y) {
+        const clampedY = Math.max(pad, Math.min(mapSize.y - tooltipHeight - pad, containerY))
+        dy = clampedY - containerY
+      }
+      if (dx !== 0 || dy !== 0)
+        pos = pos.add(new Point(dx, dy, integerZoom))
+    }
 
     if (this._lastDirection !== direction) {
       container.classList.remove('tsmap-tooltip-right', 'tsmap-tooltip-left', 'tsmap-tooltip-top', 'tsmap-tooltip-bottom')
