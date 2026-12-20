@@ -1,5 +1,46 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.3...v0.7.4)
+
+## ✨ Features
+
+- **geo**: add NaturalEarthCRS, graticules, and pseudocylindrical fitBounds ([d840b6b](https://github.com/stacksjs/ts-maps/commit/d840b6b)) _(by Chris)_
+- **svg-map,stx**: add zero-tile SSR SVG world map renderer and SvgWorldMap STX component ([7d53742](https://github.com/stacksjs/ts-maps/commit/7d53742)) _(by Chris)_
+- add config-driven HQ map integrations (#6304) ([d3c19b0](https://github.com/stacksjs/ts-maps/commit/d3c19b0)) _(by Glenn Michael Torregosa)_ ([#6304](https://github.com/stacksjs/ts-maps/issues/6304))
+
+## 🐛 Bug Fixes
+
+- **tooltip**: clamp tooltips to map viewport and refine chrome CSS ([7d6f4b6](https://github.com/stacksjs/ts-maps/commit/7d6f4b6)) _(by Chris)_
+- **geometry**: keep NaN-safe Point construction in Bounds, Polyline, and Polygon ([ce83622](https://github.com/stacksjs/ts-maps/commit/ce83622)) _(by Chris)_
+
+## ⚡ Performance Improvements
+
+- **vector,extrusion,sdf**: speed up hit-testing, segment clipping, Bounds, prism patching, and SDF blits ([df0ba6d](https://github.com/stacksjs/ts-maps/commit/df0ba6d)) _(by Chris)_
+- **expressions**: optimize legacy filter conversion, type assertions, and color coercion ([64d370e](https://github.com/stacksjs/ts-maps/commit/64d370e)) _(by Chris)_
+- **glyphs,tiles,mvt**: speed up glyph PBF decoding, tile URL templating, and flat MVT decoding ([b762402](https://github.com/stacksjs/ts-maps/commit/b762402)) _(by Chris)_
+- **bench**: add runtime benchmark suite and 7 CI latency budgets ([a552452](https://github.com/stacksjs/ts-maps/commit/a552452)) _(by Chris)_
+- **style,themes**: reduce allocations in style validation, string/format ops, and Snazzy theme import ([51c19e4](https://github.com/stacksjs/ts-maps/commit/51c19e4)) _(by Chris)_
+- **offline**: accelerate tile extraction, place deduplication, glyph scanning, and URL planning ([a4b0162](https://github.com/stacksjs/ts-maps/commit/a4b0162)) _(by Chris)_
+- **earcut,mvt,canvas**: add tri/quad earcut fast path and optimize MVT GeoJSON, Canvas bounds, and text sections ([1e022bb](https://github.com/stacksjs/ts-maps/commit/1e022bb)) _(by Chris)_
+- **bench**: add pipeline benchmark suite and 11 CI perf budgets ([22fb94d](https://github.com/stacksjs/ts-maps/commit/22fb94d)) _(by Chris)_
+- **symbols,geo,expressions**: accelerate grapheme/SDF shaping, geodesic math, sweep-line validation, and math ops ([aed47d8](https://github.com/stacksjs/ts-maps/commit/aed47d8)) _(by Chris)_
+- **router,nav**: accelerate offline road graph, A* search, and GPS route snapping ([894cacc](https://github.com/stacksjs/ts-maps/commit/894cacc)) _(by Chris)_
+- **terrain,roofs,heatmap**: accelerate hillshade shading, pitched 3D roofs, and heatmap rendering ([c75f007](https://github.com/stacksjs/ts-maps/commit/c75f007)) _(by Chris)_
+- **bench**: add compute hot-path benchmark suite and 12 CI perf budgets ([aa5b09b](https://github.com/stacksjs/ts-maps/commit/aa5b09b)) _(by Chris)_
+- **geojson,symbols,expressions**: accelerate GeoJSON clipping, clustering, label placement, and expression filters ([9de768a](https://github.com/stacksjs/ts-maps/commit/9de768a)) _(by Chris)_
+- **pmtiles,geo**: accelerate PMTiles decoding, Hilbert tile IDs, and boolean polygon clipping ([9d6db58](https://github.com/stacksjs/ts-maps/commit/9d6db58)) _(by Chris)_
+- **terrain,sdf,webgl**: accelerate SDF rasterization, DEM decoding, terrain meshing, and WebGL draws ([240570b](https://github.com/stacksjs/ts-maps/commit/240570b)) _(by Chris)_
+- **bench**: add rendering hot-path benchmark suite and CI perf budgets ([2466e44](https://github.com/stacksjs/ts-maps/commit/2466e44)) _(by Chris)_
+- **search**: speed up text folding and add benchmark suites with CI budgets ([e92046b](https://github.com/stacksjs/ts-maps/commit/e92046b)) _(by Chris)_
+- **core**: optimize polylabel, collision, spatial indexes, and expressions ([0bd9243](https://github.com/stacksjs/ts-maps/commit/0bd9243)) _(by Chris)_
+- **mvt**: inline varint decoding, direct tag decode, and lazy DataView ([adabace](https://github.com/stacksjs/ts-maps/commit/adabace)) _(by Chris)_
+- **webgl**: speed up 3D building meshing, paint evaluation, and occlusion picking ([d9af268](https://github.com/stacksjs/ts-maps/commit/d9af268)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _Glenn Michael Torregosa_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.3...v0.8.0)
 
 ## ✨ Features
