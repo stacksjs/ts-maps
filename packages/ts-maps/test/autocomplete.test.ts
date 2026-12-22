@@ -159,6 +159,56 @@ describe('AddressAutocompleteController', () => {
     expect(provider.searches.map(s => s.query)).toEqual(['venice'])
   })
 
+  test('asks once more after a short Retry-After, and only then fails', async () => {
+    const provider = new ManualProvider()
+    const c = new AddressAutocompleteController({ provider, debounce: 0 })
+    const errors: unknown[] = []
+    c.on('error', e => errors.push(e.error))
+    const busy = (retryAfter: number): Error => Object.assign(new Error('busy'), { retryAfter })
+
+    c.setQuery('venice')
+    provider.searches[0]!.reject(busy(10))
+    await flush()
+    expect(errors).toEqual([])
+    expect(c.state.loading).toBe(true)
+    await flush(30)
+    expect(provider.searches.map(s => s.query)).toEqual(['venice', 'venice'])
+    provider.searches[1]!.resolve([US])
+    await flush()
+    expect(c.state).toMatchObject({ loading: false, error: null })
+    expect(c.state.suggestions).toHaveLength(1)
+
+    // Busy twice, or for long: said at once.
+    c.setQuery('verona')
+    provider.searches[2]!.reject(busy(10))
+    await flush(30)
+    provider.searches[3]!.reject(busy(10))
+    await flush(30)
+    expect(errors).toHaveLength(1)
+    c.setQuery('vicenza')
+    provider.searches[4]!.reject(busy(60_000))
+    await flush()
+    expect(errors).toHaveLength(2)
+    expect(provider.searches).toHaveLength(5)
+  })
+
+  test('typing on, or clearing, drops the retry', async () => {
+    const provider = new ManualProvider()
+    const c = new AddressAutocompleteController({ provider, debounce: 0 })
+    c.setQuery('ven')
+    provider.searches[0]!.reject(Object.assign(new Error('busy'), { retryAfter: 20 }))
+    await flush()
+    c.setQuery('veni')
+    await flush(40)
+    expect(provider.searches.map(s => s.query)).toEqual(['ven', 'veni'])
+    provider.searches[1]!.reject(Object.assign(new Error('busy'), { retryAfter: 20 }))
+    await flush()
+    c.clear()
+    await flush(40)
+    expect(provider.searches).toHaveLength(2)
+    expect(c.state.loading).toBe(false)
+  })
+
   test('a failure is an error event and an empty list', async () => {
     const provider = new ManualProvider()
     const c = new AddressAutocompleteController({ provider, debounce: 0 })

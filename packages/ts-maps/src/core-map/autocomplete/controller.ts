@@ -92,6 +92,15 @@ function fromResult(result: GeocodingResult, index: number): AutocompleteSuggest
   }
 }
 
+/** The longest `Retry-After` worth waiting for: past this the person has typed on or given up. */
+const MAX_RETRY_WAIT_MS = 2000
+
+/** How long to wait before asking again, for an error that names a short wait (a busy or rate-limited provider). */
+function retryWait(error: any): number | undefined {
+  const wait = error?.retryAfter
+  return typeof wait === 'number' && wait >= 0 && wait <= MAX_RETRY_WAIT_MS ? wait : undefined
+}
+
 export class AddressAutocompleteController {
   options: AddressAutocompleteControllerOptions
   state: AddressAutocompleteState = { query: '', suggestions: [], highlighted: -1, loading: false, error: null, selected: null }
@@ -282,7 +291,7 @@ export class AddressAutocompleteController {
     }
   }
 
-  private request(query: string): void {
+  private request(query: string, retried = false): void {
     const provider = this.options.provider
     const controller = typeof AbortController === 'function' ? new AbortController() : undefined
     const ticket = {}
@@ -296,6 +305,12 @@ export class AddressAutocompleteController {
         return
       this.ticket = undefined
       this.abort = undefined
+      // Asked once more when the provider says when; still loading, not failed.
+      const wait = retried ? undefined : retryWait(error)
+      if (wait !== undefined) {
+        this.timer = setTimeout(() => this.request(query, true), wait)
+        return
+      }
       this.fail(query, error, true)
     }
     const landed = (suggestions: AutocompleteSuggestion[]): void => {

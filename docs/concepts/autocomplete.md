@@ -42,7 +42,7 @@ Any geocoder works. One with `suggest`/`retrieve` (MapsHQ, or a chain holding on
 | `types` | all | Only list these place types, e.g. `['address']`. |
 | `placeholder` | the input's | Placeholder text. |
 | `noResultsText` | `No results` | Shown when nothing matches. |
-| `errorText` | `Search is unavailable` | Shown when the provider fails. |
+| `errorText` | `Search is unavailable` | Shown when the provider fails. An error whose `retryAfter` is two seconds or less (a busy or rate-limited provider) is asked once more first. |
 | `renderSuggestion` | text and second line | `(suggestion) => string \| Node` for a row. |
 | `autofill` | — | Fields to fill from the chosen address: `line1`, `line2`, `city`, `region`, `postalCode`, `country`, each an element or a selector. |
 | `typeahead` | the provider's | `false` asks only on Enter, for a provider whose policy forbids search as you type. |
