@@ -252,19 +252,20 @@ describe('MapsHQGeocoder', () => {
     expect((await pending.catch(e => e)).name).toBe('AbortError')
   })
 
+  // A wait of two seconds or less is asked again first (test/autocomplete.test.ts).
   test('the geocoder control shows a 429 as its usual error', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const map = new Map(container, { zoomAnimation: false })
     map.setView([0, 0], 3)
-    const box: any = control.geocoder({ provider: make(mapsHQBackend({ status: 429, code: 'rate_limited', headers: { 'Retry-After': '2' } })), debounce: 0 }).addTo(map)
+    const box: any = control.geocoder({ provider: make(mapsHQBackend({ status: 429, code: 'rate_limited', headers: { 'Retry-After': '30' } })), debounce: 0 }).addTo(map)
     let reported: any
     map.on('geocodeerror', (e: any) => { reported = e })
     box._input.value = 'pennsylvania'
     box._input.dispatchEvent(new Event('input'))
     await new Promise(resolve => setTimeout(resolve, 5))
     expect(reported.error).toBeInstanceOf(MapsHQRateLimitError)
-    expect(reported.error.retryAfter).toBe(2000)
+    expect(reported.error.retryAfter).toBe(30000)
   })
 
   test('/v1/search and /v1/reverse also answer GazetteerGeocoder with a baseUrl and the key header', async () => {
