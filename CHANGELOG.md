@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.4...v0.7.5)
+
+## ✨ Features
+
+- **autocomplete**: ask a busy provider once more before saying search failed ([a2a8656](https://github.com/stacksjs/ts-maps/commit/a2a8656)) _(by Chris)_
+- **worker**: serve raster PMTiles archives from createTileWorker ([3007ed8](https://github.com/stacksjs/ts-maps/commit/3007ed8)) _(by Chris)_ ([#6308](https://github.com/stacksjs/ts-maps/issues/6308))
+
+## ✅ Tests
+
+- **mapshq**: report a 429 whose wait is too long to ask again ([353e7e5](https://github.com/stacksjs/ts-maps/commit/353e7e5)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.3...v0.7.4)
 
 ## ✨ Features
