@@ -475,6 +475,7 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
   function openArchive(bucket: R2Bucket, key: string, origin: string): { archive: PMTiles, source: R2Source } {
     const open = archives.get(key)
     if (open) {
+      open.source.readThrough(bucket)
       archives.delete(key)
       archives.set(key, open)
       return open

@@ -374,6 +374,43 @@ describe('GET /<archive>/{z}/{x}/{y}.pbf', () => {
     expect(bucket.reads.filter(r => r.key === ARCHIVE_KEY && r.range?.offset === 0)).toHaveLength(1)
   })
 
+  // Seen in production: an isolate answered every tile with an error while the same
+  // archive, read through the current request's binding, was fine (hqorgs/mapshq#238).
+  test('reads through the binding of the request at hand, not the one that opened the archive', async () => {
+    const lent = (): { bucket: R2Bucket, end: () => void } => {
+      let over = false
+      return {
+        end: () => { over = true },
+        bucket: {
+          head: key => bucket.head(key),
+          get: async (key, options) => {
+            if (over)
+              throw new Error('the request this binding came with is over')
+            return bucket.get(key, options)
+          },
+        } as R2Bucket,
+      }
+    }
+    const warn = console.warn
+    const warnings: unknown[] = []
+    console.warn = (...args: unknown[]) => { warnings.push(args) }
+    try {
+      for (const z of [3, 4, 5]) {
+        const [x, y] = lonLatToTile(z)
+        const { bucket: mine, end } = lent()
+        const res = await get(tilePath(z, x, y), undefined, { TILES: mine })
+        expect(res.status).toBe(200)
+        end()
+      }
+    }
+    finally {
+      console.warn = warn
+    }
+    // Not even one read had to be tried again, and the header was read once.
+    expect(warnings).toEqual([])
+    expect(bucket.reads.filter(r => r.key === ARCHIVE_KEY && r.range?.offset === 0)).toHaveLength(1)
+  })
+
   test('503, uncached and worth asking again, while the archive cannot be read', async () => {
     const read = bucket.get.bind(bucket)
     let down = true
