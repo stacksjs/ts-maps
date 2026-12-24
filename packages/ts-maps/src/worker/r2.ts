@@ -61,7 +61,7 @@ const DIRECTORY_CACHE_CONTROL = 'public, max-age=31536000, immutable'
  */
 export class R2Source implements Source {
   readonly key: string
-  private readonly bucket: R2Bucket
+  private bucket: R2Bucket
   private readonly cache?: WorkerCache
   private readonly cacheKeyPrefix: string
   private leafSection?: { start: number, end: number }
@@ -79,6 +79,15 @@ export class R2Source implements Source {
 
   getKey(): string {
     return this.key
+  }
+
+  /**
+   * Read through `bucket` from now on. A binding belongs to the request that
+   * brought it: kept for the life of an isolate it can stop answering, and
+   * then every read through it fails while the current request's own works.
+   */
+  readThrough(bucket: R2Bucket): void {
+    this.bucket = bucket
   }
 
   /** Cache writes started since the last call, for `ctx.waitUntil`. */
