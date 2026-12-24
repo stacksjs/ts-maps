@@ -45,7 +45,8 @@ export function retryAfterMs(response: Response, now: number = Date.now()): numb
   return Number.isNaN(date) ? undefined : Math.max(0, date - now)
 }
 
-function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+/** Wait, unless `signal` aborts first. */
+export function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
