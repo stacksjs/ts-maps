@@ -356,6 +356,40 @@ describe('GET /<archive>/{z}/{x}/{y}.pbf', () => {
     expect(cache.entries.has(`${HOST}/planet/20991231/0/0/0.pbf?cache=g2`)).toBe(false)
   })
 
+  // A reader is shared, so one failed read used to fail every tile of a view that was waiting on it.
+  test('one failed read costs no tile: a view asked for at once is served in full', async () => {
+    const read = bucket.get.bind(bucket)
+    let failures = 1
+    bucket.get = async (key, options) => {
+      if (key === ARCHIVE_KEY && failures-- > 0)
+        throw new Error('get: We encountered an internal error. Please try again. (10001)')
+      return read(key, options)
+    }
+    const view = await Promise.all([3, 4, 5].map((z) => {
+      const [x, y] = lonLatToTile(z)
+      return get(`/planet/20261006/${z}/${x}/${y}.pbf`)
+    }))
+    expect(view.map(res => res.status)).toEqual([200, 200, 200])
+    // One reader replaced the failed one: a single header read, shared by all three.
+    expect(bucket.reads.filter(r => r.key === ARCHIVE_KEY && r.range?.offset === 0)).toHaveLength(1)
+  })
+
+  test('503, uncached and worth asking again, while the archive cannot be read', async () => {
+    const read = bucket.get.bind(bucket)
+    let down = true
+    bucket.get = async (key, options) => {
+      if (key === ARCHIVE_KEY && down)
+        throw new Error('get: We encountered an internal error. Please try again. (10001)')
+      return read(key, options)
+    }
+    const failed = await get(`/planet/20261006/5/${x5}/${y5}.pbf`)
+    expect(failed.status).toBe(503)
+    expect(failed.headers.get('Retry-After')).toBe('1')
+    expect(failed.headers.get('Cache-Control')).toBe('no-store')
+    down = false
+    expect((await get(`/planet/20261006/5/${x5}/${y5}.pbf`)).status).toBe(200)
+  })
+
   test('keeps leaf directories in the Cache API for the next cold isolate', async () => {
     const header = parseHeader(archiveBytes)
     const leafReads = (): number => bucket.reads.filter(({ key, range }) =>

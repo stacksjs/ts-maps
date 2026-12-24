@@ -490,8 +490,38 @@ export function createTileWorker(options: TileWorkerOptions = {}): TileWorker {
     return opened
   }
 
-  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, extension: string, ctx: ExecutionContext): Promise<{ response: Response, cacheable: boolean, bytes: number, rawBody?: Uint8Array | null, encoding?: string }> {
-    const { archive, source } = openArchive(bucket, archiveKey, origin)
+  interface TileResult { response: Response, cacheable: boolean, bytes: number, rawBody?: Uint8Array | null, encoding?: string }
+
+  /**
+   * A tile cut from the archive. A reader is shared by every request in the
+   * isolate, so one read that fails in R2 fails every tile waiting on it: a
+   * whole map view at once. The failed reader is dropped and the tile read
+   * once more through a new one; when that fails too the answer is a 503 the
+   * client may ask again, never cached.
+   */
+  async function tileResponse(bucket: R2Bucket, archiveKey: string, origin: string, z: number, x: number, y: number, extension: string, ctx: ExecutionContext): Promise<TileResult> {
+    const opened = openArchive(bucket, archiveKey, origin)
+    try {
+      return await cutTile(opened, archiveKey, z, x, y, extension, ctx)
+    }
+    catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn(`[ts-maps/worker] ${archiveKey} ${z}/${x}/${y}: read failed, trying once more`, error)
+    }
+    // Only the first to fail throws the reader away; the rest share its replacement.
+    if (archives.get(archiveKey) === opened)
+      archives.delete(archiveKey)
+    try {
+      return await cutTile(openArchive(bucket, archiveKey, origin), archiveKey, z, x, y, extension, ctx)
+    }
+    catch (error) {
+      // eslint-disable-next-line no-console
+      console.error(`[ts-maps/worker] ${archiveKey} ${z}/${x}/${y}: read failed twice`, error)
+      return { response: text(503, 'Tile archive unavailable', NO_STORE, { 'Retry-After': '1' }), cacheable: false, bytes: 0 }
+    }
+  }
+
+  async function cutTile({ archive, source }: { archive: PMTiles, source: R2Source }, archiveKey: string, z: number, x: number, y: number, extension: string, ctx: ExecutionContext): Promise<TileResult> {
     try {
       const [header, version] = await Promise.all([archive.getHeader(), archive.getVersion()])
 

@@ -57,6 +57,7 @@ import { WebGLUnsupportedError } from '../../renderer/webgl/GLContext'
 import { WebGLTileRenderer } from '../../renderer/webgl/WebGLTileRenderer'
 import { globeProject } from '../../map/GlobeView'
 import { polygonLabelPoints } from '../../symbols/polylabel'
+import { fetchTile } from './fetchTile'
 import { GridLayer } from './GridLayer'
 import { composeTileUrl, getSubdomain } from './urlTemplate'
 
@@ -2934,7 +2935,7 @@ export class VectorTileMapLayer extends GridLayer {
     else if (typeof this.options!.crossOrigin === 'string')
       fetchInit.credentials = 'include'
 
-    const response = await fetch(request?.url ?? url, requestInitFor(request, fetchInit))
+    const response = await fetchTile(request?.url ?? url, requestInitFor(request, fetchInit), entry.abort.signal)
     if (!response.ok)
       throw new Error(`HTTP ${response.status} fetching ${url}`)
     return new Uint8Array(await response.arrayBuffer())

@@ -450,7 +450,7 @@ describe('VectorTileMapLayer: shared ancestor decoding', () => {
     restoreFetch = installFetchStub(async () => {
       attempt += 1
       return attempt === 1
-        ? responseFrom(new Uint8Array(), { status: 500 })
+        ? responseFrom(new Uint8Array(), { status: 404 })
         : responseFrom(bytes, { status: 200 })
     })
 
@@ -465,6 +465,21 @@ describe('VectorTileMapLayer: shared ancestor decoding', () => {
 
     const second = await createTileOnLayer(layer, tileCoords(1, 0, 5)).ready
     expect(second.err).toBeNull()
+  })
+
+  test('a host that is briefly unable to answer leaves no hole in the map', async () => {
+    let attempt = 0
+    const bytes = encodeWaterTile()
+    restoreFetch = installFetchStub(async () => {
+      attempt += 1
+      return attempt === 1 ? responseFrom(new Uint8Array(), { status: 500 }) : responseFrom(bytes, { status: 200 })
+    })
+
+    const map = new Map(createContainer(), { center: [0, 0], zoom: 5 })
+    stampSize(map, 512, 512)
+    const tile = await createTileOnLayer(overzoomLayer(map), tileCoords(0, 0, 5)).ready
+    expect(tile.err).toBeNull()
+    expect(attempt).toBe(2)
   })
 })
 
