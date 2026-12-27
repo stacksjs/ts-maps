@@ -36,9 +36,33 @@ partly translated language still reads whole.
 control.offlineMaps({ locale: 'en' }).addTo(map) // English on a German map
 ```
 
-The words on the map itself, its street and place names, come from the
-tiles, not from here. Search asks its online geocoder for names in
-`language` when you set it.
+Search asks its online geocoder for names in `language` when you set it.
+
+## The names on the map
+
+Street and place names come from the tiles, so the style chooses them. By
+default each is in its local language; give a built-in style a `language` to
+change that:
+
+```ts
+styles.light({ url: BASEMAP, language: 'en' }) // Germany, Athens, South America
+```
+
+A label then shows the first of these the tiles have: the name in that
+language (`name:en` or `name_en`), the name in Latin letters
+(`name:latin`) if the language is written in them, and the local name. Which
+languages there are depends on the tiles; OpenMapTiles ones always have
+English and German.
+
+`styles.withLanguage(style, 'de')` does the same for a style built elsewhere,
+and switches a map that is already showing:
+
+```ts
+map.setStyle(styles.withLanguage(style, 'de'))
+```
+
+Where OpenStreetMap keeps several names in one value, as in
+`América do Sul;América del Sur`, the label shows the first.
 
 `control.geocoder()`, `control.layers()` and `control.scale()` are not
 translated. The geocoder takes `placeholder`, `errorText` and

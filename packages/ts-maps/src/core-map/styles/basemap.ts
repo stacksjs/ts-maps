@@ -1,6 +1,7 @@
 import type { Style as StyleSpec } from '../style-spec/types'
 import type { Palette } from './palette'
 import { DARK, DELIVERY_DARK, DELIVERY_LIGHT, LIGHT } from './palette'
+import { labelName } from './labels'
 import { POI_ICON_PREFIX, POI_MUTED_DARK_PREFIX, POI_MUTED_PREFIX, poiCategoryExpression, poiColorExpression } from '../symbols/poiIcons'
 
 /**
@@ -54,6 +55,13 @@ export interface BasemapStyleOptions {
    * `text-font` stack; a face left out keeps the default.
    */
   fonts?: BasemapFonts
+  /**
+   * The language of the labels, such as `'de'`: a place's name in it, where
+   * the tiles have one (`name:de` or `name_de`), else its name in Latin
+   * letters where the language uses them, else the local name. Without it,
+   * every label is in the local language.
+   */
+  language?: string
   /**
    * Read tiles through the shared offline cache, so the basemap draws from
    * what a "download for offline" stored. See `offlineCache` on a source.
@@ -147,6 +155,7 @@ function rasterStyle(palette: Palette, options: BasemapStyleOptions, name: strin
 }
 
 function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: string): StyleSpec {
+  const label = labelName(options.language)
   const layer = { ...OPENMAPTILES, ...options.sourceLayers }
 
   return {
@@ -424,7 +433,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
           ['>=', ['zoom'], 14],
         ],
         layout: {
-          'text-field': ['get', 'name'],
+          'text-field': label,
           'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 12, 19, 14],
           'symbol-placement': 'line',
           'text-max-angle': 30,
@@ -468,7 +477,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         ],
         layout: {
           'icon-image': ['concat', POI_ICON_PREFIX, poiCategoryExpression()],
-          'text-field': ['get', 'name'],
+          'text-field': label,
           'text-size': ['interpolate', ['linear'], ['zoom'], 15, 11, 18, 13],
           'text-anchor': 'left',
           'text-offset': [1.15, 0],
@@ -488,7 +497,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         source: SOURCE_ID,
         'source-layer': layer.waterName,
         layout: {
-          'text-field': ['get', 'name'],
+          'text-field': label,
           'text-font': ['Italic'],
           'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 10, 13, 16, 15],
           'text-max-width': 7,
@@ -510,7 +519,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         minzoom: 10,
         filter: ['in', ['get', 'class'], ['literal', ['suburb', 'quarter', 'neighbourhood', 'hamlet', 'isolated_dwelling', 'island']]],
         layout: {
-          'text-field': ['get', 'name'],
+          'text-field': label,
           'text-font': ['Semibold'],
           'text-transform': 'uppercase',
           'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 16, 12],
@@ -532,7 +541,7 @@ function vectorStyle(palette: Palette, options: BasemapStyleOptions, name: strin
         'source-layer': layer.place,
         filter: ['!', ['in', ['get', 'class'], ['literal', ['suburb', 'quarter', 'neighbourhood', 'hamlet', 'isolated_dwelling', 'island']]]],
         layout: {
-          'text-field': ['get', 'name'],
+          'text-field': label,
           'text-font': ['Semibold'],
           'text-size': [
             'interpolate',

@@ -10,6 +10,7 @@
 import type { Style as StyleSpec } from '../style-spec/types'
 import type { BasemapStyleOptions } from './basemap'
 import { dark, light } from './basemap'
+import { labelName } from './labels'
 
 /** A colour per kind of line. */
 export const TRANSIT_COLORS: Record<string, string> = {
@@ -90,7 +91,7 @@ export function transit(options: BasemapStyleOptions & { theme?: 'light' | 'dark
       'source-layer': poi,
       minzoom: 13,
       filter: ['all', ['in', ['get', 'class'], ['literal', ['railway', 'bus']]], ['in', ['coalesce', ['get', 'subclass'], ''], ['literal', STATIONS]], ['has', 'name']],
-      layout: { 'text-field': ['get', 'name'], 'text-font': ['Semibold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 8 },
+      layout: { 'text-field': labelName(options.language), 'text-font': ['Semibold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 8 },
       paint: { 'text-color': isDark ? '#f2f2f7' : '#1d1d1f', 'text-halo-color': isDark ? '#12141a' : '#ffffff', 'text-halo-width': 1.5 },
     },
   ]

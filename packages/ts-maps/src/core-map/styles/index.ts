@@ -2,6 +2,7 @@
 
 export { buildBasemap, dark, delivery, light } from './basemap'
 export type { BasemapFonts, BasemapStyleOptions, DeliveryStyleOptions, SourceLayerKey } from './basemap'
+export { labelName, withLanguage } from './labels'
 export { MAPSHQ_TILES_URL, mapshq, mapshqRequestHeaders } from './mapshq'
 export type { MapsHQStyleOptions } from './mapshq'
 export { defineTheme, fromSnazzyMaps, getTheme, listThemes, snazzyToPalette, theme, themes } from './themes'
