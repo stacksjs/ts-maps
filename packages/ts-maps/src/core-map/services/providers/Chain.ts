@@ -12,6 +12,37 @@ import { hasSuggest } from '../session'
 /** How many suggestion ids the chain remembers the provider of. */
 const REMEMBERED = 500
 
+/** What the chain was asked for. */
+export type GeocoderChainOperation = 'search' | 'reverse' | 'suggest'
+
+/** The member that answered. Never holds the query or a result, so it is safe to log. */
+export interface GeocoderChainAnswer {
+  /** The member's `name`. */
+  provider: string
+  operation: GeocoderChainOperation
+  /** How many results it gave. */
+  count: number
+  /** Milliseconds that member took, without those asked before it. */
+  ms: number
+}
+
+/** A member that did not answer. Never holds the query. */
+export interface GeocoderChainFallback {
+  /** The member's `name`. */
+  provider: string
+  operation: GeocoderChainOperation
+  /**
+   * `error`: it failed. `rate-limited`: it said so, now or before, in which
+   * case it was not asked again. `empty`: it had no results, and the chain
+   * falls through on that.
+   */
+  reason: 'error' | 'rate-limited' | 'empty'
+  /** What it threw; absent when it was not asked, or was empty. */
+  error?: unknown
+  /** Milliseconds it took; 0 when it was not asked. */
+  ms: number
+}
+
 export interface GeocoderChainOptions {
   /**
    * Ask the next provider when one answers with nothing, as well as when it
@@ -20,6 +51,20 @@ export interface GeocoderChainOptions {
    * the first provider has no answer to.
    */
   fallThroughOnEmpty?: boolean
+  /** Called once for each call that a member answered, with which one it was. */
+  onAnswer?: (answer: GeocoderChainAnswer) => void
+  /** Called for each member that did not answer, before the next is asked. */
+  onFallback?: (fallback: GeocoderChainFallback) => void
+}
+
+/** Tell a hook, whose own failure is not the search's. */
+function tell<T>(hook: ((event: T) => void) | undefined, event: T): void {
+  try {
+    hook?.(event)
+  }
+  catch (err) {
+    console.error('[ts-maps] a GeocoderChain hook threw', err)
+  }
 }
 
 function withoutSession(opts: GeocoderSuggestOptions): GeocoderOptions {
@@ -39,6 +84,7 @@ export class GeocoderChain implements GeocoderProvider {
   autocomplete: boolean
   attribution?: string
   private fallThroughOnEmpty: boolean
+  private hooks: Pick<GeocoderChainOptions, 'onAnswer' | 'onFallback'>
   private skipUntil = new Map<GeocoderProvider, number>()
   /** Which member each suggestion came from, and the result for those made from a `search`. */
   private origins = new Map<string, { provider: GeocoderProvider, result?: GeocodingResult }>()
@@ -61,6 +107,7 @@ export class GeocoderChain implements GeocoderProvider {
     this.name = `chain(${providers.map(p => p.name).join(',')})`
     this.autocomplete = providers.some(p => p.autocomplete !== false)
     this.fallThroughOnEmpty = options.fallThroughOnEmpty ?? false
+    this.hooks = { onAnswer: options.onAnswer, onFallback: options.onFallback }
     if (providers.some(p => hasSuggest(p))) {
       this.suggest = (query, opts) => this.runSuggest(query, opts)
       this.retrieve = (id, opts) => this.runRetrieve(id, opts)
@@ -68,15 +115,15 @@ export class GeocoderChain implements GeocoderProvider {
   }
 
   search(query: string, opts?: GeocoderOptions): Promise<GeocodingResult[]> {
-    return this.run(p => p.search(query, opts))
+    return this.run('search', p => p.search(query, opts))
   }
 
   reverse(center: LatLngLike, opts?: GeocoderOptions): Promise<GeocodingResult[]> {
-    return this.run(p => p.reverse(center, opts))
+    return this.run('reverse', p => p.reverse(center, opts))
   }
 
   private async runSuggest(query: string, opts?: GeocoderSuggestOptions): Promise<GeocodingSuggestion[]> {
-    return this.run(async (provider) => {
+    return this.run('suggest', async (provider) => {
       if (hasSuggest(provider)) {
         const suggestions = await provider.suggest(query, opts)
         for (const s of suggestions)
@@ -119,20 +166,28 @@ export class GeocoderChain implements GeocoderProvider {
       this.origins.delete(this.origins.keys().next().value!)
   }
 
-  private async run<T>(ask: (provider: GeocoderProvider) => Promise<T[]>): Promise<T[]> {
+  private async run<T>(operation: GeocoderChainOperation, ask: (provider: GeocoderProvider) => Promise<T[]>): Promise<T[]> {
     let failure: unknown
     let answered = false
     for (const provider of this.providers) {
-      if ((this.skipUntil.get(provider) ?? 0) > Date.now())
+      const member = { provider: provider.name, operation }
+      if ((this.skipUntil.get(provider) ?? 0) > Date.now()) {
+        tell(this.hooks.onFallback, { ...member, reason: 'rate-limited', ms: 0 })
         continue
+      }
+      const asked = performance.now()
       try {
         const results = await ask(provider)
         const credit = (provider as GeocoderProvider & { attribution?: string }).attribution
         if (typeof credit === 'string' && credit)
           this.attribution = credit
         answered = true
-        if (results.length || !this.fallThroughOnEmpty)
+        const ms = performance.now() - asked
+        if (results.length || !this.fallThroughOnEmpty) {
+          tell(this.hooks.onAnswer, { ...member, count: results.length, ms })
           return results
+        }
+        tell(this.hooks.onFallback, { ...member, reason: 'empty', ms })
       }
       catch (err) {
         if (isAbort(err))
@@ -140,6 +195,7 @@ export class GeocoderChain implements GeocoderProvider {
         if (err instanceof RateLimitError)
           this.skipUntil.set(provider, Date.now() + err.retryAfter)
         failure = err
+        tell(this.hooks.onFallback, { ...member, reason: err instanceof RateLimitError ? 'rate-limited' : 'error', error: err, ms: performance.now() - asked })
       }
     }
     if (!answered && failure)

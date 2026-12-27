@@ -164,6 +164,76 @@ describe('GeocoderChain', () => {
   })
 })
 
+describe('which member of a GeocoderChain answered (#6314)', () => {
+  type Event = Record<string, unknown>
+  /** A chain that writes down its hooks' events, without the times. */
+  function watched(members: GeocoderProvider[], options: { fallThroughOnEmpty?: boolean } = {}): { chain: GeocoderChain, events: Event[], times: number[] } {
+    const events: Event[] = []
+    const times: number[] = []
+    const note = (kind: string) => ({ ms, ...event }: { ms: number }): void => {
+      times.push(ms)
+      events.push({ kind, ...event })
+    }
+    return { chain: new GeocoderChain(members, { ...options, onAnswer: note('answer'), onFallback: note('fallback') }), events, times }
+  }
+
+  test('names the member that answered and the one that failed before it', async () => {
+    const down = new Error('down')
+    const { chain, events, times } = watched([fixed('paid', down), fixed('free', [result('B')])])
+    await chain.search('12 Private Road')
+    expect(events).toEqual([
+      { kind: 'fallback', provider: 'paid', operation: 'search', reason: 'error', error: down },
+      { kind: 'answer', provider: 'free', operation: 'search', count: 1 },
+    ])
+    expect(times.every(ms => ms >= 0)).toBe(true)
+    expect(JSON.stringify(events)).not.toContain('Private Road')
+  })
+
+  test('tells a rate limit apart, also while the member is skipped', async () => {
+    const { chain, events } = watched([fixed('paid', new RateLimitError('paid', 60_000)), fixed('free', [])])
+    await chain.search('x')
+    await chain.search('y')
+    expect(events.map(({ kind, provider, reason, count }) => [kind, provider, reason ?? count])).toEqual([
+      ['fallback', 'paid', 'rate-limited'],
+      ['answer', 'free', 0],
+      ['fallback', 'paid', 'rate-limited'],
+      ['answer', 'free', 0],
+    ])
+    expect(events[2]!.error).toBeUndefined()
+  })
+
+  test('tells each of two searches at once its own member', async () => {
+    const slow: GeocoderProvider = { ...fixed('slow', []), name: 'slow', search: query => query === 'x' ? new Promise(done => setTimeout(done, 20, [result('A')])) : Promise.reject(new Error('down')) }
+    const { chain, events } = watched([slow, fixed('free', [result('B'), result('C')])])
+    await Promise.all([chain.search('x'), chain.search('y')])
+    expect(events.filter(event => event.kind === 'answer')).toEqual([
+      { kind: 'answer', provider: 'free', operation: 'search', count: 2 },
+      { kind: 'answer', provider: 'slow', operation: 'search', count: 1 },
+    ])
+  })
+
+  test('says when an empty answer was passed over', async () => {
+    const { chain, events } = watched([fixed('regional', []), fixed('global', [result('B')])], { fallThroughOnEmpty: true })
+    await chain.search('x')
+    expect(events[0]).toEqual({ kind: 'fallback', provider: 'regional', operation: 'search', reason: 'empty' })
+  })
+
+  test('an abort is nobody\'s answer, and a hook that throws does not fail the search', async () => {
+    const { chain, events } = watched([fixed('a', new DOMException('Aborted', 'AbortError'))])
+    await expect(chain.search('x')).rejects.toThrow('Aborted')
+    expect(events).toEqual([])
+    const logged = console.error
+    console.error = () => {}
+    try {
+      const loud = new GeocoderChain([fixed('b', [result('B')])], { onAnswer: () => { throw new Error('log is full') } })
+      expect(await loud.search('x')).toEqual([result('B')])
+    }
+    finally {
+      console.error = logged
+    }
+  })
+})
+
 describe('PhotonGeocoder coordinate validation and userAgent header', () => {
   test('skips features with missing or non-finite coordinates and sends optional userAgent', async () => {
     let seenHeaders: Record<string, string> | undefined

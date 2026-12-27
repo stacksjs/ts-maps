@@ -59,7 +59,7 @@ export type {
   VerifiedAddress,
 } from './providers/AddressVerifier'
 export { GeocoderChain, geocoderChain } from './providers/Chain'
-export type { GeocoderChainOptions } from './providers/Chain'
+export type { GeocoderChainAnswer, GeocoderChainFallback, GeocoderChainOperation, GeocoderChainOptions } from './providers/Chain'
 export { GazetteerGeocoder } from './providers/Gazetteer'
 export type { GazetteerGeocoderOptions } from './providers/Gazetteer'
 export { GoogleDirections, GoogleGeocoder } from './providers/Google'

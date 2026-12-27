@@ -247,6 +247,20 @@ An empty answer is an answer: the chain stops there. Pass
 `{ fallThroughOnEmpty: true }` as the second argument to go on to the next
 provider, which suits a regional instance in front of a global one, at the
 cost of a second request for every query the first cannot answer.
+
+To see how often the second one has to step in, listen to the chain:
+
+```ts
+services.geocoderChain([paid, free], {
+  onAnswer: ({ provider, count, ms }) => log('geocoded', { provider, count, ms }),
+  onFallback: ({ provider, reason, ms }) => log('geocoder fell back', { provider, reason, ms }),
+})
+```
+
+`onAnswer` names the provider that answered this call, also when several run at
+once. `onFallback` is called for each one that did not: `reason` is `error`,
+`rate-limited` or, with `fallThroughOnEmpty`, `empty`. Neither is given the
+query or the results, so both are safe to log.
 [Services](./services.md#geocoding) covers the providers themselves.
 
 ## Your own search UI
