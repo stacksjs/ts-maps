@@ -25,6 +25,22 @@ function mergeDeps(children: CompiledExpression[]): {
   return { dependsOnZoom: z, dependsOnFeature: f, dependsOnFeatureState: s }
 }
 
+/**
+ * The names in scope while a `let` compiles its body, innermost last. A `var`
+ * has to say what its value depends on: an operator that takes "nothing" for
+ * a constant evaluates it once, while compiling, when nothing is bound yet.
+ */
+const scopes: Array<Map<string, CompiledExpression>> = []
+
+function bound(name: string): CompiledExpression | undefined {
+  for (let i = scopes.length - 1; i >= 0; i--) {
+    const value = scopes[i]!.get(name)
+    if (value)
+      return value
+  }
+  return undefined
+}
+
 export function registerBindingOps(): void {
   registerOperator('let', (args, compile, path) => {
     // name/value pairs, then a single body: an odd argument count.
@@ -42,7 +58,14 @@ export function registerBindingOps(): void {
       values.push(compile(args[i + 1], 'value', path.concat(i + 2)))
     }
 
-    const body = compile(args[args.length - 1], 'value', path.concat(args.length))
+    scopes.push(new Map(names.map((name, i) => [name, values[i]!])))
+    let body: CompiledExpression
+    try {
+      body = compile(args[args.length - 1], 'value', path.concat(args.length))
+    }
+    finally {
+      scopes.pop()
+    }
 
     return {
       evaluate: (ctx: EvaluationContext) => {
@@ -66,6 +89,11 @@ export function registerBindingOps(): void {
     if (typeof name !== 'string')
       throw new ExpressionError(`"var": name must be a string, got ${typeof name}`, ['var', ...args], path)
 
+    const value = bound(name)
+    // A constant is itself wherever it is named.
+    if (value && !value.dependsOnZoom && !value.dependsOnFeature && !value.dependsOnFeatureState)
+      return value
+
     return {
       evaluate: (ctx: EvaluationContext) => {
         // An unbound name is a style bug, not a missing value: returning null
@@ -75,11 +103,9 @@ export function registerBindingOps(): void {
         return ctx.bindings[name]
       },
       returnType: 'value',
-      // A bound value's own dependencies are already merged by the enclosing
-      // `let`, which is the only thing that can make this reachable.
-      dependsOnZoom: false,
-      dependsOnFeature: false,
-      dependsOnFeatureState: false,
+      dependsOnZoom: value?.dependsOnZoom ?? false,
+      dependsOnFeature: value?.dependsOnFeature ?? false,
+      dependsOnFeatureState: value?.dependsOnFeatureState ?? false,
     }
   })
 }

@@ -64,6 +64,14 @@ describe('let / var', () => {
     expect(() => run(['var', 'nope'])).toThrow(ExpressionError)
   })
 
+  test('a variable is not taken for a constant by an operator that works those out beforehand', () => {
+    const first = (name: string) => evaluate(['let', 'n', ['get', 'name'], ['case', ['in', ';', ['var', 'n']], ['slice', ['var', 'n'], 0, ['index-of', ';', ['var', 'n']]], ['var', 'n']]], { zoom: 0, feature: { type: 1, properties: { name } } })
+    expect(first('A;B')).toBe('A')
+    expect(first('A')).toBe('A')
+    expect(run(['let', 'list', ['literal', [1, 2, 3, 4]], ['in', 3, ['var', 'list']]])).toBe(true)
+    expect(run(['let', 'n', 1, ['let', 'n', ['get', 'name'], ['in', 'x', ['var', 'n']]]])).toBe(false)
+  })
+
   test('malformed let is rejected at compile time', () => {
     expect(() => run(['let', 'a', 1])).toThrow(ExpressionError)
     expect(() => run(['let', 2, 1, ['var', 'a']])).toThrow(ExpressionError)
