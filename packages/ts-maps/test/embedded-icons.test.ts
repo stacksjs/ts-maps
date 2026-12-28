@@ -26,4 +26,12 @@ describe('embedded icons', () => {
     expect(css).toContain('data:image/svg+xml')
     expect(LAYERS_TOGGLE_DATA_URI.startsWith('data:')).toBe(true)
   })
+
+  test('a page\'s own max-width does not shrink what a custom pane holds', () => {
+    // A pane has no width: `max-width: 100%` on images, as Tailwind sets it, left nothing of a marker there.
+    const css = readFileSync(join(import.meta.dir, '../src/core-map/ts-maps.css'), 'utf8')
+    const reset = css.match(/[^{}]*\{\s*max-width: none !important;[^}]*\}/g)!.join('')
+    for (const selector of ['.tsmap-pane > svg', '.tsmap-pane > canvas', '.tsmap-pane > img.tsmap-marker-icon', '.tsmap-pane > img.tsmap-marker-shadow'])
+      expect(reset).toContain(selector)
+  })
 })

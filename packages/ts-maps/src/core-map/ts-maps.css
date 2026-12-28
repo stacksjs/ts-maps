@@ -55,13 +55,18 @@
 /* .tsmap-container img: map is broken in FF if you have max-width: 100% on tiles */
 
 .tsmap-container {
-  .tsmap-overlay-pane svg {
+  /* A pane has no width, so a page's own `max-width: 100%` would leave nothing: in any pane, a custom one too. */
+  .tsmap-overlay-pane svg,
+  .tsmap-pane > svg,
+  .tsmap-pane > canvas {
     max-width: none !important;
     max-height: none !important;
   }
 
   .tsmap-marker-pane img,
   .tsmap-shadow-pane img,
+  .tsmap-pane > img.tsmap-marker-icon,
+  .tsmap-pane > img.tsmap-marker-shadow,
   .tsmap-tile-pane img,
   img.tsmap-image-layer,
   .tsmap-tile {
