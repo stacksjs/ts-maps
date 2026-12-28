@@ -23,7 +23,8 @@ import { Pbf } from '../proto'
  * at, including one of our own.
  *
  * What it draws: `background`, `fill`, `fill-extrusion` (flat, as seen from
- * straight above), `line`, and `symbol` text at points. What it leaves out:
+ * straight above), `line`, and `symbol` text at points, then your own `areas`
+ * and `markers` on top. What it leaves out:
  * raster and hillshade sources, icons, and labels that follow a line, none of
  * which a static figure at this scale misses.
  */
@@ -55,6 +56,33 @@ export interface StaticMapLabel {
   haloWidth: number
   opacity: number
   letterSpacing: number
+}
+
+/** A place to point at, drawn over the map. */
+export interface StaticMapMarker {
+  lat: number
+  lng: number
+  /** `'pin'` stands on the place with its tip, `'dot'` is centred on it. Default `'pin'`. */
+  variant?: 'pin' | 'dot'
+  /** Any CSS colour. Default `#c2410c`. */
+  color?: string
+  /** The dot in a pin's head, or the ring around a dot. Default `#ffffff`. */
+  coreColor?: string
+  /** Read out for the marker, as its `<title>`. */
+  title?: string
+}
+
+/** A circle on the ground, such as a delivery area or roughly where something is. */
+export interface StaticMapArea {
+  lat: number
+  lng: number
+  /** In metres. */
+  radius: number
+  /** Any CSS colour. Default `#c2410c`. */
+  color?: string
+  /** How solid the filling is, 0 to 1. Default 0.16. */
+  fillOpacity?: number
+  title?: string
 }
 
 export interface StaticMapOptions {
@@ -92,6 +120,17 @@ export interface StaticMapOptions {
    * may enter: where a caller will draw its own text, such as a credit line.
    */
   reserve?: Array<[number, number, number, number]>
+  /** Circles drawn over the map and its labels, under the markers. */
+  areas?: StaticMapArea[]
+  /** Pins and dots drawn last. No label is placed under one. */
+  markers?: StaticMapMarker[]
+  /**
+   * How far, in output pixels, a line may move when points nobody could tell
+   * apart are left out. A map of a whole country carries many points per
+   * pixel, and leaving them out makes it several times smaller. Defaults to
+   * 0.3; 0 keeps every point.
+   */
+  tolerance?: number
 }
 
 export interface StaticMap {
@@ -144,6 +183,11 @@ export function staticMapView(points: LngLat[], width: number, height: number, p
     top: (minY + maxY) / 2 - height / 2 / scale,
     scale,
   }
+}
+
+/** Where a place lies in a drawing of `view`, in output pixels. It may lie outside of it. */
+export function staticMapPoint(view: StaticMapView, place: LngLat): [number, number] {
+  return [(mercatorX(place.lng) - view.left) * view.scale, (mercatorY(place.lat) - view.top) * view.scale]
 }
 
 /** The style zoom at which one world unit spans `scale` pixels: 512px tiles. */
@@ -495,6 +539,86 @@ function round(value: number): string {
   return String(Math.round(value * 10) / 10)
 }
 
+type Point = [number, number]
+
+/** The line without the points that lie within `tolerance` of it (Douglas-Peucker). */
+function simplifyLine(points: Point[], tolerance: number): Point[] {
+  if (tolerance <= 0 || points.length < 3)
+    return points
+  const keep = new Uint8Array(points.length)
+  keep[0] = 1
+  keep[points.length - 1] = 1
+  // A stack of its own: a coastline is long enough to overflow the call stack.
+  const spans: Point[] = [[0, points.length - 1]]
+  while (spans.length > 0) {
+    const [from, to] = spans.pop()!
+    const a = points[from]!
+    const b = points[to]!
+    let furthest = tolerance
+    let at = -1
+    for (let i = from + 1; i < to; i++) {
+      const distance = distanceToSegment(points[i]![0], points[i]![1], a, b)
+      if (distance > furthest) {
+        furthest = distance
+        at = i
+      }
+    }
+    if (at >= 0) {
+      keep[at] = 1
+      spans.push([from, at], [at, to])
+    }
+  }
+  return points.filter((_, i) => keep[i] === 1)
+}
+
+/** Whether any of a shape can show in the drawing, `margin` pixels around it included. */
+function touchesDrawing(points: Point[], width: number, height: number, margin: number): boolean {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const [x, y] of points) {
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x)
+    bottom = Math.max(bottom, y)
+  }
+  return right >= -margin && left <= width + margin && bottom >= -margin && top <= height + margin
+}
+
+const EARTH_CIRCUMFERENCE = 40075016.686
+const MARKER_COLOR = '#c2410c'
+
+function titled(tag: string, title: string | undefined): string {
+  return title
+    ? `<g role="img" aria-label="${escapeXml(title)}"><title>${escapeXml(title)}</title>${tag}</g>`
+    : `<g aria-hidden="true">${tag}</g>`
+}
+
+function areaMarkup(area: StaticMapArea, view: StaticMapView): string {
+  const [x, y] = staticMapPoint(view, area)
+  // Mercator stretches the ground by 1 / cos(latitude), and a metre with it.
+  const radius = area.radius / (EARTH_CIRCUMFERENCE * Math.cos(area.lat * Math.PI / 180)) * view.scale
+  const color = escapeXml(area.color ?? MARKER_COLOR)
+  return titled(`<circle cx="${round(x)}" cy="${round(y)}" r="${round(radius)}" fill="${color}" fill-opacity="${area.fillOpacity ?? 0.16}" stroke="${color}" stroke-width="1.5" stroke-opacity="0.7"/>`, area.title)
+}
+
+function markerMarkup(marker: StaticMapMarker, view: StaticMapView): string {
+  const [x, y] = staticMapPoint(view, marker)
+  const color = escapeXml(marker.color ?? MARKER_COLOR)
+  const core = escapeXml(marker.coreColor ?? '#ffffff')
+  const shape = marker.variant === 'dot'
+    ? `<circle r="7" fill="${color}" stroke="${core}" stroke-width="2.5"/>`
+    : `<ellipse rx="6" ry="2.2" fill="#000000" fill-opacity="0.22"/><path d="M0 0C-3.5 -7 -13 -12.5 -13 -22A13 13 0 0 1 13 -22C13 -12.5 3.5 -7 0 0Z" fill="${color}" stroke="${core}" stroke-width="1.5"/><circle cy="-22" r="4.6" fill="${core}"/>`
+  return titled(`<g transform="translate(${round(x)} ${round(y)})">${shape}</g>`, marker.title)
+}
+
+/** The room a marker takes, which no label may enter. */
+function markerBox(marker: StaticMapMarker, view: StaticMapView): [number, number, number, number] {
+  const [x, y] = staticMapPoint(view, marker)
+  return marker.variant === 'dot' ? [x - 9, y - 9, x + 9, y + 9] : [x - 14, y - 36, x + 14, y + 3]
+}
+
 /**
  * Draws `style` over the area `view` covers, `width` × `height` pixels, as SVG
  * markup. Tiles come from the style's own vector sources, fetched once each.
@@ -507,6 +631,8 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
   const tileFetch = withPMTiles(options.fetch)
   const prefix = options.idPrefix ?? 'static-map'
   const zoom = staticMapZoom(view)
+  const tolerance = options.tolerance ?? 0.3
+  const reserved = [...options.reserve ?? [], ...(options.markers ?? []).map(marker => markerBox(marker, view))]
   const fallbackFont = options.fontFamily ?? 'Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, \'Segoe UI\', sans-serif'
 
   const layers = (style.layers ?? []).filter((layer) => {
@@ -677,6 +803,7 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
           continue
 
         let attrs: string
+        let reach = 0
         if (isFill) {
           const prefix_ = type === 'fill' ? 'fill' : 'fill-extrusion'
           const color = evaluator.color(`${prefix_}-color`, '#000000', feature)
@@ -691,6 +818,7 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
           const opacity = evaluator.number('paint', 'line-opacity', 1, feature)
           if (opacity <= 0 || lineWidth < 0.05)
             continue
+          reach = lineWidth
           const cap = String(evaluator.get('layout', 'line-cap', 'string', feature) ?? 'butt')
           const join = String(evaluator.get('layout', 'line-join', 'string', feature) ?? 'miter')
           const dashes = evaluator.get('paint', 'line-dasharray', 'value', feature)
@@ -706,10 +834,15 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
         for (const ring of raw.loadGeometry()) {
           if (ring.length < 2)
             continue
-          d += ring.map((point, index) => {
-            const [x, y] = project(point.x, point.y)
-            return `${index === 0 ? 'M' : 'L'}${round(x)} ${round(y)}`
-          }).join('') + close
+          const projected = ring.map(point => project(point.x, point.y))
+          // A tile reaches past the drawing, and most of what it holds there never shows.
+          if (!touchesDrawing(projected, width, height, reach))
+            continue
+          const points = simplifyLine(projected, tolerance)
+          // What is left of an area smaller than the tolerance has no inside to fill.
+          if (feature.type === 3 && points.length < 3)
+            continue
+          d += points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${round(x)} ${round(y)}`).join('') + close
         }
         if (!d)
           continue
@@ -769,7 +902,7 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
       const [left, top, right, bottom] = box
       if (left < 4 || top < 4 || right > width - 4 || bottom > height - 4)
         continue
-      if (options.reserve?.some(area => overlaps(box, area, 2)))
+      if (reserved.some(area => overlaps(box, area, 2)))
         continue
       if (options.avoid?.length) {
         const grown: [number, number, number, number] = [left - avoidPadding, top - avoidPadding, right + avoidPadding, bottom + avoidPadding]
@@ -801,6 +934,12 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
       : ''
     parts.push(`<text x="${round(label.x)}" y="${round(centreY)}" text-anchor="${anchor}" dominant-baseline="central" font-family="${escapeXml(label.font.family)}" font-size="${Math.round(label.size * 100) / 100}" font-weight="${label.font.weight}"${label.font.italic ? ' font-style="italic"' : ''}${label.letterSpacing ? ` letter-spacing="${Math.round(label.letterSpacing * label.size * 100) / 100}"` : ''} fill="${escapeXml(label.color)}"${label.opacity < 1 ? ` fill-opacity="${label.opacity}"` : ''}${halo}>${escapeXml(label.text)}</text>`)
   }
+
+  for (const area of options.areas ?? [])
+    parts.push(areaMarkup(area, view))
+  // The southernmost last, so a pin in front covers the one behind it.
+  for (const marker of [...options.markers ?? []].sort((a, b) => b.lat - a.lat))
+    parts.push(markerMarkup(marker, view))
 
   return {
     markup: `<defs>${clipDefs.join('')}</defs>${parts.join('')}`,

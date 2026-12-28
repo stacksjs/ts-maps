@@ -549,6 +549,24 @@ Fills and lines come out as paths and labels as text, so the result is sharp
 at any size. Pass `avoid` with a route's pixels, and the labels it would
 cover move aside.
 
+`markers` puts pins or dots on it, and `areas` circles measured in metres, for
+showing where something is or only roughly where:
+
+```ts
+const drawing = await renderStaticMap({
+  style,
+  width: 1200,
+  height: 630,
+  view,
+  markers: [{ lat: 51.5055, lng: -0.0754, title: 'Tower Bridge' }],
+  areas: [{ lat: 51.5007, lng: -0.1246, radius: 500 }],
+})
+```
+
+To lay your own HTML over the picture instead, `staticMapPoint(view, place)`
+gives the pixel a place lies at. Points closer together than `tolerance`
+pixels (0.3) are left out, which keeps a map of a whole country small.
+
 ### Your own tile server
 
 `ts-maps/server` serves vector or raster tiles from one

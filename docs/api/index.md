@@ -143,7 +143,8 @@ All in [Geometry](./geometry.md): `LatLng`, `LatLngBounds`, `Point`,
 | ------ | - |
 | `VectorTile`, `VectorTileLayer`, `VectorTileFeature`, `Pbf` | Decode a Mapbox Vector Tile by hand: `new VectorTile(new Pbf(bytes))`. |
 | `withPMTiles`, `setPMTilesArchive`, `pmtilesTileJSON`, … | `pmtiles://` URLs: a PMTiles archive read in place, with no tile server. |
-| `renderStaticMap(options)`, `staticMapSvg(map, w, h)` | A map drawn once as SVG, from the same tiles and style. For share cards and figures. |
+| `renderStaticMap(options)`, `staticMapSvg(map, w, h)` | A map drawn once as SVG, from the same tiles and style, with your own `markers` and `areas`. For share cards and figures. |
+| `staticMapView(points, w, h)`, `staticMapPoint(view, place)` | The view that fits places into a drawing, and the pixel a place lies at in it. |
 | `WebGLTileRenderer` | The WebGL renderer the tile layers use. |
 
 ## Localization

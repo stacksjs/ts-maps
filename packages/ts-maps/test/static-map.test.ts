@@ -1,6 +1,6 @@
 import type { Style as StyleSpecification } from '../src/core-map/style-spec/types'
 import { describe, expect, test } from 'bun:test'
-import { mercatorX, mercatorY, renderStaticMap, staticMapSvg, staticMapView, staticMapZoom } from '../src/core-map/static'
+import { mercatorX, mercatorY, renderStaticMap, staticMapPoint, staticMapSvg, staticMapView, staticMapZoom } from '../src/core-map/static'
 import { encodeTile } from './helpers/mvt'
 
 // One z0 tile covering the world, drawn 512px square: style zoom 0.
@@ -88,6 +88,65 @@ describe('renderStaticMap', () => {
   test('keeps labels out of reserved areas', async () => {
     const map = await renderStaticMap({ style: style(), width: 512, height: 512, view: world, fetch: fetchTile, reserve: [[300, 80, 460, 170]] })
     expect(map.markup).not.toContain('>Del Mar<')
+  })
+
+  test('leaves out points nobody could tell apart, and shapes outside the drawing', async () => {
+    // A straight road that wobbles by a tenth of a pixel, one real corner, a
+    // pond smaller than a dot, and a lake in the far half of the tile.
+    const wobble = Array.from({ length: 60 }, (_, i): [number, number] => [400 + i % 2, 200 + i * 20])
+    const busy = encodeTile({
+      water: [
+        { type: 3, props: { class: 'ocean' }, lines: [[[1000, 1000], [1001, 1000], [1001, 1001], [1000, 1000]]] },
+        { type: 3, props: { class: 'ocean' }, lines: [[[3000, 3000], [3500, 3000], [3500, 3500], [3000, 3000]]] },
+      ],
+      transportation: [{ type: 2, props: { class: 'primary' }, lines: [[...wobble, [1200, 1400]]] }],
+    })
+    const draw = (tolerance?: number) => renderStaticMap({ style: style(), width: 256, height: 256, view: { left: 0, top: 0, scale: 512 }, tolerance, fetch: async () => new Response(busy as BodyInit) })
+    const road = (markup: string): number => (/stroke="#3d4c63"[^>]* d="([^"]*)"/.exec(markup)?.[1]?.match(/[ML]/g) ?? []).length
+
+    const drawn = await draw()
+    expect(road(drawn.markup)).toBe(3)
+    // Neither the pond nor the lake: the first has no inside left, the second never shows.
+    expect(drawn.markup).not.toContain('fill="#0b1a2b"')
+
+    const exact = await draw(0)
+    expect(road(exact.markup)).toBe(61)
+    expect(exact.markup).toContain('fill="#0b1a2b"')
+    expect(exact.markup).not.toContain('M375 375')
+  })
+
+  test('draws areas and markers where they are, and keeps labels clear of them', async () => {
+    // Del Mar's label sits at (375, 125).
+    const view = world
+    const at = (x: number, y: number) => ({ lng: x / 512 * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 512))) * 180 / Math.PI })
+    expect(staticMapPoint(view, at(375, 125)).map(Math.round)).toEqual([375, 125])
+
+    const map = await renderStaticMap({
+      style: style(),
+      width: 512,
+      height: 512,
+      view,
+      fetch: fetchTile,
+      areas: [{ ...at(100, 256), radius: 1_000_000, color: '#123456', title: 'Around here' }],
+      markers: [
+        { ...at(375, 140), title: 'A <farm> & its "shop"', color: '#abcdef' },
+        { ...at(60, 60), variant: 'dot' },
+      ],
+    })
+    expect(map.markup).not.toContain('>Del Mar<')
+    expect(map.markup).toContain('translate(375 140)')
+    expect(map.markup).toContain('<title>A &lt;farm&gt; &amp; its &quot;shop&quot;</title>')
+    expect(map.markup).toContain('<g aria-hidden="true"><g transform="translate(60 60)"><circle r="7"')
+    // At the equator the world is 40,075 km around, drawn 512 pixels wide.
+    expect(map.markup).toContain('<circle cx="100" cy="256" r="12.8" fill="#123456"')
+    // Areas lie under the markers, and the pin further south covers the other.
+    expect(map.markup.indexOf('Around here')).toBeLessThan(map.markup.indexOf('translate(60 60)'))
+    expect(map.markup.indexOf('translate(60 60)')).toBeLessThan(map.markup.indexOf('translate(375 140)'))
+  })
+
+  test('grows an area on the ground with the latitude', async () => {
+    const radiusAt = async (lat: number) => Number(/ r="([\d.]+)"/.exec((await renderStaticMap({ style: { version: 8, sources: {}, layers: [] } as unknown as StyleSpecification, width: 100, height: 100, view: world, areas: [{ lat, lng: 0, radius: 2_000_000 }] })).markup)?.[1])
+    expect(await radiusAt(60)).toBeCloseTo(2 * await radiusAt(0), 0)
   })
 
   test('leaves labels out when asked', async () => {
