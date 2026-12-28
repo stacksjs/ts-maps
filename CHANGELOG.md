@@ -1,5 +1,28 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.5...v0.7.6)
+
+## ✨ Features
+
+- **static**: pins and areas on static maps, at less than half the size ([abf32e0](https://github.com/stacksjs/ts-maps/commit/abf32e0)) _(by Chris)_
+- **styles**: label the map in a language, and show one name at a time ([da57d79](https://github.com/stacksjs/ts-maps/commit/da57d79)) _(by Chris)_ ([hqorgs/mapshq#404](https://github.com/hqorgs/mapshq/issues/404))
+- **services**: say which member of a geocoder chain answered (#6314) ([b2a7fa8](https://github.com/stacksjs/ts-maps/commit/b2a7fa8)) _(by Chris)_ ([#6314](https://github.com/stacksjs/ts-maps/issues/6314))
+
+## 🐛 Bug Fixes
+
+- **expressions**: let a variable say what its value depends on ([604d914](https://github.com/stacksjs/ts-maps/commit/604d914)) _(by Chris)_
+- **worker**: read an open archive through the current request's bucket (#6312) ([a9643d9](https://github.com/stacksjs/ts-maps/commit/a9643d9)) _(by Chris)_ ([hqorgs/mapshq#238](https://github.com/hqorgs/mapshq/issues/238), [#6312](https://github.com/stacksjs/ts-maps/issues/6312))
+- **worker,tiles**: try a failed tile read again instead of leaving a hole ([790864f](https://github.com/stacksjs/ts-maps/commit/790864f)) _(by Chris)_
+
+## 🔧 Chores
+
+- turn off Renovate; buddy-bot's dashboard tracks dependencies ([59110d6](https://github.com/stacksjs/ts-maps/commit/59110d6)) _(by Glenn Michael Torregosa)_
+
+## Contributors
+
+- _Chris_
+- _Glenn Michael Torregosa_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.4...v0.7.5)
 
 ## ✨ Features
