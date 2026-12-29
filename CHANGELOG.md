@@ -1,5 +1,17 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.6...v0.7.7)
+
+## 🐛 Bug Fixes
+
+- **types**: emit explicit .js extensions in declarations for nodenext ([4b06a1f](https://github.com/stacksjs/ts-maps/commit/4b06a1f)) _(by glennmichael123)_
+- **css**: keep markers and shapes at their size in a custom pane ([24fcdf9](https://github.com/stacksjs/ts-maps/commit/24fcdf9)) _(by Chris)_
+
+## Contributors
+
+- _Chris_
+- _glennmichael123_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.5...v0.7.6)
 
 ## ✨ Features
