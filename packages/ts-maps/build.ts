@@ -75,4 +75,5 @@ for (const [index, entrypoint] of entrypoints.entries())
 for (const entrypoint of serverEntrypoints)
   await build('bun', entrypoint)
 
+await Bun.$`bun scripts/normalize-dts-specifiers.ts`
 await Bun.$`bun scripts/verify-package.ts`

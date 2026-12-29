@@ -66,8 +66,11 @@ try {
   Bun.spawnSync(['mkdir', '-p', join(consumer, 'negative')])
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module', dependencies: { 'ts-maps': dependency, '@types/bun': bunTypes } }, null, 2))
   const compilerOptions = { strict: true, skipLibCheck: false, noEmit: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [] as string[] }
+  const nodenextCompilerOptions = { strict: true, skipLibCheck: false, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'nodenext', lib: ['ES2022', 'DOM', 'DOM.Iterable'], types: [] as string[] }
   writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['positive.ts'] }, null, 2))
   writeFileSync(join(consumer, 'tsconfig.server.json'), JSON.stringify({ compilerOptions: { ...compilerOptions, types: ['bun'] }, files: ['server.ts'] }, null, 2))
+  writeFileSync(join(consumer, 'tsconfig.nodenext.json'), JSON.stringify({ compilerOptions: nodenextCompilerOptions, files: ['positive.ts'] }, null, 2))
+  writeFileSync(join(consumer, 'tsconfig.nodenext.server.json'), JSON.stringify({ compilerOptions: { ...nodenextCompilerOptions, types: ['bun'] }, files: ['server.ts'] }, null, 2))
   writeFileSync(join(consumer, 'server.ts'), `${serverSubpaths.map((path, index) => `import * as server${index} from '${path}'`).join('\n')}\n\nexport const modules = [${serverSubpaths.map((_, index) => `server${index}`).join(', ')}]\n`)
   writeFileSync(join(consumer, 'positive.ts'), [
     ...browserSubpaths.map((path, index) => `import * as module${index} from '${path}'`),
@@ -104,20 +107,28 @@ try {
 
   for (const flags of [[], ['--frozen-lockfile']]) {
     must(['bun', 'install', ...flags], consumer, `bun install ${flags.join(' ')}`.trim())
+    const installKind = flags.length ? 'frozen' : 'normal'
     const positive = run(['bun', '--bun', tsc, '-p', 'tsconfig.json'], consumer)
-    if (positive.code !== 0 || positive.output.trim()) failures.push(`positive program (${flags.length ? 'frozen' : 'normal'} install):\n${positive.output}`)
+    if (positive.code !== 0 || positive.output.trim()) failures.push(`positive program (bundler, ${installKind} install):\n${positive.output}`)
     const server = run(['bun', '--bun', tsc, '-p', 'tsconfig.server.json'], consumer)
-    if (server.code !== 0 || server.output.trim()) failures.push(`Bun-only entry points (${flags.length ? 'frozen' : 'normal'} install):\n${server.output}`)
+    if (server.code !== 0 || server.output.trim()) failures.push(`Bun-only entry points (bundler, ${installKind} install):\n${server.output}`)
+    const nodenextPositive = run(['bun', '--bun', tsc, '-p', 'tsconfig.nodenext.json'], consumer)
+    if (nodenextPositive.code !== 0 || nodenextPositive.output.trim()) failures.push(`positive program (nodenext, ${installKind} install):\n${nodenextPositive.output}`)
+    const nodenextServer = run(['bun', '--bun', tsc, '-p', 'tsconfig.nodenext.server.json'], consumer)
+    if (nodenextServer.code !== 0 || nodenextServer.output.trim()) failures.push(`Bun-only entry points (nodenext, ${installKind} install):\n${nodenextServer.output}`)
   }
 
   for (const [name, { expect }] of Object.entries(negatives)) {
-    writeFileSync(join(consumer, `tsconfig.${name}.json`), JSON.stringify({ compilerOptions, files: [`negative/${name}.ts`] }, null, 2))
-    const result = run(['bun', '--bun', tsc, '-p', `tsconfig.${name}.json`], consumer)
-    const codes = [...result.output.matchAll(/error (TS\d+)/g)].map(match => match[1])
-    if (result.code === 0 || codes.join(',') !== expect.join(',')) failures.push(`negative ${name}: expected ${expect.join(',')}, got ${codes.join(',') || 'none'} (exit ${result.code})\n${result.output}`)
+    for (const [mode, options] of [['bundler', compilerOptions], ['nodenext', nodenextCompilerOptions]] as const) {
+      const cfg = `tsconfig.${mode}.${name}.json`
+      writeFileSync(join(consumer, cfg), JSON.stringify({ compilerOptions: options, files: [`negative/${name}.ts`] }, null, 2))
+      const result = run(['bun', '--bun', tsc, '-p', cfg], consumer)
+      const codes = [...result.output.matchAll(/error (TS\d+)/g)].map(match => match[1])
+      if (result.code === 0 || codes.join(',') !== expect.join(',')) failures.push(`negative ${name} (${mode}): expected ${expect.join(',')}, got ${codes.join(',') || 'none'} (exit ${result.code})\n${result.output}`)
+    }
   }
 
-  if (!failures.length) console.log(`[consumer] ${published ? `ts-maps@${published} from the registry` : 'local pack'}: ${browserSubpaths.length} browser and ${serverSubpaths.length} Bun-only typed exports, positive programs clean after normal and frozen installs, ${Object.keys(negatives).length} negative controls fail as expected`)
+  if (!failures.length) console.log(`[consumer] ${published ? `ts-maps@${published} from the registry` : 'local pack'}: ${browserSubpaths.length} browser and ${serverSubpaths.length} Bun-only typed exports, positive programs clean under bundler + nodenext after normal and frozen installs, ${Object.keys(negatives).length} negative controls fail as expected`)
 }
 finally {
   rmSync(scratch, { recursive: true, force: true })

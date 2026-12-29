@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { findExtensionlessDeclarationSpecifiers } from './normalize-dts-specifiers'
 
 interface ConditionalExport {
   bun?: string
@@ -72,12 +73,23 @@ function declarationFiles(directory: string): string[] {
   })
 }
 
-const declarations = declarationFiles(resolve(packageRoot, 'dist'))
+const distDir = resolve(packageRoot, 'dist')
+const declarations = declarationFiles(distDir)
   .map(path => readFileSync(path, 'utf8'))
   .join('\n')
 for (const symbol of ['Map', 'CircleMarker', 'Polygon', 'Polyline', 'tileLayer']) {
   if (!new RegExp(`\\b${symbol}\\b`).test(declarations))
     missing.push(`declarations do not expose ${symbol}`)
+}
+
+// Under moduleResolution: nodenext, ESM declarations must carry explicit .js
+// extensions on every relative import/export specifier (TS2834).
+const extensionless = findExtensionlessDeclarationSpecifiers(distDir)
+if (extensionless.length > 0) {
+  for (const problem of extensionless.slice(0, 10))
+    missing.push(problem)
+  if (extensionless.length > 10)
+    missing.push(`... and ${extensionless.length - 10} more extensionless relative declaration specifiers`)
 }
 
 // The entry points a bundler tree-shakes, built one at a time (build.ts): a
