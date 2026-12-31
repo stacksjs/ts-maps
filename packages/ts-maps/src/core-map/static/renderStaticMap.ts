@@ -164,15 +164,25 @@ export function mercatorY(lat: number): number {
  * on every side, centred, never closer than `maxZoom`.
  */
 export function staticMapView(points: LngLat[], width: number, height: number, padding = 32, maxZoom = 17): StaticMapView | null {
-  const valid = points.filter(point => Number.isFinite(point.lat) && Number.isFinite(point.lng))
-  if (valid.length === 0)
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  let count = 0
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!
+    if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng))
+      continue
+    const x = mercatorX(point.lng)
+    const y = mercatorY(point.lat)
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+    count++
+  }
+  if (count === 0)
     return null
-  const xs = valid.map(point => mercatorX(point.lng))
-  const ys = valid.map(point => mercatorY(point.lat))
-  const minX = Math.min(...xs)
-  const maxX = Math.max(...xs)
-  const minY = Math.min(...ys)
-  const maxY = Math.max(...ys)
   const fit = Math.min(
     Math.max(1, width - padding * 2) / Math.max(maxX - minX, Number.EPSILON),
     Math.max(1, height - padding * 2) / Math.max(maxY - minY, Number.EPSILON),
@@ -315,13 +325,35 @@ interface LoadedTile {
   clipId: string
 }
 
+const MAX_DECOMPRESSED_TILE_BYTES = 16 * 1024 * 1024
+
 async function gunzipIfNeeded(bytes: Uint8Array): Promise<Uint8Array> {
   // Some servers hand back the stored gzip without a Content-Encoding header,
   // so fetch does not undo it. Gzip always starts 1f 8b; a protobuf never does.
   if (bytes.length < 2 || bytes[0] !== 0x1F || bytes[1] !== 0x8B)
     return bytes
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))
-  return new Uint8Array(await new Response(stream).arrayBuffer())
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (!value) continue
+    total += value.byteLength
+    if (total > MAX_DECOMPRESSED_TILE_BYTES) {
+      await reader.cancel().catch(() => {})
+      throw new Error(`Decompressed tile exceeds ${MAX_DECOMPRESSED_TILE_BYTES} bytes`)
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
 }
 
 function tileUrl(template: string, z: number, x: number, y: number): string {
@@ -597,8 +629,9 @@ function titled(tag: string, title: string | undefined): string {
 
 function areaMarkup(area: StaticMapArea, view: StaticMapView): string {
   const [x, y] = staticMapPoint(view, area)
-  // Mercator stretches the ground by 1 / cos(latitude), and a metre with it.
-  const radius = area.radius / (EARTH_CIRCUMFERENCE * Math.cos(area.lat * Math.PI / 180)) * view.scale
+  // Mercator stretches the ground by 1 / cos(latitude); clamp away from ±90° poles to prevent Infinity.
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, area.lat))
+  const radius = area.radius / (EARTH_CIRCUMFERENCE * Math.cos(clampedLat * Math.PI / 180)) * view.scale
   const color = escapeXml(area.color ?? MARKER_COLOR)
   return titled(`<circle cx="${round(x)}" cy="${round(y)}" r="${round(radius)}" fill="${color}" fill-opacity="${area.fillOpacity ?? 0.16}" stroke="${color}" stroke-width="1.5" stroke-opacity="0.7"/>`, area.title)
 }
@@ -629,7 +662,8 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
   // Tiles named `pmtiles://` are read from their archive; everything else is
   // fetched as before.
   const tileFetch = withPMTiles(options.fetch)
-  const prefix = options.idPrefix ?? 'static-map'
+  const rawPrefix = options.idPrefix ?? 'static-map'
+  const prefix = /^[A-Za-z_][\w-]*$/.test(rawPrefix) ? rawPrefix : escapeXml(rawPrefix).replace(/[^A-Za-z0-9_-]+/g, '-') || 'static-map'
   const zoom = staticMapZoom(view)
   const tolerance = options.tolerance ?? 0.3
   const reserved = [...options.reserve ?? [], ...(options.markers ?? []).map(marker => markerBox(marker, view))]
@@ -819,8 +853,10 @@ export async function renderStaticMap(options: StaticMapOptions): Promise<Static
           if (opacity <= 0 || lineWidth < 0.05)
             continue
           reach = lineWidth
-          const cap = String(evaluator.get('layout', 'line-cap', 'string', feature) ?? 'butt')
-          const join = String(evaluator.get('layout', 'line-join', 'string', feature) ?? 'miter')
+          const rawCap = String(evaluator.get('layout', 'line-cap', 'string', feature) ?? 'butt')
+          const rawJoin = String(evaluator.get('layout', 'line-join', 'string', feature) ?? 'miter')
+          const cap = rawCap === 'round' || rawCap === 'square' ? rawCap : 'butt'
+          const join = rawJoin === 'round' || rawJoin === 'bevel' ? rawJoin : 'miter'
           const dashes = evaluator.get('paint', 'line-dasharray', 'value', feature)
           // Dash lengths are in line widths, as the spec defines them.
           const dash = Array.isArray(dashes) && dashes.every(n => typeof n === 'number')

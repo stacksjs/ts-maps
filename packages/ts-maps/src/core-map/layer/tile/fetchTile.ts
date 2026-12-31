@@ -18,14 +18,16 @@ const LONGEST_WAIT_MS = 5000
  * The waits vary a little, so a view's thirty tiles do not come back at once.
  */
 export async function fetchTile(url: string, init: RequestInit, signal?: AbortSignal, waits: readonly number[] = WAITS_MS): Promise<Response> {
+  const effectiveSignal = init.signal ?? signal
+  const requestInit: RequestInit = effectiveSignal && !init.signal ? { ...init, signal: effectiveSignal } : init
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(url, init)
+    const response = await fetch(url, requestInit)
     if (response.ok || !BUSY.has(response.status) || attempt >= waits.length)
       return response
     const asked = retryAfterMs(response)
     if (asked !== undefined && asked > LONGEST_WAIT_MS)
       return response
     void response.body?.cancel().catch(() => {})
-    await sleep(Math.max(asked ?? 0, waits[attempt]!) * (1 + Math.random() / 4), signal)
+    await sleep(Math.max(asked ?? 0, waits[attempt]!) * (1 + Math.random() / 4), effectiveSignal)
   }
 }

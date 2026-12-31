@@ -15,21 +15,40 @@ export function decodePolyline(encoded: string, precision: number = 5): LatLngLi
   while (index < len) {
     let shift = 0
     let result = 0
-    let byte: number
+    let byte = 0
+    let truncated = false
     do {
+      if (index >= len || shift >= 35) {
+        truncated = true
+        break
+      }
       byte = encoded.charCodeAt(index++) - 63
+      if (byte < 0) {
+        truncated = true
+        break
+      }
       result |= (byte & 0x1F) << shift
       shift += 5
     } while (byte >= 0x20)
+    if (truncated) break
     lat += (result & 1) ? ~(result >> 1) : (result >> 1)
 
     shift = 0
     result = 0
     do {
+      if (index >= len || shift >= 35) {
+        truncated = true
+        break
+      }
       byte = encoded.charCodeAt(index++) - 63
+      if (byte < 0) {
+        truncated = true
+        break
+      }
       result |= (byte & 0x1F) << shift
       shift += 5
     } while (byte >= 0x20)
+    if (truncated) break
     lng += (result & 1) ? ~(result >> 1) : (result >> 1)
 
     out.push({ lat: lat * invFactor, lng: lng * invFactor })
@@ -56,18 +75,18 @@ export function encodePolyline(points: readonly LatLngLike[], precision: number 
     const x = Math.round(p.lng * factor)
 
     let d = y - lat
-    let value = d < 0 ? ~(d << 1) : d << 1
+    let value = (d < 0 ? ~(d << 1) : d << 1) >>> 0
     while (value >= 0x20) {
       POLY_CODES.push((0x20 | (value & 0x1F)) + 63)
-      value >>= 5
+      value >>>= 5
     }
     POLY_CODES.push(value + 63)
 
     d = x - lng
-    value = d < 0 ? ~(d << 1) : d << 1
+    value = (d < 0 ? ~(d << 1) : d << 1) >>> 0
     while (value >= 0x20) {
       POLY_CODES.push((0x20 | (value & 0x1F)) + 63)
-      value >>= 5
+      value >>>= 5
     }
     POLY_CODES.push(value + 63)
 

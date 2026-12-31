@@ -266,7 +266,8 @@ export class RunTrailLayer extends Layer {
       ctx.arc(point.x, point.y, 8 + phase * 22, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
-      this.redraw()
+      if (typeof requestAnimationFrame === 'function' && (typeof document === 'undefined' || !document.hidden))
+        this.redraw()
     }
 
     ctx.save()

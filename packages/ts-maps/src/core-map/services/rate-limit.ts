@@ -106,9 +106,11 @@ export class RateLimiter {
       const asked = retryAfterMs(response)
       const delay = asked ?? 250 * 2 ** attempt
       if (attempt < this.retries && delay <= this.maxRetryDelay) {
+        void response.body?.cancel().catch(() => {})
         await sleep(delay, init.signal)
         continue
       }
+      void response.body?.cancel().catch(() => {})
       this.strikes++
       const backoff = Math.min(MAX_COOLDOWN, this.cooldown * 2 ** (this.strikes - 1))
       const pause = Math.max(asked ?? 0, backoff)
