@@ -94,6 +94,8 @@ export class VectorTileFeature {
     let pendingKeyIdx = -1
     const buf = pbf.buf
     const props = this.properties
+    if (end > pbf.length)
+      throw new RangeError('Truncated vector tile feature')
     while (pbf.pos < end) {
       const val = pbf.readVarint()
       const tag = val >> 3
@@ -104,18 +106,25 @@ export class VectorTileFeature {
       }
       else if (tag === 2) {
         if (wire === 2) {
-          const tagsEnd = pbf.readVarint() + pbf.pos
+          const tagsLen = pbf.readVarint()
+          const tagsEnd = pbf.pos + tagsLen
+          if (tagsLen < 0 || tagsEnd > end)
+            throw new RangeError('Truncated vector tile feature tags')
           let pos = pbf.pos
           while (pos < tagsEnd) {
             let b = buf[pos++]!
             let kIdx = b & 0x7F
             if (b >= 0x80) {
+              if (pos >= tagsEnd)
+                throw new RangeError('Truncated feature tag key varint')
               b = buf[pos++]!
               kIdx |= (b & 0x7F) << 7
               if (b >= 0x80) {
                 pbf.pos = pos - 2
                 kIdx = pbf.readVarint()
                 pos = pbf.pos
+                if (pos > tagsEnd)
+                  throw new RangeError('Truncated feature tag key varint')
               }
             }
             if (pos >= tagsEnd) {
@@ -125,12 +134,16 @@ export class VectorTileFeature {
             b = buf[pos++]!
             let vIdx = b & 0x7F
             if (b >= 0x80) {
+              if (pos >= tagsEnd)
+                throw new RangeError('Truncated feature tag value varint')
               b = buf[pos++]!
               vIdx |= (b & 0x7F) << 7
               if (b >= 0x80) {
                 pbf.pos = pos - 2
                 vIdx = pbf.readVarint()
                 pos = pbf.pos
+                if (pos > tagsEnd)
+                  throw new RangeError('Truncated feature tag value varint')
               }
             }
             const key = keys[kIdx]
@@ -161,6 +174,8 @@ export class VectorTileFeature {
         const geomLen = pbf.readVarint()
         this._geometry = pbf.pos
         const geomEnd = this._geometry + geomLen
+        if (geomLen < 0 || geomEnd > end)
+          throw new RangeError('Truncated vector tile feature geometry')
         this._geometryEnd = geomEnd
         pbf.pos = geomEnd
       }
@@ -191,6 +206,8 @@ export class VectorTileFeature {
         let b = buf[pos++]!
         let cmdLen = b & 0x7F
         if (b >= 0x80) {
+          if (pos >= end)
+            throw new RangeError('Truncated geometry command varint')
           b = buf[pos++]!
           cmdLen |= (b & 0x7F) << 7
           if (b >= 0x80) {
@@ -199,18 +216,28 @@ export class VectorTileFeature {
             cmdLen = pbf.readVarint()
             pos = pbf.pos
             pbf.pos = saved
+            if (pos > end)
+              throw new RangeError('Truncated geometry command varint')
           }
         }
         cmd = cmdLen & 0x7
-        length = cmdLen >> 3
+        length = cmdLen >>> 3
+        if (cmd === CMD_CLOSE_PATH && length !== 1)
+          throw new Error(`Invalid ClosePath count: ${length}`)
+        if (length === 0)
+          continue
       }
 
       length--
 
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
+        if (pos >= end)
+          throw new RangeError('Truncated geometry x coordinate')
         let b = buf[pos++]!
         let zx = b & 0x7F
         if (b >= 0x80) {
+          if (pos >= end)
+            throw new RangeError('Truncated geometry x coordinate')
           b = buf[pos++]!
           zx |= (b & 0x7F) << 7
           if (b >= 0x80) {
@@ -219,11 +246,17 @@ export class VectorTileFeature {
             zx = pbf.readVarint()
             pos = pbf.pos
             pbf.pos = saved
+            if (pos > end)
+              throw new RangeError('Truncated geometry x coordinate')
           }
         }
+        if (pos >= end)
+          throw new RangeError('Truncated geometry y coordinate')
         b = buf[pos++]!
         let zy = b & 0x7F
         if (b >= 0x80) {
+          if (pos >= end)
+            throw new RangeError('Truncated geometry y coordinate')
           b = buf[pos++]!
           zy |= (b & 0x7F) << 7
           if (b >= 0x80) {
@@ -232,6 +265,8 @@ export class VectorTileFeature {
             zy = pbf.readVarint()
             pos = pbf.pos
             pbf.pos = saved
+            if (pos > end)
+              throw new RangeError('Truncated geometry y coordinate')
           }
         }
         // Zigzag decode: (n >>> 1) ^ (-(n & 1)).
@@ -301,16 +336,26 @@ export class VectorTileFeature {
           cmdLen = pbf.readVarint()
           pos = pbf.pos
           pbf.pos = saved
+          if (pos > end)
+            throw new RangeError('Truncated geometry command varint')
         }
         cmd = cmdLen & 0x7
-        length = cmdLen >> 3
+        length = cmdLen >>> 3
+        if (cmd === CMD_CLOSE_PATH && length !== 1)
+          throw new Error(`Invalid ClosePath count: ${length}`)
+        if (length === 0)
+          continue
       }
       length--
 
       if (cmd === CMD_MOVE_TO || cmd === CMD_LINE_TO) {
+        if (pos >= end)
+          throw new RangeError('Truncated geometry x coordinate')
         let b = buf[pos++]!
         let zx = b & 0x7F
         if (b >= 0x80) {
+          if (pos >= end)
+            throw new RangeError('Truncated geometry x coordinate')
           b = buf[pos++]!
           zx |= (b & 0x7F) << 7
           if (b >= 0x80) {
@@ -319,11 +364,17 @@ export class VectorTileFeature {
             zx = pbf.readVarint()
             pos = pbf.pos
             pbf.pos = saved
+            if (pos > end)
+              throw new RangeError('Truncated geometry x coordinate')
           }
         }
+        if (pos >= end)
+          throw new RangeError('Truncated geometry y coordinate')
         b = buf[pos++]!
         let zy = b & 0x7F
         if (b >= 0x80) {
+          if (pos >= end)
+            throw new RangeError('Truncated geometry y coordinate')
           b = buf[pos++]!
           zy |= (b & 0x7F) << 7
           if (b >= 0x80) {
@@ -332,6 +383,8 @@ export class VectorTileFeature {
             zy = pbf.readVarint()
             pos = pbf.pos
             pbf.pos = saved
+            if (pos > end)
+              throw new RangeError('Truncated geometry y coordinate')
           }
         }
         x += (zx >>> 1) ^ (-(zx & 1))

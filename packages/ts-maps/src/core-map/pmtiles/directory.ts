@@ -253,10 +253,14 @@ export function decodeCompactDirectory(bytes: Uint8Array): CompactDirectory {
         }
       }
     }
-    if (value === 0 && i > 0)
+    if (value === 0) {
+      if (i === 0)
+        throw new Error('Corrupt PMTiles directory: first entry cannot use relative offset 0')
       offsets[i] = offsets[i - 1]! + lengths[i - 1]!
-    else
+    }
+    else {
       offsets[i] = value - 1
+    }
   }
 
   return { count, tileIds, offsets, lengths, runLengths }

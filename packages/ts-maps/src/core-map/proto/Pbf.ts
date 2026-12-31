@@ -63,6 +63,8 @@ export class Pbf {
 
   readFields<T>(readField: PbfReadFieldFn<T>, result: T, end?: number): T {
     const endPos = end === undefined ? this.length : end
+    if (endPos < this.pos || endPos > this.length)
+      throw new RangeError(`Truncated protobuf message (end ${endPos} out of bounds ${this.length})`)
     while (this.pos < endPos) {
       const val = this.readVarint()
       const tag = val >> 3
@@ -78,7 +80,11 @@ export class Pbf {
   }
 
   readMessage<T>(readField: PbfReadFieldFn<T>, result: T): T {
-    return this.readFields(readField, result, this.readVarint() + this.pos)
+    const len = this.readVarint()
+    const end = this.pos + len
+    if (len < 0 || end > this.length)
+      throw new RangeError(`Truncated protobuf message (length ${len} exceeds remaining ${this.length - this.pos})`)
+    return this.readFields(readField, result, end)
   }
 
   // ---------- fixed-width reads ----------
@@ -129,27 +135,34 @@ export class Pbf {
   // Numbers (safe up to 2^53 - 1). Throws on higher magnitudes.
   readVarint(isSigned?: boolean): number {
     const buf = this.buf
+    const len = this.length
     let val: number
     let b: number
 
+    if (this.pos >= len)
+      throw new RangeError('Unexpected EOF reading varint')
     b = buf[this.pos++]
     val = b & 0x7F
     if (b < 0x80)
       return val
+    if (this.pos >= len)
+      throw new RangeError('Unexpected EOF reading varint')
     b = buf[this.pos++]
     val |= (b & 0x7F) << 7
     if (b < 0x80)
       return val
+    if (this.pos >= len)
+      throw new RangeError('Unexpected EOF reading varint')
     b = buf[this.pos++]
     val |= (b & 0x7F) << 14
     if (b < 0x80)
       return val
+    if (this.pos >= len)
+      throw new RangeError('Unexpected EOF reading varint')
     b = buf[this.pos++]
     val |= (b & 0x7F) << 21
     if (b < 0x80)
       return val >>> 0
-    // From here we need to work in floating-point to avoid bit-shift overflow.
-    b = buf[this.pos]
     // Low 28 bits already accumulated in `val` (but bit 31 may have sign-bit
     // issues via `<< 21`); rebuild cleanly.
     return readVarintRemainder(val >>> 0, isSigned === true, this)
@@ -175,6 +188,8 @@ export class Pbf {
     const len = this.readVarint()
     const start = this.pos
     const end = start + len
+    if (len < 0 || end > this.length)
+      throw new RangeError(`Truncated protobuf string (length ${len} exceeds remaining ${this.length - start})`)
     this.pos = end
     if (len === 0)
       return ''
@@ -203,7 +218,10 @@ export class Pbf {
   }
 
   readBytes(): Uint8Array {
-    const end = this.readVarint() + this.pos
+    const len = this.readVarint()
+    const end = this.pos + len
+    if (len < 0 || end > this.length)
+      throw new RangeError(`Truncated protobuf bytes (length ${len} exceeds remaining ${this.length - this.pos})`)
     const bytes = this.buf.subarray(this.pos, end)
     this.pos = end
     // Copy so callers can safely retain it across buffer reuses.
@@ -222,7 +240,7 @@ export class Pbf {
       out.push(this.readVarint(isSigned))
       return out
     }
-    const end = this.readVarint() + this.pos
+    const end = readPackedEnd(this)
     const buf = this.buf
     let pos = this.pos
     while (pos < end) {
@@ -231,6 +249,8 @@ export class Pbf {
         out.push(b)
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed varint')
       let val = b & 0x7F
       b = buf[pos++]!
       val |= (b & 0x7F) << 7
@@ -238,12 +258,16 @@ export class Pbf {
         out.push(val)
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed varint')
       b = buf[pos++]!
       val |= (b & 0x7F) << 14
       if (b < 0x80) {
         out.push(val)
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed varint')
       b = buf[pos++]!
       val |= (b & 0x7F) << 21
       if (b < 0x80) {
@@ -253,6 +277,8 @@ export class Pbf {
       this.pos = pos
       out.push(readVarintRemainder(val >>> 0, isSigned === true, this))
       pos = this.pos
+      if (pos > end)
+        throw new RangeError('Truncated packed varint')
     }
     this.pos = pos
     return out
@@ -264,7 +290,7 @@ export class Pbf {
       out.push(this.readSVarint())
       return out
     }
-    const end = this.readVarint() + this.pos
+    const end = readPackedEnd(this)
     const buf = this.buf
     let pos = this.pos
     while (pos < end) {
@@ -273,6 +299,8 @@ export class Pbf {
         out.push((b >>> 1) ^ (-(b & 1)))
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed svarint')
       let val = b & 0x7F
       b = buf[pos++]!
       val |= (b & 0x7F) << 7
@@ -280,12 +308,16 @@ export class Pbf {
         out.push((val >>> 1) ^ (-(val & 1)))
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed svarint')
       b = buf[pos++]!
       val |= (b & 0x7F) << 14
       if (b < 0x80) {
         out.push((val >>> 1) ^ (-(val & 1)))
         continue
       }
+      if (pos >= end)
+        throw new RangeError('Truncated packed svarint')
       b = buf[pos++]!
       val |= (b & 0x7F) << 21
       if (b < 0x80) {
@@ -297,6 +329,8 @@ export class Pbf {
       const n = readVarintRemainder(val >>> 0, false, this)
       out.push(n % 2 === 1 ? (n + 1) / -2 : n / 2)
       pos = this.pos
+      if (pos > end)
+        throw new RangeError('Truncated packed svarint')
     }
     this.pos = pos
     return out
@@ -335,15 +369,32 @@ export class Pbf {
   skip(val: number): void {
     const type = val & 0x7
     if (type === PBF_VARINT) {
-      while (this.buf[this.pos++] >= 0x80) {}
+      let count = 0
+      while (true) {
+        if (this.pos >= this.length)
+          throw new RangeError('Unexpected EOF skipping varint')
+        const b = this.buf[this.pos++]
+        if (b < 0x80)
+          break
+        if (++count >= 10)
+          throw new Error('Expected varint not more than 10 bytes')
+      }
     }
     else if (type === PBF_BYTES) {
-      this.pos = this.readVarint() + this.pos
+      const len = this.readVarint()
+      const end = this.pos + len
+      if (len < 0 || end > this.length)
+        throw new RangeError('Truncated protobuf field while skipping bytes')
+      this.pos = end
     }
     else if (type === PBF_FIXED32) {
+      if (this.pos + 4 > this.length)
+        throw new RangeError('Truncated fixed32 field')
       this.pos += 4
     }
     else if (type === PBF_FIXED64) {
+      if (this.pos + 8 > this.length)
+        throw new RangeError('Truncated fixed64 field')
       this.pos += 8
     }
     else {
@@ -626,9 +677,12 @@ export class Pbf {
 // a JS Number.
 function readVarintRemainder(low: number, isSigned: boolean, pbf: Pbf): number {
   const buf = pbf.buf
+  const len = pbf.length
   let b: number
   let high = 0
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   // bit 28
   low |= (b & 0x0F) << 28
@@ -636,26 +690,36 @@ function readVarintRemainder(low: number, isSigned: boolean, pbf: Pbf): number {
   if (b < 0x80)
     return toNum(low, high, isSigned)
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   high |= (b & 0x7F) << 3
   if (b < 0x80)
     return toNum(low, high, isSigned)
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   high |= (b & 0x7F) << 10
   if (b < 0x80)
     return toNum(low, high, isSigned)
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   high |= (b & 0x7F) << 17
   if (b < 0x80)
     return toNum(low, high, isSigned)
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   high |= (b & 0x7F) << 24
   if (b < 0x80)
     return toNum(low, high, isSigned)
 
+  if (pbf.pos >= len)
+    throw new RangeError('Unexpected EOF reading varint')
   b = buf[pbf.pos++]
   // 10th byte; protobuf varints never exceed 10 bytes.
   high |= (b & 0x01) << 31
@@ -675,7 +739,11 @@ function toNum(low: number, high: number, isSigned: boolean): number {
 }
 
 function readPackedEnd(pbf: Pbf): number {
-  return pbf.readVarint() + pbf.pos
+  const len = pbf.readVarint()
+  const end = pbf.pos + len
+  if (len < 0 || end > pbf.length)
+    throw new RangeError(`Truncated packed protobuf field (length ${len} exceeds remaining ${pbf.length - pbf.pos})`)
+  return end
 }
 
 // eslint-disable-next-line no-unused-vars
