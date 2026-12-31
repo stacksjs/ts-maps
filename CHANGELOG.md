@@ -1,5 +1,16 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.7...v0.7.8)
+
+## 🐛 Bug Fixes
+
+- **proto,mvt,pmtiles**: enforce bounds checks and ClosePath count=1 to prevent OOM DoS ([fa5c237](https://github.com/stacksjs/ts-maps/commit/fa5c237)) _(by Chris Breuer)_
+- **static,polyline,tiles**: harden SVG escaping, gunzip cap, bounds, polyline, and layers ([30727f6](https://github.com/stacksjs/ts-maps/commit/30727f6)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.6...v0.7.7)
 
 ## 🐛 Bug Fixes
