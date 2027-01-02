@@ -118,8 +118,7 @@ The server object has `fetch(request)`, which answers `404` for paths it does no
 import { createTileProxy } from 'ts-maps/server'
 
 const tiles = createTileProxy({
-  upstream: 'https://tiles.mapshq.org/tiles.json',
-  upstreamHeaders: { 'X-MapsHQ-Key': process.env.MAPSHQ_KEY! },
+  upstream: { url: 'https://tiles.mapshq.org/tiles.json', headers: { 'X-MapsHQ-Key': process.env.MAPSHQ_KEY! } },
   cacheDir: 'storage/tiles',
   basePath: '/tiles',
 })
@@ -132,7 +131,7 @@ Bun.serve({ port: 8080, fetch: tiles.fetch })
 - **An outage does not blank the map.** Tiles on disk keep answering. If the host has published a new build and then fails, the older build's tile is served, cached only briefly. After three failures in a row the host is left alone for a minute.
 - **New builds get new URLs.** The `?v=` in a tile URL is a hash of the host's tile URL, so a build published under a new path is never mixed with the old one in a browser or CDN. The TileJSON is read again every five minutes (`refresh`).
 
-`upstream` takes several TileJSON URLs, tried in order. `basePath`, `publicUrl`, `attribution`, `cors`, `headers` and the three `Cache-Control` options work as they do in `createTileServer`. `tiles.tile(z, x, y)` returns one tile directly, which also fetches and keeps it: call it over a region's tiles to warm the disk before launch. A tile neither the host nor the disk can give is a `503` with `Retry-After`; one the host does not have is a `404`. A host that publishes a `pmtiles://` archive instead of tile URLs belongs in `createTileServer`.
+`upstream` takes one host or several, tried in order, each a TileJSON URL or `{ url, headers }`. A host's headers go to that host only. `basePath`, `publicUrl`, `attribution`, `cors`, `headers` and the three `Cache-Control` options work as they do in `createTileServer`. `tiles.tile(z, x, y)` returns one tile directly, which also fetches and keeps it: call it over a region's tiles to warm the disk before launch. A tile neither the host nor the disk can give is a `503` with `Retry-After`; one the host does not have is a `404`. A host that publishes a `pmtiles://` archive instead of tile URLs belongs in `createTileServer`.
 
 ## Where the archive lives
 

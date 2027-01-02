@@ -16,7 +16,7 @@ export type { FileSourceOptions, OpenArchiveOptions } from './sources'
 
 export { acceptsEncoding } from '../core-map/pmtiles/http'
 export { createTileProxy } from './tile-proxy'
-export type { ProxiedTile, TileProxy, TileProxyOptions } from './tile-proxy'
+export type { ProxiedTile, TileHost, TileProxy, TileProxyOptions } from './tile-proxy'
 
 export { buildTileJSON, createTileServer } from './tile-server'
 export type { TileJSON, TileServer, TileServerOptions } from './tile-server'

@@ -63,7 +63,7 @@ const tilesAsked = (): string[] => asked.filter(path => !path.endsWith('.json'))
 
 describe('createTileProxy', () => {
   test('hands out its own tile URLs and keeps the key to itself', async () => {
-    const tiles = proxy({ upstreamHeaders: { 'X-Key': 'secret' }, publicUrl: 'https://maps.example.com/tiles' })
+    const tiles = proxy({ upstream: { url: `${host.url.origin}/tiles.json`, headers: { 'X-Key': 'secret' } }, publicUrl: 'https://maps.example.com/tiles' })
     const response = await get(tiles, '/tiles/tiles.json')
     const body = await response.text()
     expect(JSON.parse(body)).toMatchObject({ name: 'Planet', attribution: '© OSM', maxzoom: 14, vector_layers: [{ id: 'water' }] })
@@ -72,6 +72,13 @@ describe('createTileProxy', () => {
     expect(keys).toEqual(['secret', 'secret'])
     expect(body).not.toContain('secret')
     expect(readFileSync(join(dir, 'build.json'), 'utf8')).not.toContain('secret')
+  })
+
+  test('never sends one host the headers of another', async () => {
+    const tiles = proxy({ upstream: [{ url: `${host.url.origin}/archive.json`, headers: { 'X-Key': 'secret' } }, `${host.url.origin}/tiles.json`] })
+    expect((await get(tiles, '/tiles/5/1/1.pbf')).status).toBe(200)
+    expect(asked).toEqual(['/archive.json', '/tiles.json', '/planet/20261223/5/1/1.pbf'])
+    expect(keys).toEqual(['secret', null, null])
   })
 
   test('asks the host once for a tile, across requests and restarts', async () => {

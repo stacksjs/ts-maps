@@ -21,11 +21,17 @@ import { dirname, join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { acceptsEncoding, matchesEtag } from '../core-map/pmtiles/http'
 
+/** A tile host: where its TileJSON is, and what to send it. */
+export interface TileHost {
+  /** TileJSON URL, e.g. `https://tiles.mapshq.org/tiles.json`. */
+  url: string
+  /** Headers for this host's TileJSON and tiles, such as its key. Never sent to visitors or to another host. */
+  headers?: Record<string, string>
+}
+
 export interface TileProxyOptions {
-  /** TileJSON URL of the host, or several to try in order, e.g. `https://tiles.mapshq.org/tiles.json`. */
-  upstream: string | string[]
-  /** Headers for every request to the host, such as its key. Never sent to visitors. */
-  upstreamHeaders?: Record<string, string>
+  /** The host, or several to try in order: a TileJSON URL, or one with the headers it needs. */
+  upstream: string | TileHost | Array<string | TileHost>
   /** Directory the tiles are kept in. Give each proxy its own. */
   cacheDir: string
   /** Tiles kept on disk. Over it, the oldest tenth goes. Default 10,000. */
@@ -87,6 +93,7 @@ interface Build {
   document: Record<string, unknown>
   /** Absent for a build remembered from disk while the host is down. */
   template?: string
+  headers?: Record<string, string>
 }
 
 const TILE_PATH = /^\/(\d{1,2})\/(\d{1,8})\/(\d{1,8})\.([a-z]{3,4})$/
@@ -111,8 +118,7 @@ const canonical = (ext: string): string => ALIASES[ext] ?? ext
  *
  * ```ts
  * const tiles = createTileProxy({
- *   upstream: 'https://tiles.mapshq.org/tiles.json',
- *   upstreamHeaders: { 'X-MapsHQ-Key': process.env.MAPSHQ_KEY! },
+ *   upstream: { url: 'https://tiles.mapshq.org/tiles.json', headers: { 'X-MapsHQ-Key': process.env.MAPSHQ_KEY! } },
  *   cacheDir: 'storage/tiles',
  *   basePath: '/tiles',
  * })
@@ -120,7 +126,7 @@ const canonical = (ext: string): string => ALIASES[ext] ?? ext
  * ```
  */
 export function createTileProxy(options: TileProxyOptions): TileProxy {
-  const upstreams = [options.upstream].flat()
+  const upstreams = [options.upstream].flat().map(host => typeof host === 'string' ? { url: host } : host)
   if (!upstreams.length)
     throw new Error('createTileProxy: `upstream` needs at least one TileJSON URL')
   const base = (options.basePath ?? '').replace(/\/+$/, '')
@@ -141,8 +147,8 @@ export function createTileProxy(options: TileProxyOptions): TileProxy {
   let restUntil = 0
   const reading = new Map<string, Promise<ProxiedTile | null>>()
 
-  const ask = (url: string): Promise<Response> =>
-    fetch(url, { headers: options.upstreamHeaders, signal: AbortSignal.timeout(timeout) })
+  const ask = (url: string, headers?: Record<string, string>): Promise<Response> =>
+    fetch(url, { headers, signal: AbortSignal.timeout(timeout) })
 
   async function writeAtomically(file: string, data: Uint8Array | string): Promise<void> {
     const temporary = `${file}.${randomUUID()}.tmp`
@@ -156,8 +162,8 @@ export function createTileProxy(options: TileProxyOptions): TileProxy {
     }
   }
 
-  async function askForBuild(url: string): Promise<Build> {
-    const response = await ask(url)
+  async function askForBuild({ url, headers }: TileHost): Promise<Build> {
+    const response = await ask(url, headers)
     if (!response.ok)
       throw new Error(`${new URL(url).host} answered its TileJSON with HTTP ${response.status}`)
     const { tiles, ...document } = await response.json() as { tiles?: unknown } & Record<string, unknown>
@@ -170,17 +176,17 @@ export function createTileProxy(options: TileProxyOptions): TileProxy {
     const template = /^https?:\/\//.test(first) ? first : new URL(first, url).href.replaceAll('%7B', '{').replaceAll('%7D', '}')
     const ext = canonical(/\{y\}\.([a-z]{3,4})/.exec(template)?.[1] ?? (typeof document.format === 'string' ? document.format : 'pbf'))
     const version = createHash('sha256').update(template).digest('hex').slice(0, 16)
-    return { version, ext, document, template }
+    return { version, ext, document, template, headers }
   }
 
   async function readBuild(): Promise<Build> {
     const errors: unknown[] = []
-    for (const url of upstreams) {
+    for (const host of upstreams) {
       try {
-        const found = await askForBuild(url)
-        const { template: _, ...remembered } = found
-        // The template can carry a key, so only what is needed offline is kept.
-        await writeAtomically(join(root, BUILD_FILE), JSON.stringify(remembered)).catch(report)
+        const found = await askForBuild(host)
+        const { version, ext, document } = found
+        // The template and the headers can carry a key, so only what is needed offline is kept.
+        await writeAtomically(join(root, BUILD_FILE), JSON.stringify({ version, ext, document })).catch(report)
         return found
       }
       catch (error) {
@@ -254,7 +260,7 @@ export function createTileProxy(options: TileProxyOptions): TileProxy {
     if (!from.template || restUntil > Date.now())
       throw new Error('The tile host is not answering')
     try {
-      const response = await ask(from.template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)))
+      const response = await ask(from.template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)), from.headers)
       if (response.status === 404) {
         failures = 0
         return null
