@@ -110,6 +110,30 @@ What it does for you:
 
 The server object has `fetch(request)`, which answers `404` for paths it does not own; `handle(request)`, which resolves `undefined` for them, for composing with other routes; `tileJSON()`; `archive`, the open reader; and `close()`. Serve several archives by creating several servers with different `basePath`s.
 
+## In front of another tile host
+
+`createTileProxy` serves tiles from a host you do not run, [MapsHQ](https://mapshq.org) for one, under your own address. It reads the host's TileJSON, hands out tile URLs on your origin, and keeps every tile it fetches on disk.
+
+```ts
+import { createTileProxy } from 'ts-maps/server'
+
+const tiles = createTileProxy({
+  upstream: 'https://tiles.mapshq.org/tiles.json',
+  upstreamHeaders: { 'X-MapsHQ-Key': process.env.MAPSHQ_KEY! },
+  cacheDir: 'storage/tiles',
+  basePath: '/tiles',
+})
+
+Bun.serve({ port: 8080, fetch: tiles.fetch })
+```
+
+- **The key stays on your server.** Visitors only see your origin, and neither the key nor the host's tile URLs are in the TileJSON or on disk.
+- **Each tile is asked for once.** Requests for the same tile share one fetch, and the disk keeps it across restarts, up to `maxTiles` (10,000 by default), after which the oldest tenth goes.
+- **An outage does not blank the map.** Tiles on disk keep answering. If the host has published a new build and then fails, the older build's tile is served, cached only briefly. After three failures in a row the host is left alone for a minute.
+- **New builds get new URLs.** The `?v=` in a tile URL is a hash of the host's tile URL, so a build published under a new path is never mixed with the old one in a browser or CDN. The TileJSON is read again every five minutes (`refresh`).
+
+`upstream` takes several TileJSON URLs, tried in order. `basePath`, `publicUrl`, `attribution`, `cors`, `headers` and the three `Cache-Control` options work as they do in `createTileServer`. `tiles.tile(z, x, y)` returns one tile directly, which also fetches and keeps it: call it over a region's tiles to warm the disk before launch. A tile neither the host nor the disk can give is a `503` with `Retry-After`; one the host does not have is a `404`. A host that publishes a `pmtiles://` archive instead of tile URLs belongs in `createTileServer`.
+
 ## Where the archive lives
 
 ```ts
