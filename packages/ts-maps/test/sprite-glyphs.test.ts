@@ -252,7 +252,7 @@ describe('GlyphSource', () => {
     return new GlyphSource('https://x/fonts/{fontstack}/{range}.pbf', {
       fetch: (async (input: RequestInfo | URL) => {
         onFetch?.(String(input))
-        return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer } as Response
+        return { ok: true, status: 200, arrayBuffer: async () => bytes.slice().buffer } as Response
       }) as typeof globalThis.fetch,
     })
   }
@@ -314,7 +314,7 @@ describe('GlyphSource', () => {
         attempt += 1
         if (attempt === 1)
           return { ok: false, status: 500 } as Response
-        return { ok: true, status: 200, arrayBuffer: async () => BYTES.buffer } as Response
+        return { ok: true, status: 200, arrayBuffer: async () => BYTES.slice().buffer } as Response
       }) as unknown as typeof globalThis.fetch,
     })
 
