@@ -1,5 +1,20 @@
 # Changelog
 
+[Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.8...v0.7.9)
+
+## ✨ Features
+
+- **server**: serve another tile host from your own origin, kept on disk ([293bfbc](https://github.com/stacksjs/ts-maps/commit/293bfbc)) _(by Chris)_
+
+## 🐛 Bug Fixes
+
+- **mvt**: prevent ClosePath OOM DoS and bound worker reads ([0d26c60](https://github.com/stacksjs/ts-maps/commit/0d26c60)) _(by Chris Breuer)_
+
+## Contributors
+
+- _Chris_
+- _Chris Breuer_
+
 [Compare changes](https://github.com/stacksjs/ts-maps/compare/v0.7.7...v0.7.8)
 
 ## 🐛 Bug Fixes
