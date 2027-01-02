@@ -81,6 +81,13 @@ describe('createTileProxy', () => {
     expect(keys).toEqual(['secret', null, null])
   })
 
+  test('takes the headers of a single URL beside it, and refuses to guess whose they are among several', async () => {
+    const url = `${host.url.origin}/tiles.json`
+    expect((await get(proxy({ upstream: url, upstreamHeaders: { 'X-Key': 'secret' } }), '/tiles/5/1/1.pbf')).status).toBe(200)
+    expect(keys).toEqual(['secret', 'secret'])
+    expect(() => proxy({ upstream: [url, url], upstreamHeaders: { 'X-Key': 'secret' } })).toThrow('its own `headers`')
+  })
+
   test('asks the host once for a tile, across requests and restarts', async () => {
     const first = proxy()
     const answers = await Promise.all([1, 2, 3].map(() => get(first, '/tiles/5/1/2.pbf')))

@@ -32,6 +32,8 @@ export interface TileHost {
 export interface TileProxyOptions {
   /** The host, or several to try in order: a TileJSON URL, or one with the headers it needs. */
   upstream: string | TileHost | Array<string | TileHost>
+  /** Headers for `upstream` when it is a single URL. Several hosts each name their own. */
+  upstreamHeaders?: Record<string, string>
   /** Directory the tiles are kept in. Give each proxy its own. */
   cacheDir: string
   /** Tiles kept on disk. Over it, the oldest tenth goes. Default 10,000. */
@@ -126,7 +128,11 @@ const canonical = (ext: string): string => ALIASES[ext] ?? ext
  * ```
  */
 export function createTileProxy(options: TileProxyOptions): TileProxy {
-  const upstreams = [options.upstream].flat().map(host => typeof host === 'string' ? { url: host } : host)
+  const upstreams: TileHost[] = typeof options.upstream === 'string'
+    ? [{ url: options.upstream, headers: options.upstreamHeaders }]
+    : [options.upstream].flat().map(host => typeof host === 'string' ? { url: host } : host)
+  if (options.upstreamHeaders && typeof options.upstream !== 'string')
+    throw new Error('createTileProxy: `upstreamHeaders` is for a single `upstream` URL; give each host its own `headers`')
   if (!upstreams.length)
     throw new Error('createTileProxy: `upstream` needs at least one TileJSON URL')
   const base = (options.basePath ?? '').replace(/\/+$/, '')
