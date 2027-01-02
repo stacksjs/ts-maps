@@ -88,59 +88,52 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     g.__tsMapsUtf8Decoder = textDecoder
   }
 
-  function readVarint(isSigned?: boolean): number {
-    if (pos >= len)
+  function readVarint(isSigned?: boolean, limit = len): number {
+    if (pos >= limit)
       return 0
     let byte = buf[pos++]
     let value = byte & 0x7F
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 7
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 14
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return value
     byte = buf[pos++]
     value |= (byte & 0x7F) << 21
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return value
 
-    // Past 28 bits a varint no longer fits the 32-bit shift space, so the
-    // upper half is accumulated separately. Same arithmetic as the Pbf
-    // reader, deliberately: the two decoders must agree on every value,
-    // including negative int64 properties, which is the only reason the
-    // signed path exists here at all.
     let high = 0
     byte = buf[pos++]
     value |= (byte & 0x0F) << 28
     high = (byte & 0x70) >> 4
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return toNum(value, high, isSigned === true)
 
-    if (pos >= len)
+    if (pos >= limit)
       return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x7F) << 3
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x7F) << 10
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x7F) << 17
-    if (byte < 0x80 || pos >= len)
+    if (byte < 0x80 || pos >= limit)
       return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x7F) << 24
-    if (byte < 0x80)
+    if (byte < 0x80 || pos >= limit)
       return toNum(value, high, isSigned === true)
 
-    if (pos >= len)
-      return toNum(value, high, isSigned === true)
     byte = buf[pos++]
     high |= (byte & 0x01) << 31
     if (byte < 0x80)
@@ -241,15 +234,15 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
     }
   }
 
-  function readValue(): string | number | boolean | null {
-    const end = Math.min(readVarint() + pos, len)
+  function readValue(parentLimit = len): string | number | boolean | null {
+    const end = Math.min(readVarint(false, parentLimit) + pos, parentLimit, len)
     let value: string | number | boolean | null = null
     while (pos < end && pos < len) {
-      const key = readVarint()
-      const tag = key >> 3
+      const key = readVarint(false, end)
+      const tag = key >>> 3
       const wire = key & 0x7
       if (tag === 1) {
-        value = readString(readVarint() + pos)
+        value = readString(Math.min(readVarint(false, end) + pos, end))
       }
       else if (tag === 2) {
         value = readFloat()
@@ -258,16 +251,17 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         value = readDouble()
       }
       else if (tag === 4) {
-        value = readVarint(true)
+        value = readVarint(true, end)
       }
       else if (tag === 5) {
-        value = readVarint()
+        value = readVarint(false, end)
       }
       else if (tag === 6) {
-        value = readSVarint()
+        const n = readVarint(false, end)
+        value = n % 2 === 1 ? (n + 1) / -2 : n / 2
       }
       else if (tag === 7) {
-        value = readVarint() !== 0
+        value = readVarint(false, end) !== 0
       }
       else {
         skip(wire)
@@ -317,7 +311,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
         keys.push(readString(readVarint() + pos))
       }
       else if (ftag === 4) {
-        values.push(readValue())
+        values.push(readValue(layerEnd))
       }
       else if (ftag === 2) {
         const featureEnd = Math.min(readVarint() + pos, layerEnd, len)
@@ -391,7 +385,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
                     continue
                   }
                   pos = tpos - 2
-                  tagsBuf[tagsLen++] = readVarint()
+                  tagsBuf[tagsLen++] = readVarint(false, tagsEnd)
                   tpos = pos
                 }
                 else {
@@ -444,11 +438,15 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
           let cmdLen = b0 & 0x7F
           if (b0 >= 0x80) {
             pos = gpos - 1
-            cmdLen = readVarint()
+            cmdLen = readVarint(false, geometryEnd)
             gpos = pos
           }
           cmd = cmdLen & 0x7
-          length = cmdLen >> 3
+          length = cmdLen >>> 3
+          if (cmd === 7 && length !== 1)
+            throw new Error(`Invalid MVT ClosePath count: ${length}`)
+          if (length === 0)
+            continue
         }
         length--
 
@@ -464,7 +462,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
             zx |= (b & 0x7F) << 7
             if (b >= 0x80) {
               pos = gpos - 2
-              zx = readVarint()
+              zx = readVarint(false, geometryEnd)
               gpos = pos
             }
           }
@@ -479,7 +477,7 @@ export function decodeMvtFlat(bytes: Uint8Array): FlatTile {
             zy |= (b & 0x7F) << 7
             if (b >= 0x80) {
               pos = gpos - 2
-              zy = readVarint()
+              zy = readVarint(false, geometryEnd)
               gpos = pos
             }
           }
